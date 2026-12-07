@@ -38,3 +38,7 @@ It prints the number of files, names and references, some statistics per layer, 
 ## About the OpenClaw example
 
 The model in `examples/openclaw` is an independent exercise for testing this language. It is a partial, simplified description informed by OpenClaw's public documentation, and several details are invented. It is not affiliated with or endorsed by the OpenClaw project, and it is not an accurate reference for how OpenClaw works.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
