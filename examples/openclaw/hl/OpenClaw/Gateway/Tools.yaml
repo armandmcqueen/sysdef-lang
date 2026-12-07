@@ -1,0 +1,31 @@
+component: OpenClaw.Gateway.Tools
+description: >
+  What the model can do on the owner's machine. A tool is an interface
+  with many implementations. The minimal core has three.
+
+must:
+  validate-arguments: >
+    A tool call whose arguments don't match the tool's declared shape
+    is rejected, and the model is told why.
+  ask-before-exec: >
+    A shell command runs only if it matches the owner's allowlist or
+    the owner approves that specific command.
+
+must_not:
+  escape-workspace: >
+    The file tools never read or write a path outside the workspace.
+
+components:
+  Read:
+    description: Reads a file in the workspace.
+  Write:
+    description: Creates or replaces a file in the workspace.
+  Exec:
+    description: Runs a shell command on the host.
+    config:
+      allowlist: >
+        Command patterns the owner trusts to run without being asked.
+        Empty by default.
+
+connects_to:
+  OpenClaw.Host: Reads and writes files and runs commands.

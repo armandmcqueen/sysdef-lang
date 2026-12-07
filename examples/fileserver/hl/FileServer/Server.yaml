@@ -1,0 +1,41 @@
+component: FileServer.Server
+description: >
+  The only thing we build. One process, no setup. At launch it is given
+  a root directory (default is where it was started), a port (default
+  8000) and a bind address (default is all interfaces).
+
+  Asked for a file, it returns the file's bytes with a content type a
+  browser handles correctly. Asked for a directory, it returns that
+  directory's index.html if there is one, otherwise a listing, which is
+  a plain page of links, good enough to click through. Anything else is
+  not found.
+
+must:
+  log-requests: >
+    Every request is logged where the person who ran the server can
+    see it.
+  tell-dirs-apart: >
+    In a listing, directories are visibly different from files.
+  testable-without-disk: >
+    Every behaviour of the server can be exercised in tests using the
+    fake implementation of [FileServer.Server.DiskAccess], with no real
+    disk involved.
+
+must_not:
+  serve-outside-root: Nothing outside the root is ever served.
+  crash-on-bad-input: >
+    A bad or hostile request never takes the server down.
+  block-on-slow-client: A slow download never blocks other clients.
+  bypass-disk-access: >
+    No part of the server touches the disk except through
+    [FileServer.Server.DiskAccess].
+
+components:
+  DiskAccess:
+    description: >
+      The server's only way to reach the disk. It is an interface with
+      two interchangeable implementations. The real one is backed by
+      the local filesystem. The fake one holds files in memory and
+      exists so the server can be tested.
+    connects_to:
+      FileServer.Disk: Reads files and directory entries under the root.

@@ -1,0 +1,38 @@
+component: OpenClaw.Gateway.Agent
+description: >
+  Works on one turn at a time for a session, and streams out everything
+  it produces as it happens.
+
+data:
+  run: >
+    One turn being worked on, from a message to its reply. A run ends in
+    exactly one of four ways, which are a final answer, an error, an
+    abort or a timeout.
+
+behavior:
+  turn: >
+    Build the prompt, call the model, run the tools the model asks for,
+    and repeat until the model gives a final answer.
+  compaction: >
+    When a session's history grows close to the model's limit, older
+    history is replaced by a summary. Before that happens the agent is
+    given a chance to write anything worth keeping into memory.
+
+must:
+  fit-the-window: >
+    The model is never sent more than its context window holds.
+  one-ending: >
+    Every [OpenClaw.Gateway.Agent.run] reports exactly one ending, which
+    the channel and the Cli can both see.
+
+must_not:
+  stale-write: >
+    A run that has been aborted or replaced never writes to the
+    session's [OpenClaw.Gateway.Sessions.transcript].
+
+connects_to:
+  OpenClaw.ModelProvider: Sends the prompt and receives the streamed answer.
+  OpenClaw.Gateway.Tools: Runs each tool the model asks for.
+  OpenClaw.Gateway.Workspace: Reads the files that go into the prompt.
+  OpenClaw.Gateway.Sessions: Reads history and appends each turn.
+  OpenClaw.Gateway.Channel: Streams the reply to the originating conversation.

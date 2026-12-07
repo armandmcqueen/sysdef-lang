@@ -1,0 +1,35 @@
+component: FileServer.Server
+description: >
+  Uses only the Rust standard library. At startup it reads the root
+  directory, port and bind address from the command line, creates the
+  real implementation of [FileServer.Server.DiskAccess], binds the
+  socket and starts [FileServer.Server.Listener]. If the root is not a
+  directory or the socket can't be bound, it prints why and exits.
+
+  A request passes through four parts in order: Listener, Request,
+  Resolver, Responder. Log records the outcome.
+
+  Tests build the same server around the fake implementation instead,
+  and send it requests over a local socket. This is how
+  [FileServer.Server.testable-without-disk] is met.
+
+components:
+  Listener:
+    description: >
+      Accepts connections from [FileServer.Client] and hands each to
+      one of a fixed pool of worker threads. A slow client ties up one
+      worker and no more, which is how
+      [FileServer.Server.block-on-slow-client] is met. A failure inside
+      a worker ends that one connection and the worker is replaced,
+      which is part of how [FileServer.Server.crash-on-bad-input] is met.
+    connects_to:
+      FileServer.Server.Request: Hands over each accepted connection.
+  Request:       # fsl/FileServer/Server/Request.yaml
+  Resolver:      # fsl/FileServer/Server/Resolver.yaml
+  Responder:     # fsl/FileServer/Server/Responder.yaml
+  DiskAccess:    # fsl/FileServer/Server/DiskAccess.yaml
+  Log:
+    description: >
+      Writes one line per request to stderr, with the time, client
+      address, request line and status. This meets
+      [FileServer.Server.log-requests].

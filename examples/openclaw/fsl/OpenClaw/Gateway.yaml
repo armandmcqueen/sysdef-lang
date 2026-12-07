@@ -1,0 +1,63 @@
+component: OpenClaw.Gateway
+description: >
+  A single async Rust process. All state lives in one state directory
+  and configuration is one file in it, read at startup.
+
+config:
+  state-dir:
+    type: path
+    default: ~/.openclaw
+
+data:
+  state-lock: >
+    An exclusive lock file in the state directory, held for the life of
+    the process. This is how [OpenClaw.Gateway.two-owners-of-state] is
+    met.
+  route:
+    description: >
+      Where a reply must go. Recorded when a message is accepted and
+      never taken from the model, which is how
+      [OpenClaw.Gateway.reply-where-asked] is met.
+    fields:
+      channel: string
+      account: string
+      conversation: The conversation id on that channel.
+      thread: Optional.
+
+behavior:
+  startup: |
+    1. Take [OpenClaw.Gateway.state-lock], or exit.
+    2. Read the configuration.
+    3. Load [OpenClaw.Gateway.Sessions.index].
+    4. Start listening on [OpenClaw.Gateway.ControlApi].
+    5. Start each configured channel.
+  shutdown: |
+    1. Channels stop accepting messages.
+    2. Active runs get 30 seconds to finish and are then aborted.
+    3. Release [OpenClaw.Gateway.state-lock].
+
+components:
+  Events:
+    description: >
+      An in-process bus. Every run publishes its events here under its
+      run id. Channels and the ControlApi subscribe to the runs they
+      care about.
+    data:
+      event:
+        description: One thing that happened during a run.
+        fields:
+          run: The id of the [OpenClaw.Gateway.Agent.run] it belongs to.
+          kind: lifecycle | assistant | tool
+          phase: >
+            For lifecycle, one of start, finishing, end or error. For
+            tool, start or end.
+          text: For assistant, a piece of reply text.
+  Delivery:
+    description: >
+      Sends a run's reply along its [OpenClaw.Gateway.route]. It shows
+      the reply while it is being written if the channel can edit
+      messages, and splits a reply that is longer than the service
+      allows.
+    connects_to:
+      OpenClaw.Gateway.Events: Subscribes to the run's events.
+      OpenClaw.Gateway.Channel: Sends and edits messages.

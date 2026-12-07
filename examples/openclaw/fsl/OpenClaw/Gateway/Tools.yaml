@@ -1,0 +1,76 @@
+component: OpenClaw.Gateway.Tools
+description: >
+  A Rust trait with one operation, run, which takes arguments and
+  returns text.
+
+config:
+  result-limit:
+    description: Where a tool's result is cut off before it is stored.
+    type: integer, in characters
+    default: 50000
+
+data:
+  tool:
+    fields:
+      name: string
+      description: Shown to the model.
+      arguments: A JSON Schema.
+
+behavior:
+  call: |
+    1. Check the arguments against the tool's schema. On a mismatch,
+       return the mismatch to the model as the tool's result. This is
+       how [OpenClaw.Gateway.Tools.validate-arguments] is met.
+    2. Run the tool.
+    3. Cut the result off at [OpenClaw.Gateway.Tools.result-limit].
+
+components:
+  Read:
+    description: >
+      Takes a path relative to the workspace. The path is resolved to
+      its real location, following symlinks, and refused unless that
+      location is inside the workspace. This is how
+      [OpenClaw.Gateway.Tools.escape-workspace] is met for reads.
+  Write:
+    description: >
+      Takes a path and the full new contents. It applies the same path
+      check as [OpenClaw.Gateway.Tools.Read] to the parent directory,
+      then writes to a temporary file and renames it into place.
+  Exec:
+    description: >
+      Runs a command with sh in the workspace directory. A command that
+      matches [OpenClaw.Gateway.Tools.Exec.allowlist] runs at once. Any
+      other command goes through [OpenClaw.Gateway.Tools.Exec.approval],
+      which is how [OpenClaw.Gateway.Tools.ask-before-exec] is met.
+    config:
+      time-limit:
+        type: duration
+        default: 2 minutes
+      approval-wait:
+        description: How long to wait for the owner before treating it as denied.
+        type: duration
+        default: 5 minutes
+    data:
+      approval-request:
+        fields:
+          id: string
+          command: The exact command, as it will be run.
+          run: The [OpenClaw.Gateway.Agent.run] that asked.
+          status: pending | approved | denied | timed-out
+    behavior:
+      approval: |
+        1. Create an [OpenClaw.Gateway.Tools.Exec.approval-request].
+        2. Announce it on [OpenClaw.Gateway.ControlApi], and send it to
+           [OpenClaw.Gateway.Access.command-owner] in the conversation
+           the run belongs to.
+        3. Wait for the command owner to approve or deny, by replying
+           /approve or /deny with the request's id, or through
+           [OpenClaw.Cli].
+        4. On approval, run the command. On denial or timeout, return
+           "denied" to the model.
+        The run stays in step 5 of [OpenClaw.Gateway.Agent.turn] while
+        it waits.
+    connects_to:
+      OpenClaw.Gateway.ControlApi: Announces requests and receives decisions.
+      OpenClaw.Gateway.Channel: Sends the request to the command owner.
+      OpenClaw.Gateway.Access: Asks who the command owner is.

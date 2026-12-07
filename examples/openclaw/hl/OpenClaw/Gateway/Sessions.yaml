@@ -1,0 +1,33 @@
+component: OpenClaw.Gateway.Sessions
+description: >
+  Keeps every conversation and its history, and decides which
+  conversation a message belongs to.
+
+data:
+  session: >
+    One ongoing conversation together with its history. Every group has
+    its own. Sessions persist across restarts.
+  transcript: >
+    A session's history. Append-only. When the owner resets a session, a
+    fresh transcript starts and the old one stays on disk.
+
+config:
+  dm-scope:
+    description: >
+      Whether direct chats share one session. Under main, all direct
+      chats share it, so the owner has continuity across apps. Under
+      per-sender, each sender on each channel gets their own.
+    type: main | per-sender
+    default: main
+
+must:
+  route-by-rules: >
+    Which session a message belongs to is decided by fixed rules from
+    where the message came from, never by the model.
+
+must_not:
+  share-across-groups: Two different groups never share a session.
+
+connects_to:
+  OpenClaw.Gateway.Queue: Passes on each message with its session.
+  OpenClaw.Host: Reads and writes session files.

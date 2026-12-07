@@ -1,0 +1,11 @@
+component: OpenClaw.Gateway.Workspace
+description: >
+  The directory workspace under the state directory. There is no index
+  and no database, only the files.
+
+data:
+  instructions: AGENTS.md. Created with default contents on first start.
+  personality: SOUL.md. Created with default contents on first start.
+  memory: >
+    MEMORY.md, created empty on first start, and dated notes in
+    memory/<year>-<month>-<day>.md.

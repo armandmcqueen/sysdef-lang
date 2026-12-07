@@ -1,0 +1,53 @@
+system: OpenClaw
+description: >
+  A personal AI assistant that its owner runs on their own machine and
+  talks to through the messaging apps they already use. A message comes
+  in from a chat, an AI model decides what to do, the assistant may run
+  tools on the owner's machine, and a reply goes back to the same chat.
+  Conversations and memory persist across restarts.
+
+  This is a minimal core, built in Rust, with one agent. Left out are
+  multi-agent routing, device nodes, canvas, sub-agents, scheduled
+  jobs, plugins, skills and the web control UI.
+
+must:
+  state-is-local-files: >
+    Everything the assistant remembers lives on the owner's machine, in
+    files the owner can open and read.
+
+must_not:
+  act-for-strangers: >
+    A message from someone the owner has not approved never reaches the
+    model and never causes a tool to run.
+
+actors:
+  Owner:
+    description: >
+      The person who runs the assistant. Approves senders and approves
+      risky commands.
+    connects_to:
+      OpenClaw.Cli: Types commands and reads their output.
+  Sender:
+    description: >
+      Anyone who messages the assistant on a chat service. May or may
+      not be the owner.
+    connects_to:
+      OpenClaw.ChatService: Sends messages and reads replies.
+
+components:
+  ChatService:
+    external: true
+    description: A messaging service such as Telegram.
+  ModelProvider:
+    external: true
+    description: A hosted AI model reached over an HTTP API.
+  Host:
+    external: true
+    description: The owner's machine, meaning its filesystem and shell.
+  Gateway:       # hl/OpenClaw/Gateway.yaml
+  Cli:
+    description: >
+      The owner's command line. Starts the gateway, chats with the
+      assistant, lists and approves senders, approves commands.
+    connects_to:
+      OpenClaw.Gateway.ControlApi: Sends requests and watches events.

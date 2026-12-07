@@ -1,0 +1,19 @@
+system: FileServer
+description: >
+  Share a local directory over HTTP, for ad-hoc sharing and local
+  development. Run it, point a browser at it, done. Built in Rust.
+  This is not for production: no auth, no TLS, no uploads.
+
+must_not:
+  modify-disk: No request changes anything on disk.
+
+components:
+  Client:
+    external: true
+    description: Any HTTP client, such as a browser or curl.
+    connects_to:
+      FileServer.Server: HTTP, GET and HEAD only.
+  Disk:
+    external: true
+    description: The local filesystem.
+  Server:        # hl/FileServer/Server.yaml

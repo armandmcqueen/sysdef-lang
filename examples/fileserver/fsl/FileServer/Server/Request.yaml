@@ -1,0 +1,15 @@
+component: FileServer.Server.Request
+description: >
+  Reads one HTTP/1.1 request from a connection and extracts the method,
+  path and headers. The connection is closed after one response.
+
+  Input is bounded, which is the main defence for
+  [FileServer.Server.crash-on-bad-input]. Headers over 64 KB or a
+  request that can't be parsed get a 400. A method other than GET or
+  HEAD gets a 405. A request that takes more than 30 seconds to arrive
+  is dropped without a response.
+
+connects_to:
+  FileServer.Server.Resolver: Passes the path of each valid request.
+  FileServer.Server.Responder: Passes 400 and 405 errors to be sent.
+  FileServer.Server.Log: Reports connections dropped for taking too long.

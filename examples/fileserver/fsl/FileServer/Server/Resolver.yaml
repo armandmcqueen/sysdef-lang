@@ -1,0 +1,15 @@
+component: FileServer.Server.Resolver
+description: >
+  Turns a URL path into a location under the root, or refuses. It
+  percent-decodes the path, drops the query string, collapses "." and
+  "..", and refuses anything that would leave the root. A refusal is
+  reported as not found.
+
+  It works on the text of the path only and never touches the disk. As
+  a result symlinks are followed wherever they point.
+  [FileServer.Server.serve-outside-root] is taken to be about tricks in
+  the URL, not about what the directory's owner has linked into it.
+  Paths to dotfiles are treated like any other path.
+
+connects_to:
+  FileServer.Server.Responder: Passes the resolved location, or a refusal.

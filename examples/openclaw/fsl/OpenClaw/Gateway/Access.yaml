@@ -1,0 +1,62 @@
+component: OpenClaw.Gateway.Access
+description: >
+  Checks every inbound message before anything is stored or sent to the
+  model, which is how [OpenClaw.act-for-strangers] is met.
+
+config:
+  max-pending:
+    description: How many pairing requests may be pending per channel.
+    type: integer
+    default: 3
+  code-lifetime:
+    type: duration
+    default: 1 hour
+
+data:
+  pairing-request:
+    description: >
+      One unknown [OpenClaw.Sender]'s request to talk to the assistant. Kept in
+      credentials/<channel>-pairing.json under the state directory.
+    fields:
+      sender: The sender's id on the channel.
+      code: 8 characters, upper-case letters and digits.
+      expires_at: timestamp
+      status: pending | approved | expired
+  allow-store: >
+    The senders approved for direct chats on a channel. Kept in
+    credentials/<channel>-allowFrom.json. Only
+    [OpenClaw.Gateway.Access.pairing] writes to it, which is how
+    [OpenClaw.Gateway.Access.approval-is-explicit] is met. It is a
+    separate file from [OpenClaw.Gateway.Access.groups], which is how
+    [OpenClaw.Gateway.Access.dm-approval-opens-groups] is met.
+  command-owner: >
+    The [OpenClaw.Sender] who is asked to approve shell commands, on
+    behalf of [OpenClaw.Owner]. Set once, to the first sender ever
+    approved.
+
+behavior:
+  check: |
+    Runs for every [OpenClaw.Gateway.Channel.message].
+    1. For a group, pass the message only if the group is in
+       [OpenClaw.Gateway.Access.groups] and the assistant was mentioned.
+    2. For a direct chat, look up [OpenClaw.Gateway.Access.dm-policy].
+       Disabled drops the message. Open passes it.
+    3. Under allowlist or pairing, pass it if the sender is in
+       [OpenClaw.Gateway.Access.allow-store].
+    4. Otherwise, under pairing, start
+       [OpenClaw.Gateway.Access.pairing]. Under allowlist, drop it.
+  pairing: |
+    1. If the sender already has a pending
+       [OpenClaw.Gateway.Access.pairing-request], do nothing.
+    2. If the channel is at [OpenClaw.Gateway.Access.max-pending], do
+       nothing.
+    3. Otherwise create a request and reply to the sender with its code.
+    4. [OpenClaw.Owner] approves the code through [OpenClaw.Cli]. The sender is
+       added to the allow store and the request is removed.
+    5. The sender's later messages pass. The message that triggered the
+       code is not replayed.
+
+connects_to:
+  OpenClaw.Gateway.Channel: Sends the pairing code to an unknown sender.
+  OpenClaw.Gateway.ControlApi: Announces new requests and receives approvals.
+  OpenClaw.Host: Reads and writes the pairing and allow files.

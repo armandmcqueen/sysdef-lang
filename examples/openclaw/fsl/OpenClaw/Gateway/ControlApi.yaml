@@ -1,0 +1,45 @@
+component: OpenClaw.Gateway.ControlApi
+description: >
+  A WebSocket server. A client's first frame must carry
+  [OpenClaw.Gateway.ControlApi.token], or the connection is closed.
+  Together with the default address this meets
+  [OpenClaw.Gateway.ControlApi.loopback-only].
+
+config:
+  address:
+    type: IP address
+    default: 127.0.0.1
+  port:
+    type: integer
+    default: 18789
+
+data:
+  token: >
+    The owner's secret. Generated on first start and kept in the state
+    directory.
+  frame:
+    description: Every frame is a JSON object of one of three kinds.
+    fields:
+      request:
+        fields:
+          id: string
+          method: >
+            chat.send, agent.wait, sessions.list, pairing.list,
+            pairing.approve or exec.decide.
+          params: Depends on the method.
+      response:
+        fields:
+          id: The id of the request it answers.
+          result: Present on success.
+          error: Present on failure.
+      event:
+        fields:
+          name: agent | pairing.requested | exec.requested
+          payload: >
+            For agent, an [OpenClaw.Gateway.Events.event].
+
+connects_to:
+  OpenClaw.Gateway.Events: Forwards run events to subscribed clients.
+  OpenClaw.Gateway.Channel.Local: Hands over messages from chat.send.
+  OpenClaw.Gateway.Access: Passes on pairing approvals.
+  OpenClaw.Gateway.Tools.Exec: Passes on command decisions.

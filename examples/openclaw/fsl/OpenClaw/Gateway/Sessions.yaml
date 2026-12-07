@@ -1,0 +1,52 @@
+component: OpenClaw.Gateway.Sessions
+description: >
+  Plain JSON files under sessions/ in the state directory, which is how
+  [OpenClaw.state-is-local-files] is met. The index is loaded at startup
+  and transcripts are read on demand, which is how
+  [OpenClaw.Gateway.survive-restart] is met.
+
+data:
+  session-key:
+    description: >
+      Identifies a session. It is computed from the message alone, which
+      is how [OpenClaw.Gateway.Sessions.route-by-rules] is met. A direct
+      chat under the main scope gets agent:main:main. A direct chat
+      under the per-sender scope gets
+      agent:main:<channel>:direct:<sender>. A group gets
+      agent:main:<channel>:group:<id>, and a thread or topic adds
+      :topic:<id>. Because a group's key contains its channel and id,
+      [OpenClaw.Gateway.Sessions.share-across-groups] holds.
+    type: string
+  index:
+    description: >
+      sessions/sessions.json. Maps each
+      [OpenClaw.Gateway.Sessions.session-key] to its session.
+  session:
+    fields:
+      id: The current session id. Replaced on reset.
+      started_at: timestamp
+      last_used_at: timestamp
+      queue_mode: Optional override of [OpenClaw.Gateway.Queue.mode].
+      last_route: The [OpenClaw.Gateway.route] of the latest message.
+      active_writer: >
+        The id of the one run currently allowed to append to the
+        transcript, if any.
+  transcript:
+    description: >
+      sessions/<session id>.jsonl. The first line is a header and every
+      later line is one entry. Lines are only ever appended.
+    fields:
+      entry:
+        type: user | assistant | tool-call | tool-result | compaction
+
+behavior:
+  append: |
+    1. The caller gives the entry and the id of the run writing it.
+    2. If that run is not the session's active writer, refuse.
+    3. Otherwise append the line.
+    This is the mechanism behind [OpenClaw.Gateway.Agent.stale-write].
+  reset: |
+    Triggered when an [OpenClaw.Sender] sends a message that is exactly
+    /new.
+    1. Give the key a new session id.
+    2. Start an empty transcript. The old file stays on disk.

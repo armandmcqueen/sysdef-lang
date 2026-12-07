@@ -1,0 +1,8 @@
+component: OpenClaw.Cli
+description: >
+  The same binary as the gateway, run with a subcommand. The gateway
+  subcommand starts [OpenClaw.Gateway]. The others connect to
+  [OpenClaw.Gateway.ControlApi], reading the token from the state
+  directory. They are chat, which sends a message and prints the reply
+  as it streams, pairing list, pairing approve, and approve or deny for
+  a command.

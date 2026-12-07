@@ -1,0 +1,7 @@
+system: FileServer
+description: >
+  A single Rust binary. Everything we build is inside
+  [FileServer.Server].
+
+components:
+  Server:        # fsl/FileServer/Server.yaml

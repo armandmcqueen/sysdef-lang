@@ -1,0 +1,27 @@
+component: FileServer.Server.DiskAccess
+description: >
+  A Rust trait with three operations, all read-only. The first reports
+  what a location is (a file, a directory or nothing) along with its
+  size and modification time. The second opens a file for reading as a
+  stream. The third lists a directory's entries, giving each one's name
+  and whether it is a directory. Each can also fail with "can't be
+  read", which is distinct from "nothing there".
+
+  There is no operation that writes, which is how
+  [FileServer.modify-disk] is met. [FileServer.Server.Responder] is the
+  only part that holds a DiskAccess, which is how
+  [FileServer.Server.bypass-disk-access] is met.
+
+components:
+  Real:
+    description: >
+      Implements the trait with the standard library's filesystem
+      calls, relative to the root directory.
+    connects_to:
+      FileServer.Disk: Reads files, directory entries and modification times.
+  Fake:
+    description: >
+      Implements the trait over an in-memory tree of named files and
+      directories that a test builds up front. A test can also mark an
+      entry as unreadable. It is compiled for tests only and is not
+      part of the shipped binary.

@@ -1,0 +1,34 @@
+component: OpenClaw.Gateway.Channel
+description: >
+  A messaging surface. Every channel receives messages from its chat
+  service, turns them into the common message form, and sends replies
+  back. Where the service allows, a reply is shown while it is still
+  being written. Any number of channels can be active at once, chosen
+  by configuration. The minimal core has two.
+
+data:
+  message: >
+    The common form every channel turns a chat message into. It says
+    who sent it, in which conversation, and what they wrote.
+
+must:
+  preserve-order: >
+    Messages in one conversation are handed on in the order they arrived.
+
+must_not:
+  leak-service-details: >
+    Nothing past the channel depends on which chat service a message
+    came from, other than its name.
+
+components:
+  Telegram:
+    description: A Telegram bot, in direct chats and in groups.
+    connects_to:
+      OpenClaw.ChatService: Receives messages and sends replies as a bot.
+  Local:
+    description: >
+      Chat from the owner's own command line. The sender is always the
+      owner.
+
+connects_to:
+  OpenClaw.Gateway.Access: Hands over each inbound message.

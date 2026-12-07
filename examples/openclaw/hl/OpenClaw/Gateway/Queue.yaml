@@ -1,0 +1,29 @@
+component: OpenClaw.Gateway.Queue
+description: >
+  Makes sure a session has only one run at a time, decides what happens
+  to a message that arrives while a run is active, and limits how many
+  runs are active across all sessions.
+
+config:
+  mode:
+    description: >
+      What happens to a message that arrives mid-run. Set per channel
+      or per session. Under steer, it is fed into the active run at its
+      next opportunity. Under followup, it waits and becomes its own
+      turn afterwards. Under interrupt, the active run is aborted and
+      the newest message runs instead.
+    type: steer | followup | interrupt
+    default: steer
+  max-concurrent-runs: How many runs may be active across all sessions.
+
+must:
+  one-run-per-session: >
+    At most one [OpenClaw.Gateway.Agent.run] is active for a session at
+    any moment.
+
+must_not:
+  preempt-for-capacity: >
+    A running turn is never stopped to make room for another session.
+
+connects_to:
+  OpenClaw.Gateway.Agent: Starts runs, steers them and aborts them.

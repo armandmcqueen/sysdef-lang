@@ -1,0 +1,29 @@
+component: OpenClaw.Gateway.Access
+description: >
+  Decides who may talk to the assistant. Direct chats follow the
+  channel's policy. Groups are handled separately.
+
+config:
+  dm-policy:
+    description: >
+      Who may start a direct chat. Set per channel. Under pairing, an
+      unknown sender is sent a one-time code and is ignored until the
+      owner approves that code. Under allowlist, only listed senders
+      get through. Under open, anyone does. Under disabled, direct
+      chats are ignored.
+    type: pairing | allowlist | open | disabled
+    default: pairing
+  groups: >
+    The groups the assistant serves, per channel. Empty by default.
+    Within a listed group it responds only when it is mentioned.
+
+must:
+  approval-is-explicit: >
+    A sender becomes approved only through an action by the owner.
+
+must_not:
+  dm-approval-opens-groups: >
+    Approving a sender for direct chats grants them nothing in groups.
+
+connects_to:
+  OpenClaw.Gateway.Sessions: Passes on each allowed message.

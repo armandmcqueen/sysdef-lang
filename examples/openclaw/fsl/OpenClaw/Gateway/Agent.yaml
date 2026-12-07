@@ -1,0 +1,103 @@
+component: OpenClaw.Gateway.Agent
+description: >
+  Each run is one async task. A guard that fires when the task exits
+  publishes the run's ending if nothing else has, which is how
+  [OpenClaw.Gateway.Agent.one-ending] is met.
+
+config:
+  idle-timeout:
+    description: How long the model may send nothing before the run fails.
+    type: duration
+    default: 120 seconds
+  run-timeout:
+    description: How long a run may last before it is aborted.
+    type: duration
+    default: 48 hours
+
+data:
+  run:
+    fields:
+      id: string
+      session: The [OpenClaw.Gateway.Sessions.session-key] it belongs to.
+      route: The [OpenClaw.Gateway.route] its reply goes to.
+      status:
+        description: >
+          A run is queued, then running, then finishing, and it finishes
+          as ended, failed or aborted.
+        type: queued | running | finishing | ended | failed | aborted
+
+behavior:
+  turn: |
+    1. Take a run id, publish a lifecycle start event, and register as
+       the session's active writer.
+    2. Ask [OpenClaw.Gateway.Agent.Prompt] for the prompt.
+    3. If the prompt is over
+       [OpenClaw.Gateway.Agent.Compaction.threshold], run
+       [OpenClaw.Gateway.Agent.compaction] and go back to step 2.
+    4. Send the prompt through [OpenClaw.Gateway.Agent.ModelClient].
+       Publish each piece of text as an assistant event.
+    5. If the model asked for tools, run each one through
+       [OpenClaw.Gateway.Tools], publishing a tool event at its start
+       and end, and add the results to the conversation. Then add any
+       messages waiting in [OpenClaw.Gateway.Queue.steering-inbox], and
+       go back to step 2.
+    6. Otherwise the answer is final. An answer that is exactly
+       NO_REPLY means stay silent.
+    7. Publish a lifecycle finishing event and append the turn through
+       [OpenClaw.Gateway.Sessions.append].
+    8. Publish a lifecycle end event.
+  compaction: |
+    1. Run one silent turn telling the model to save anything worth
+       keeping to memory using the file tools.
+    2. Ask the model to summarise everything except the most recent
+       messages.
+    3. Append the summary to the transcript as a compaction entry.
+    This is how [OpenClaw.Gateway.Agent.fit-the-window] is met.
+  abort: |
+    Checked between the steps of [OpenClaw.Gateway.Agent.turn].
+    1. Cancel a model call in flight and kill a running shell command.
+    2. Give up the place as active writer, so nothing done afterwards
+       can reach the transcript.
+    3. Publish the ending.
+
+components:
+  Prompt:
+    description: >
+      Builds what is sent to the model. The system part is the base
+      instructions, then the workspace's instructions, personality and
+      MEMORY.md, then the list of tools, then the current time and the
+      conversation's channel. The rest is the session's history from
+      the most recent compaction entry onward. Old tool results are
+      shortened in the copy that is sent, never in the transcript.
+    config:
+      file-limit:
+        description: Where each workspace file is cut off.
+        type: integer, in characters
+        default: 20000
+    connects_to:
+      OpenClaw.Gateway.Workspace: Reads the three prompt files.
+      OpenClaw.Gateway.Sessions: Reads the history.
+  ModelClient:
+    description: >
+      Speaks one provider's streaming chat API with tool calling. A
+      rate limit or server error is retried with growing delays, but
+      only if no output has been streamed yet.
+    config:
+      api-key: The provider's key. Required.
+      model: Which model to use. Required.
+    connects_to:
+      OpenClaw.ModelProvider: Streams the prompt out and the answer back.
+  Compaction:
+    description: Carries out [OpenClaw.Gateway.Agent.compaction].
+    config:
+      threshold:
+        description: The share of the model's window at which compaction runs.
+        type: percentage
+        default: 80
+    connects_to:
+      OpenClaw.Gateway.Agent.ModelClient: Runs the memory turn and the summary.
+      OpenClaw.Gateway.Sessions: Appends the compaction entry.
+
+connects_to:
+  OpenClaw.Gateway.Events: Publishes every event of a run.
+  OpenClaw.Gateway.Queue: Reads the run's steering inbox.

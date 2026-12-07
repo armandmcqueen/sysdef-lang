@@ -1,0 +1,64 @@
+component: OpenClaw.Gateway.Queue
+description: >
+  Two levels of first-in-first-out lanes. A message for a session with
+  no active run starts one. Otherwise the session's
+  [OpenClaw.Gateway.Queue.mode] decides, taken from the session's
+  override if it has one, then the channel's setting, then the default.
+
+config:
+  max-concurrent-runs:
+    type: integer
+    default: 8
+  debounce:
+    description: How long a session must be quiet before a followup starts.
+    type: duration
+    default: 500 ms
+  cap:
+    description: The most messages a session's waiting list can hold.
+    type: integer
+    default: 20
+
+data:
+  session-lane: >
+    One per session key. Runs one turn at a time, which is how
+    [OpenClaw.Gateway.Queue.one-run-per-session] is met.
+  main-lane: >
+    One, shared by all sessions, holding at most
+    [OpenClaw.Gateway.Queue.max-concurrent-runs] turns. Nothing ever
+    removes a running turn from it, which is how
+    [OpenClaw.Gateway.Queue.preempt-for-capacity] is met.
+  waiting-list: >
+    One per session. Messages waiting to become their own turn, in
+    arrival order.
+  steering-inbox: >
+    One per active run. Messages to be fed into that run.
+
+behavior:
+  admit: |
+    1. Reserve the session's lane.
+    2. Wait for a place in the main lane.
+    3. Start the run.
+  steer: |
+    1. Place the message in the run's steering inbox.
+    2. The run picks it up after its current tools have finished and
+       before its next call to the model.
+    3. If the run ends first, the message becomes a followup.
+  followup: |
+    1. Add the message to the session's waiting list.
+    2. When the run ends and no new message has arrived for
+       [OpenClaw.Gateway.Queue.debounce], the next waiting message
+       starts its own turn.
+  interrupt: |
+    1. Tell the active run to abort.
+    2. Wait for the run's ending.
+    3. Start a run for the newest message. Older waiting messages are
+       dropped and the sender is told.
+  overflow: >
+    When a waiting list passes [OpenClaw.Gateway.Queue.cap], the oldest
+    messages are merged into a single turn that keeps each message's
+    text and sender. Every drop or merge is reported to the
+    conversation, which is how
+    [OpenClaw.Gateway.account-for-every-message] is met.
+
+connects_to:
+  OpenClaw.Gateway.Events: Watches for each run's ending.

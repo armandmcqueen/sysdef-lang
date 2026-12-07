@@ -1,0 +1,71 @@
+component: OpenClaw.Gateway
+description: |
+  The one long-running process. It owns every connection to the outside
+  and all state. Nothing else writes to the state directory.
+
+behavior:
+  message-to-reply: |
+    The main path, from a chat message to a reply.
+
+    1. [OpenClaw.Gateway.Channel] receives a message from its chat
+       service and turns it into the common message form.
+    2. [OpenClaw.Gateway.Access] decides whether this sender may talk to
+       the assistant. If not, the path ends here.
+    3. [OpenClaw.Gateway.Sessions] works out which conversation the
+       message belongs to.
+    4. [OpenClaw.Gateway.Queue] either starts a run for that session or,
+       if one is already active, decides what to do with the newcomer.
+    5. [OpenClaw.Gateway.Agent] runs the turn. It builds a prompt from
+       [OpenClaw.Gateway.Workspace] and the session's history, calls the
+       model, runs any tools the model asks for through
+       [OpenClaw.Gateway.Tools], and repeats until the model gives a
+       final answer.
+    6. The reply is streamed back through the same channel as it is
+       produced, and the turn is saved to the session's history.
+
+must:
+  reply-where-asked: >
+    A reply goes to the conversation its message came from. The model
+    never chooses the destination.
+  survive-restart: >
+    After a restart every session continues with its history intact.
+  account-for-every-message: >
+    A message that passed Access is answered, queued or visibly
+    dropped. It is never silently lost.
+
+must_not:
+  two-owners-of-state: >
+    Two gateways never run against the same state directory.
+
+components:
+  Channel:       # hl/OpenClaw/Gateway/Channel.yaml
+  Access:        # hl/OpenClaw/Gateway/Access.yaml
+  Sessions:      # hl/OpenClaw/Gateway/Sessions.yaml
+  Queue:         # hl/OpenClaw/Gateway/Queue.yaml
+  Agent:         # hl/OpenClaw/Gateway/Agent.yaml
+  Tools:         # hl/OpenClaw/Gateway/Tools.yaml
+  Workspace:
+    description: >
+      The agent's home directory, made of plain files the owner can
+      edit. AGENTS.md holds operating instructions and SOUL.md holds
+      personality. MEMORY.md and a folder of dated notes hold what the
+      assistant remembers across sessions. The agent reads and writes
+      memory with the ordinary file tools.
+    data:
+      instructions: AGENTS.md. How the assistant should operate.
+      personality: SOUL.md. Who the assistant is and how it speaks.
+      memory: >
+        MEMORY.md and a folder of dated notes. What the assistant
+        remembers across sessions.
+    connects_to:
+      OpenClaw.Host: Reads and writes files in the workspace directory.
+  ControlApi:
+    description: >
+      The gateway's one doorway for local clients. The Cli uses it to
+      send messages, watch a run as it streams, list and approve
+      pairing requests, and approve commands.
+    must:
+      loopback-only: >
+        By default it accepts connections from the same machine only,
+        and every client must present a token that only [OpenClaw.Owner]
+        holds.

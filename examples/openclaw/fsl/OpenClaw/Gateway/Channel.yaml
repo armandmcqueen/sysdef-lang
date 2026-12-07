@@ -1,0 +1,54 @@
+component: OpenClaw.Gateway.Channel
+description: >
+  A Rust trait. A channel can start (given somewhere to put inbound
+  messages), send a message to a conversation, and optionally edit a
+  message it sent. It also declares its limits, namely the longest
+  message it can send and whether it can edit.
+
+  Each channel hands messages on from a single task per conversation,
+  which is how [OpenClaw.Gateway.Channel.preserve-order] is met.
+
+data:
+  message:
+    description: >
+      Nothing else about the chat service crosses the boundary, which is
+      how [OpenClaw.Gateway.Channel.leak-service-details] is met.
+    fields:
+      channel: The channel's name.
+      account: string
+      conversation:
+        fields:
+          kind: direct | group
+          id: string
+          thread: Optional. Present for a thread or topic in a group.
+      sender:
+        fields:
+          id: string
+          display_name: string
+      text: string
+      service_id: The chat service's own id for the message.
+      time: timestamp
+      mentioned: Whether the assistant was mentioned. Only matters in groups.
+
+components:
+  Telegram:
+    description: >
+      Uses the Telegram Bot API with long polling. A reply in progress
+      is shown by sending one message and then editing it, at most once
+      a second. In a group, the assistant counts as mentioned when its
+      username appears or when the message replies to one of its own.
+    config:
+      token: The bot's token. Required.
+    data:
+      polling-offset: >
+        The id of the last update handed on. Saved to disk after each
+        batch, so that after a restart no message is skipped.
+    connects_to:
+      OpenClaw.Host: Saves the polling offset.
+  Local:
+    description: >
+      Messages arrive from [OpenClaw.Gateway.ControlApi] and replies go
+      back the same way as events. It skips [OpenClaw.Gateway.Access],
+      since the client has already presented the owner's token.
+    connects_to:
+      OpenClaw.Gateway.Sessions: Hands over each message directly.

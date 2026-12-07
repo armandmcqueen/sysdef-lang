@@ -1,0 +1,26 @@
+component: FileServer.Server.Responder
+description: >
+  Asks [FileServer.Server.DiskAccess] what the resolved location is and
+  sends one of four responses. For a HEAD request it sends the headers only.
+
+  A file is streamed and never loaded whole, so a large file
+  costs no more memory than a small one. Its content type is chosen by
+  file extension, falling back to application/octet-stream. It carries
+  a Last-Modified header, and a matching If-Modified-Since gets a 304.
+  Range requests are not supported.
+
+  A directory requested without a trailing "/" gets a redirect to the
+  same path with one added. Otherwise, if it contains index.html, that
+  file is sent. If not, a listing is sent, which is an HTML page of
+  links with directories first, each marked with a trailing "/" to meet
+  [FileServer.Server.tell-dirs-apart], then files, both sorted by name.
+  Names are escaped. Dotfiles are listed like any other entry.
+
+  Anything else is an error, sent as a status line and a one-line
+  plain-text body. A location that doesn't exist is a 404. So is a file
+  that exists but can't be read, so that the response doesn't reveal
+  that it exists.
+
+connects_to:
+  FileServer.Server.DiskAccess: Looks up locations, reads files and lists directories.
+  FileServer.Server.Log: Reports the status of each response.
