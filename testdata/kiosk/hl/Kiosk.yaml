@@ -1,0 +1,25 @@
+system: Kiosk
+description: A ticket kiosk. A [Kiosk.Visitor] buys a ticket and the [Kiosk.Printer] prints it.
+actors:
+  Visitor: A person buying a ticket.
+  Auditor:
+    description: Reviews the sales record.
+    connects_to:
+      Kiosk.Ledger: Reads the record of every sale.
+components:
+  Till:
+  Printer:
+    description: Prints tickets.
+    connects_to:
+      Kiosk.PaperVendor: Orders paper when the roll is low.
+  Ledger:
+    description: Keeps the record of sales.
+  PaperVendor:
+    external: true
+    description: Supplies paper rolls.
+must:
+  ticket_for_every_payment: Every accepted payment produces exactly one printed ticket.
+must_not:
+  charge_without_ticket: A visitor is never charged when no ticket can be printed.
+data:
+  sale: One completed purchase.

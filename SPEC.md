@@ -4,7 +4,7 @@ Last updated 6 December 2026.
 
 ## Status
 
-This is version 0.3 of a language for describing software to coding agents. The language has no name yet.
+This is version 0.3.0 of a language for describing software to coding agents. The language has no name yet.
 
 The document records what has been decided and is updated whenever a decision changes. Anything undecided is listed under "Deliberately left out" and "Open questions".
 

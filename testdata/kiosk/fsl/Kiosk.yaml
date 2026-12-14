@@ -1,0 +1,12 @@
+system: Kiosk
+description: The kiosk as built. One process, two parts with detail.
+components:
+  Till:
+  Printer:
+    description: Drives the thermal printer.
+    behavior:
+      print: |
+        Runs for each paid order.
+        1. Check the paper level.
+        2. Render the ticket.
+        3. Report success or failure to [Kiosk.Till].

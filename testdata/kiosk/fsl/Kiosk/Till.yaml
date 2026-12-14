@@ -1,0 +1,27 @@
+component: Kiosk.Till
+description: Takes card payments and records each [Kiosk.Till.sale].
+must:
+  hold_before_capture: The card is only held, not charged, until the printer reports success.
+must_not:
+  capture_twice: A hold is never captured more than once.
+data:
+  sale:
+    description: One completed purchase.
+    fields:
+      amount:
+        type: integer
+        description: Price in cents.
+      ticket: The printed ticket number.
+config:
+  hold_timeout:
+    description: How long a card hold is kept while waiting for the [Kiosk.Printer].
+    type: duration
+    default: 30s
+behavior:
+  purchase: |
+    Runs when a visitor pays.
+    1. Place a hold on the card for the ticket price.
+    2. Ask [Kiosk.Printer.print] for a ticket:
+       a. if it succeeds, capture the hold and record a sale.
+       b. if it fails, release the hold so the visitor is not charged.
+    3. Show the result.
