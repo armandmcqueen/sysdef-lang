@@ -76,7 +76,8 @@ func open(t *testing.T, sysdef, links string) *page {
 	t.Cleanup(func() { srv.Process.Kill(); srv.Wait() })
 	url, _ := bufio.NewReader(out).ReadString('\n')
 
-	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1200, 800))
+	// The first Chrome start on a fresh machine can take longer than the default 30 seconds.
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1200, 800), chromedp.StartTimeout(2*time.Minute))
 	// GitHub's Linux runners forbid the user namespaces Chrome's sandbox needs,
 	// so Chrome refuses to start there. The pages are our own, served locally.
 	if os.Getenv("GITHUB_ACTIONS") != "" {
