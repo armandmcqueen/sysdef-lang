@@ -300,6 +300,13 @@ func TestTheNeighbourhoodPutsEveryConnectionInItsPlace(t *testing.T) {
 			p.do(chromedp.WaitVisible(chromedp.CSS("#sg-link.open .r")))
 			p.want("the sentences behind a row open", `[...document.querySelectorAll("#sg-link .r .prose")].some(e => e.textContent.trim().length > 0)`)
 
+			// Moving again before the last move has finished animating must not upset the page.
+			js[bool](p, `(document.querySelector(".kid").click(), document.querySelector("#chain .anc").click(), true)`)
+			time.Sleep(800 * time.Millisecond)
+			if probs := p.took(); len(probs) > 0 {
+				t.Errorf("moving twice in quick succession: %v", probs)
+			}
+
 			// The root has nothing outside it, and says so instead of showing empty columns.
 			p.show("m14-neighbourhood.html?layer=" + layer + "&focus=OpenClaw")
 			check("OpenClaw")

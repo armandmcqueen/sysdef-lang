@@ -283,8 +283,11 @@
     SG.hideLink(); SD.panel.close?.();
     const apply = () => { focus = f; expanded = new Set(); if (push) history.pushState({}, "", "?focus=" + encodeURIComponent(f)); render(); };
     // Short transition: the thing you clicked travels to the center and becomes the unit.
-    if (document.startViewTransition && fromEl) { $("focus").style.viewTransitionName = "none"; fromEl.style.viewTransitionName = "focus"; const t = document.startViewTransition(() => { $("focus").style.viewTransitionName = ""; apply(); }); t.finished.catch(() => {}); }
-    else if (document.startViewTransition) document.startViewTransition(apply);
+    // A move started while the last one is still animating cancels it; the browser reports that
+    // as rejected promises, which mean nothing here.
+    const quiet = (t) => { for (const k of ["ready", "finished", "updateCallbackDone"]) t[k]?.catch(() => {}); return t; };
+    if (document.startViewTransition && fromEl) { $("focus").style.viewTransitionName = "none"; fromEl.style.viewTransitionName = "focus"; quiet(document.startViewTransition(() => { $("focus").style.viewTransitionName = ""; apply(); })); }
+    else if (document.startViewTransition) quiet(document.startViewTransition(apply));
     else apply();
   }
 
