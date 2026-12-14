@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sysdef</title>
+<link rel="stylesheet" href="sd.css">
+<style>
+  /* Two columns only: a quiet contents list and the text. Nothing in the margins. */
+  .page { display: grid; grid-template-columns: 190px minmax(0, 680px); gap: 0 72px; max-width: 990px; margin: 0 auto; padding: 0 24px 200px; }
+  .progress { position: fixed; top: 0; left: 0; height: 2px; background: #b9b5aa; z-index: 30; width: 0; }
+
+  nav.toc { position: sticky; top: 43px; align-self: start; max-height: calc(100vh - 43px); overflow: auto; padding: 44px 0 30px; font-size: 13.5px; }
+  nav.toc .cap { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin: 0 0 8px; }
+  nav.toc a { display: block; padding: 3px 0 3px 10px; color: var(--muted); cursor: pointer; border-left: 1px solid var(--line); }
+  nav.toc a:hover { color: var(--ink); text-decoration: none; }
+  nav.toc a.here { color: var(--ink); font-weight: 600; border-left-color: var(--ink); }
+  nav.toc .sep { height: 8px; border-left: 1px solid var(--line); }
+  nav.toc .show { margin-bottom: 30px; }
+  nav.toc label { display: flex; gap: 8px; align-items: center; padding: 3px 0; color: var(--ink); cursor: pointer; user-select: none; }
+  nav.toc label input { margin: 0; accent-color: var(--ink); }
+  nav.toc .note { font-size: 12px; color: var(--faint); margin-top: 8px; line-height: 1.45; }
+
+  main.doc { padding-top: 40px; }
+  .lede h1 { font-family: var(--serif); font-size: 44px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+  .lede .facts { font-size: 13px; color: var(--muted); margin: 10px 0 26px; line-height: 1.6; }
+
+  .unit.sub, .unit.grp { margin-top: 84px; padding-top: 30px; border-top: 1px solid var(--line); }
+  .unit.kid { margin-top: 46px; }
+  .unit h2 { font-family: var(--serif); font-size: 31px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.15; margin-bottom: 12px; }
+  .unit h3 { font-family: var(--serif); font-size: 21.5px; font-weight: 600; line-height: 1.2; margin-bottom: 8px; }
+  .unit h2 .ext, .unit h3 .ext { font-family: var(--sans); font-size: 12px; font-weight: 400; color: var(--faint); letter-spacing: 0; margin-left: 8px; }
+  .unit .prose { font-size: 17.5px; line-height: 1.65; }
+  .unit .prose.small { font-size: 15px; line-height: 1.55; }
+  h4.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--faint); margin: 22px 0 8px; font-weight: 600; }
+
+  /* Calm the shared components: references read as text, not as pills. */
+  .doc a.ref { font: inherit; background: none; border: 0; padding: 0; color: inherit; white-space: normal; border-bottom: 1px dotted #b5b0a3; }
+  .doc a.ref:hover { background: none; border-bottom-color: var(--ink); }
+  .doc code { background: none; padding: 0; color: #333; }
+  .doc .conn { gap: 5px 18px; }
+  .doc .conn a.ref { font-family: var(--sans); font-size: 13px; font-weight: 600; border-bottom: 0; white-space: nowrap; }
+  .doc .conn .prose { font-size: 15px; line-height: 1.5; color: #333; }
+  .doc .item { border-bottom: 0; padding: 7px 0; }
+  .doc .item .nm { font-size: 12px; font-weight: 500; color: var(--faint); }
+  .doc .item .prose, .doc ol.steps { font-size: 16px; line-height: 1.6; }
+  .doc .req.must, .doc .req.must_not { border-left: 0; padding-left: 0; }
+  .doc .req .tag { background: none; padding: 0; font-weight: 600; font-size: 10.5px; color: var(--faint); }
+  .doc .req.must .tag { display: none; }
+  .doc .req.must_not .tag { color: var(--no); }
+  .doc ol.steps > li::marker { color: var(--faint); font-weight: 500; }
+  mark.q { background: #fbf2c4; }
+
+  /* Detail that is hidden until asked for: globally (the checkboxes) or for one unit (its "more" line). */
+  .sec-conn, .sec-req { display: none; }
+  .sec-conn.open, .sec-req.open { display: block; }
+  html { overflow-anchor: none; }
+  .more button.on { color: var(--muted); }
+  .more { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px; font-size: 12.5px; }
+  .more button, button.quiet { border: 0; background: none; padding: 0; color: var(--faint); font-size: 12.5px; }
+  .more button:hover, button.quiet:hover { color: var(--ink); }
+  .more button.on { color: var(--ink); }
+  .tw { display: inline-block; width: 11px; font-size: 10px; }
+  button.rfsl { display: block; margin-top: 2px; font-size: 11.5px; }
+
+  /* The FSL, opened beneath the HL: indented behind one rule, a size smaller. No box. */
+  .mech { margin: 16px 0 10px; padding: 0 0 4px 20px; border-left: 2px solid #d9d5c9; }
+  .mech > .mhead { position: sticky; top: 43px; z-index: 5; display: flex; gap: 10px; align-items: baseline; font-size: 12px; color: var(--faint); background: var(--bg); padding: 7px 0; margin-bottom: 4px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; }
+  .mech .mech > .mhead { z-index: 6; }
+  .mech > .mhead b { color: var(--ink); font-weight: 600; }
+  .mech > .mhead .grow { flex: 1; }
+  .mech > .mhead .file { font-family: var(--mono); font-size: 11px; }
+  .mech .prose { font-size: 15.5px; line-height: 1.6; }
+  .mech .item .prose, .mech ol.steps { font-size: 15px; line-height: 1.55; }
+  .mech table.fields td { border-top-color: var(--line-soft); }
+  details > summary { cursor: pointer; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸"; display: inline-block; width: 13px; font-size: 10px; color: var(--faint); }
+  details[open] > summary::before { content: "▾"; }
+  details.msec { margin-top: 16px; }
+  details.msec > summary { font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 600; padding: 3px 0; }
+  details.msec > summary .n { color: var(--faint); font-weight: 400; margin-left: 4px; }
+  details.msec > .mb { padding: 2px 0 0 13px; }
+  details.ent { padding: 5px 0; }
+  details.ent > summary { display: grid; grid-template-columns: 13px 1fr; }
+  details.ent > summary .en { font-size: 13.5px; font-weight: 600; }
+  details.ent > summary .et { grid-column: 2; font-family: var(--serif); font-size: 14.5px; line-height: 1.45; color: #555; }
+  details.ent[open] > summary .et { display: none; }
+  details.ent > .eb { padding-left: 13px; }
+  details.ent > .eb > .item > .head { display: none; }
+  details.ent > .eb > .item { padding-top: 2px; }
+
+  .reqfold { margin: 6px 0 10px; padding: 2px 0 2px 16px; border-left: 2px solid #d9d5c9; font-size: 13px; }
+  .reqfold .cap { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 14px 0 3px; font-weight: 600; }
+  .reqfold .cap:first-child { margin-top: 4px; }
+  .reqfold .link { margin: 8px 0; }
+  .reqfold .link .prose, .reqfold .link .item .prose, .reqfold .link ol.steps { font-size: 14.5px; line-height: 1.5; }
+  .reqfold .link .prose { margin-top: 2px; }
+  .reqfold .link .item { padding: 0; }
+  .reqfold .why { color: var(--faint); font-size: 12px; margin: 2px 0 4px; }
+  .reqfold .nolink { color: var(--muted); font-style: italic; }
+
+  .added { margin-top: 40px; }
+  .addlist { margin-top: 8px; }
+  .addlist > .why { font-size: 12px; color: var(--faint); margin: 0 0 6px; }
+  .arow { padding: 5px 0; }
+  .arow .top { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: baseline; cursor: pointer; }
+  .arow .top:hover .nm2 { text-decoration: underline; }
+  .arow .nm2 { font-size: 13.5px; font-weight: 600; }
+  .arow .tw { color: var(--faint); }
+  .arow .wc { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .arow .fs { font-family: var(--serif); font-size: 14.5px; color: #555; margin: 1px 0 0 11px; line-height: 1.45; }
+  .arow > .mech { margin-left: 11px; }
+  .arow .child { font-size: 13.5px; } .arow .child .s { color: var(--faint); font-family: var(--sans); font-size: 12.5px; }
+  @media (max-width: 900px) { .page { display: block; } nav.toc { position: static; max-height: none; padding: 20px 0 0; } nav.toc .contents { display: none; } nav.toc .show { margin-bottom: 0; } }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="page">
+  <nav class="toc" id="toc"></nav>
+  <main class="doc" id="doc"></main>
+</div>
+<script src="sd.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  const reqs = await SD.derived("links");
+  SD.header(SD.root, reqs ? ["source", "computed", "llm"] : ["source", "computed"]); document.title = SD.root;
+  const reqBy = {}; for (const it of (reqs?.items || [])) reqBy[it.req] = it;
+  const esc = SD.esc, E = SD.E, fmt = (n) => n.toLocaleString("en-US");
+  const ENTRY_FIELDS = ["actors", "must", "must_not", "data", "behavior", "config"];
+
+  // ---- computed: word counts ------------------------------------------------
+  // A unit's own words in a layer = its description and connection notes plus
+  // every entry it owns in that layer (requirements, behaviors, data, config, actors).
+  const ownWords = (fqn, layer) => {
+    const r = E[fqn].layers[layer]; if (!r) return 0;
+    let n = SD.words(r.text);
+    for (const f of ENTRY_FIELDS) for (const x of (r[f] || [])) n += SD.words(E[x]?.layers[layer]?.text);
+    return n;
+  };
+  // FSL-only units below a unit, stopping at any child that is itself in the HL
+  // (that child is counted on its own), so no FSL word is counted twice.
+  const fslOnlyBelow = (fqn) => {
+    const out = [];
+    const walk = (f) => { for (const c of (E[f].layers.fsl?.components || [])) { if (E[c].layers.hl) continue; out.push(c); walk(c); } };
+    walk(fqn); return out;
+  };
+  const depth = (fqn) => E[fqn].layers.fsl ? ownWords(fqn, "fsl") + fslOnlyBelow(fqn).reduce((a, c) => a + ownWords(c, "fsl"), 0) : null;
+
+  const units = Object.values(E).filter((e) => e.kind === "unit");
+  const hlUnits = units.filter((e) => e.layers.hl), fslUnits = units.filter((e) => e.layers.fsl);
+  const shared = hlUnits.filter((e) => e.layers.fsl).length;
+  const hlWords = hlUnits.reduce((a, e) => a + ownWords(e.fqn, "hl"), 0);
+  const fslWords = fslUnits.reduce((a, e) => a + ownWords(e.fqn, "fsl"), 0);
+  const root = E[SD.root].layers.hl;
+  const subs = (root.components || []).filter((f) => !E[f].layers.hl?.external);
+  const exts = (root.components || []).filter((f) => E[f].layers.hl?.external);
+  const connRows = (list) => `<div class="conn">${list.map((c) => `${SD.refChip(c.target)}<span class="prose small">${SD.inline(c.text)}</span>`).join("")}</div>`;
+  const connList = (list) => list && list.length ? `<div class="sec-conn"><h4 class="sec">Connects to</h4>${connRows(list)}</div>` : "";
+
+  // ---- requirement folds (LLM-read links, plus the same-named FSL entry) -----
+  const hlReq = (fqn) => `<div class="item"><div class="head"><span class="nm" data-fqn="${esc(fqn)}">${esc(E[fqn].name)}</span></div>${SD.prose(E[fqn].layers.hl.text)}${E[fqn].layers.fsl || reqBy[fqn] ? `<button class="quiet rfsl" data-req="${esc(fqn)}"><span class="tw">▸</span>in the FSL</button><div class="reqfold" hidden></div>` : ""}</div>`;
+
+  // Letters-and-digits pattern for a quote, so brackets, backticks, punctuation and
+  // line breaks never stop a match. References are shortened as the renderer shows them.
+  const quoteRe = (quote, short) => {
+    let q = String(quote);
+    if (short) q = q.replace(/\[([A-Za-z][\w.-]*)\]/g, (m, f) => (E[f] ? SD.short(f) : m));
+    const toks = q.match(/[A-Za-z0-9]+/g);
+    return toks ? new RegExp(toks.join("[^A-Za-z0-9]*"), "i") : null;
+  };
+  // Wrap the quoted span inside rendered text in <mark>. Returns false if it is not there.
+  const markQuote = (el, quote) => {
+    const re = quoteRe(quote, true); if (!re) return false;
+    const nodes = []; let S = "";
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) { nodes.push([n, S.length]); S += n.nodeValue; }
+    const m = re.exec(S); if (!m) return false;
+    const a = m.index, b = a + m[0].length;
+    for (const [n, off] of nodes) {
+      const s = Math.max(a, off) - off, e = Math.min(b, off + n.nodeValue.length) - off;
+      if (s >= e) continue;
+      const r = document.createRange(); r.setStart(n, s); r.setEnd(n, e);
+      const mk = document.createElement("mark"); mk.className = "q"; r.surroundContents(mk);
+    }
+    return true;
+  };
+  // The whole step, or the whole sentence(s), that a citation's quote sits in.
+  const contextOf = (c) => {
+    const e = E[c.fqn]; if (!e) return null;
+    const re = quoteRe(c.quote, false);
+    for (const l of ["fsl", "hl"]) {
+      const r = e.layers[l]; if (!r) continue;
+      if (c.step && r.steps) for (const s of r.steps) {
+        if (s.n === String(c.step)) return { text: s.text, where: "step " + c.step };
+        for (const x of (s.sub || [])) if (s.n + x.n === String(c.step)) return { text: x.text, where: "step " + c.step };
+      }
+      const m = re && re.exec(r.text); if (!m) continue;
+      const cuts = [0]; const br = /[.!?:](?=\s+[A-Z\[`("'-])|\n+/g;
+      for (let k; (k = br.exec(r.text));) cuts.push(k.index + k[0].length);
+      cuts.push(r.text.length);
+      const start = Math.max(...cuts.filter((x) => x <= m.index)), end = Math.min(...cuts.filter((x) => x >= m.index + m[0].length));
+      return { text: r.text.slice(start, end).trim(), where: "" };
+    }
+    return null;
+  };
+  const dedupe = (list, key) => {
+    const by = new Map();
+    for (const c of list) { const k = key(c); if (by.has(k)) by.get(k).quotes.push(c.quote); else by.set(k, { ...c, quotes: [c.quote] }); }
+    return [...by.values()];
+  };
+  const Q = (quotes) => esc(quotes.join("␞"));
+  const reqFoldHtml = (fqn) => {
+    const it = reqBy[fqn], same = E[fqn].layers.fsl;
+    let h = "";
+    if (same) h += `<div class="cap">Same name in the FSL</div><div class="link same">${SD.renderEntry(fqn, "fsl")}</div>`;
+    const refined = dedupe(it?.refined_by || [], (c) => c.fqn), kept = dedupe(it?.met_by || [], (c) => c.fqn + "|" + (c.step || ""));
+    if (!same && !refined.length && !kept.length) return `<div class="nolink">No links found.</div>`;
+    if (refined.length) h += `<div class="cap">Related FSL requirements · read by an LLM</div>`;
+    for (const c of refined) h += `<div class="link">${SD.cite(c)}<div data-q="${Q(c.quotes)}">${SD.prose(E[c.fqn].layers.fsl.text, "small")}</div></div>`;
+    if (kept.length) h += `<div class="cap">Kept by · read by an LLM</div>`;
+    for (const c of kept) {
+      // One block per distinct step or sentence; several quotes from the same one share it.
+      const ctxs = new Map();
+      for (const q of c.quotes) { const ctx = contextOf({ ...c, quote: q }); const t = ctx ? ctx.text : q; ctxs.set(t, [...(ctxs.get(t) || []), q]); }
+      h += `<div class="link">${SD.cite(c)}${[...ctxs].map(([t, qs]) => `<div class="prose small" data-q="${Q(qs)}">${SD.inline(t)}</div>`).join("")}</div>`;
+    }
+    return h;
+  };
+  const fillReqFold = (box, fqn) => {
+    box.innerHTML = reqFoldHtml(fqn);
+    for (const el of box.querySelectorAll("[data-q]")) for (const q of el.dataset.q.split("␞"))
+      if (!markQuote(el, q)) el.insertAdjacentHTML("beforeend", `<div class="quote">quoted: “${SD.inline(q)}”</div>`);
+  };
+
+  // The HL's own entries of a unit. Actors are always shown (there are three, on the system);
+  // their connections and everything else wait behind the detail toggles.
+  const hlEntries = (r) => {
+    let h = "";
+    if (r.actors?.length) h += `<h4 class="sec">Actors</h4>` + r.actors.map((f) => `<div class="item"><div class="head"><span class="nm" data-fqn="${esc(f)}">${esc(E[f].name)}</span></div>${SD.prose(E[f].layers.hl.description)}${(E[f].layers.hl.connects_to || []).length ? `<div class="sec-conn" style="margin-top:6px">${connRows(E[f].layers.hl.connects_to)}</div>` : ""}</div>`).join("");
+    let d = "";
+    if (r.must?.length) d += `<h4 class="sec">Must</h4>` + r.must.map(hlReq).join("");
+    if (r.must_not?.length) d += `<h4 class="sec">Must not</h4>` + r.must_not.map(hlReq).join("");
+    if (r.data?.length) d += `<h4 class="sec">Data</h4>` + r.data.map((f) => SD.renderEntry(f, "hl")).join("");
+    if (r.behavior?.length) d += `<h4 class="sec">Behavior</h4>` + r.behavior.map((f) => SD.renderEntry(f, "hl")).join("");
+    if (r.config?.length) d += `<h4 class="sec">Config</h4>` + r.config.map((f) => SD.renderEntry(f, "hl")).join("");
+    return [h, d ? `<div class="sec-req">${d}</div>` : ""];
+  };
+  // The quiet line under a unit: what is folded away, each piece opening for this unit only.
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const moreLine = (fqn) => {
+    const r = E[fqn].layers.hl, parts = [];
+    const nc = (r.connects_to || []).length + (r.actors || []).reduce((a, f) => a + (E[f].layers.hl.connects_to || []).length, 0);
+    if (nc) parts.push(`<button data-tog="conn"><span class="tw">▸</span>${plural(nc, "connection")}</button>`);
+    const nr = (r.must || []).length + (r.must_not || []).length, no = (r.data || []).length + (r.behavior || []).length + (r.config || []).length;
+    if (nr + no) parts.push(`<button data-tog="req"><span class="tw">▸</span>${[nr ? plural(nr, "requirement") : "", no ? plural(no, "other entry").replace("entrys", "entries") : ""].filter(Boolean).join(", ")}</button>`);
+    if (E[fqn].layers.fsl) {
+      const own = ownWords(fqn, "fsl"), d = depth(fqn);
+      parts.push(`<button data-mech="${esc(fqn)}"><span class="tw">▸</span>how it works (FSL), ${fmt(own)} words</button>`);
+    }
+    return parts.length ? `<div class="more">${parts.join("")}</div>` : "";
+  };
+
+  // A row that opens an FSL-only unit in place (used inside a parent's mechanism and in the "FSL adds" list).
+  const fslRow = (f, label, teaser) => `<div class="arow"><div class="top" data-mech="${esc(f)}"><span><span class="tw">▸</span><span class="nm2">${esc(label)}</span></span><span class="wc">${fmt(ownWords(f, "fsl"))} words</span></div>${teaser ? `<div class="fs">${SD.inline(SD.firstSentence(SD.describe(f, "fsl")))}</div>` : ""}<div class="mech" hidden></div></div>`;
+
+  // The FSL unit, rendered from its FSL record only. Behaviors lead, each folded to its name and
+  // first sentence; requirements, data and config are closed sections with counts.
+  const mechHtml = (fqn) => {
+    const r = E[fqn].layers.fsl;
+    const sec = (title, list, render, open) => list && list.length ? `<details class="msec" ${open ? "open" : ""}><summary>${title}<span class="n">${list.length}</span></summary><div class="mb">${list.map(render).join("")}</div></details>` : "";
+    const entry = (f) => SD.renderEntry(f, "fsl");
+    const folded = (f) => {
+      const x = E[f].layers.fsl;
+      const lead = x.intro || x.entry?.description || x.steps?.[0]?.text || x.text || "";
+      return `<details class="ent"><summary><span class="en">${esc(E[f].name)}</span><span class="et">${SD.inline(SD.firstSentence(lead))}</span></summary><div class="eb">${entry(f)}</div></details>`;
+    };
+    let h = `<div class="mhead"><b>${esc(SD.short(fqn))}</b><span>FSL</span><span class="file">${esc(r.file)}:${r.line}</span><span class="grow"></span><button class="quiet" data-closemech>close</button></div>`;
+    h += SD.prose(r.description || "");
+    h += sec("Behaviors", r.behavior, folded, true);
+    h += sec("Parts", r.components, (c) => E[c].layers.hl
+      ? `<div class="arow"><div class="child">${SD.refChip(c, E[c].name)} <span class="s">has its own heading in the document</span></div></div>`
+      : fslRow(c, E[c].name, true), true);
+    h += sec("Actors", r.actors, (f) => `<div class="item"><div class="head"><span class="nm" data-fqn="${esc(f)}">${esc(E[f].name)}</span></div>${SD.prose(E[f].layers.fsl.description)}</div>`);
+    h += sec("Requirements", [...(r.must || []), ...(r.must_not || [])], entry);
+    h += sec("Data", r.data, folded);
+    h += sec("Config", r.config, folded);
+    if (r.connects_to?.length) h += `<details class="msec"><summary>Connects to<span class="n">${r.connects_to.length}</span></summary><div class="mb">${connRows(r.connects_to)}</div></details>`;
+    return h;
+  };
+
+  // Every FSL-only unit under a subsystem, behind one quiet line.
+  const addedHtml = (sub) => {
+    const list = fslUnits.filter((e) => !e.layers.hl && e.fqn.startsWith(sub + ".")).map((e) => e.fqn);
+    if (!list.length) return "";
+    return `<div class="added col"><button class="quiet" data-added><span class="tw">▸</span>${plural(list.length, "more part")} in the FSL</button>
+      <div class="addlist" hidden>
+      ${list.map((f) => fslRow(f, f.slice(sub.length + 1), false)).join("")}</div></div>`;
+  };
+
+  const unitHtml = (fqn, level) => {
+    const r = E[fqn].layers.hl;
+    const kids = (r.components || []).filter((c) => E[c].layers.hl);
+    const tag = level === "sub" ? "h2" : "h3";
+    return `<section class="unit ${level}" id="${esc("u-" + fqn)}" ${level === "sub" ? `data-sec="${esc(fqn)}"` : ""}>
+      <div class="col"><${tag} title="${esc(fqn)}">${esc(E[fqn].name)}${r.external ? '<span class="ext">external</span>' : ""}</${tag}>
+      ${SD.prose(r.description || "")}${hlEntries(r)[0]}${moreLine(fqn)}${connList(r.connects_to)}${hlEntries(r)[1]}${E[fqn].layers.fsl ? '<div class="mech" hidden></div>' : ""}</div>
+      ${kids.map((c) => unitHtml(c, "kid")).join("")}${level === "sub" ? addedHtml(fqn) : ""}</section>`;
+  };
+
+  // ---- the document ---------------------------------------------------------
+  const minutes = Math.round(hlWords / 200);
+  const descWords = hlUnits.reduce((a, e) => a + SD.words(e.layers.hl.description || ""), 0);
+  let doc = `<section class="unit sys" id="u-${esc(SD.root)}" data-sec="${esc(SD.root)}">
+    <div class="col lede"><h1>${esc(SD.root)}</h1>
+      ${SD.prose(root.description || "")}${hlEntries(root)[0]}${moreLine(SD.root).replace(/<button data-mech.*?<\/button>/, "")}${connList(root.connects_to)}${hlEntries(root)[1]}</div></section>`;
+  doc += subs.map((f) => unitHtml(f, "sub")).join("");
+  if (exts.length) doc += `<section class="unit grp" id="u-external" data-sec="external"><div class="col"><h2>External systems</h2></div>${exts.map((f) => unitHtml(f, "kid")).join("")}</section>`;
+  document.getElementById("doc").innerHTML = doc;
+
+  // ---- contents -------------------------------------------------------------
+  const tocRow = (sec, label) => `<a data-go="${esc(sec)}">${esc(label)}</a>`;
+  document.getElementById("toc").innerHTML = `<div class="show"><div class="cap">Detail</div><label><input type="checkbox" data-show="conn">Connections</label><label><input type="checkbox" data-show="req">Requirements</label></div><div class="contents"><div class="cap">Contents</div>${tocRow(SD.root, "The system")}<div class="sep"></div>${subs.map((f) => tocRow(f, E[f].name)).join("")}${exts.length ? `<div class="sep"></div>${tocRow("external", "External systems")}` : ""}</div>`;
+
+  // ---- interaction ----------------------------------------------------------
+  SD.wire();
+  const TOP = 43;
+  // Toggle a mechanism. Its box always sits below its toggle, so opening never moves the reader's place.
+  const mechBox = (btn) => (btn.closest(".more") ? btn.closest(".col") : btn.parentElement).querySelector(":scope > .mech");
+  // Keep the reader's place: hold one element (the clicked control, or whatever text is at the
+  // top of the window) at the same height while the page around it changes.
+  const pinned = (fn, anchor) => {
+    if (!anchor) anchor = [...document.querySelectorAll("main.doc h1, main.doc h2, main.doc h3, main.doc .col > .prose, main.doc .more")]
+      .find((e) => e.offsetParent && e.getBoundingClientRect().bottom > TOP + 4);
+    const before = anchor ? anchor.getBoundingClientRect().top : 0;
+    fn();
+    if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
+  };
+  // One state: each part's connections / requirements are open or closed. The line under a part
+  // sets it for that part; the sidebar checkboxes set it for every part at once.
+  const setTog = (btn, open) => {
+    btn.closest(".col").querySelectorAll(".sec-" + btn.dataset.tog).forEach((e) => e.classList.toggle("open", open));
+    btn.classList.toggle("on", open); btn.querySelector(".tw").textContent = open ? "▾" : "▸";
+  };
+  const SHOW = JSON.parse(localStorage.getItem("sysdef-spine-show") || "{}");
+  const boxes = [...document.querySelectorAll("[data-show]")];
+  const setAll = (kind, open) => document.querySelectorAll(`[data-tog="${kind}"]`).forEach((b) => setTog(b, open));
+  // The checkbox reflects the page: checked when every part is open, a dash when only some are.
+  const syncBox = (kind) => {
+    const cb = boxes.find((c) => c.dataset.show === kind), all = [...document.querySelectorAll(`[data-tog="${kind}"]`)], n = all.filter((b) => b.classList.contains("on")).length;
+    cb.checked = n === all.length; cb.indeterminate = n > 0 && n < all.length;
+  };
+  for (const cb of boxes) {
+    if (SHOW[cb.dataset.show]) setAll(cb.dataset.show, true);
+    syncBox(cb.dataset.show);
+    cb.addEventListener("change", () => pinned(() => {
+      SHOW[cb.dataset.show] = cb.checked; localStorage.setItem("sysdef-spine-show", JSON.stringify(SHOW));
+      setAll(cb.dataset.show, cb.checked); syncBox(cb.dataset.show);
+    }));
+  }
+  const setMech = (btn, open) => {
+    const box = mechBox(btn);
+    if (open === undefined) open = box.hidden;
+    if (open && !box.dataset.done) { box.innerHTML = mechHtml(btn.dataset.mech); box.dataset.done = "1"; }
+    box.hidden = !open;
+    btn.querySelector(".tw").textContent = open ? "▾" : "▸"; btn.classList.toggle("on", open);
+  };
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref, .nm[data-fqn]")) return;
+    const closer = ev.target.closest("[data-closemech]");
+    if (closer) {
+      // Closing from the sticky header: fold it away and bring its toggle back into view.
+      const btn = closer.closest(".mech").parentElement.querySelector(":scope > [data-mech], :scope > .more [data-mech]");
+      setMech(btn, false);
+      const top = btn.getBoundingClientRect().top;
+      if (top < TOP + 10) window.scrollBy(0, top - TOP - 120);
+      return;
+    }
+    const m = ev.target.closest("[data-mech]");
+    if (m) { pinned(() => setMech(m), m); return; }
+    const tg = ev.target.closest("[data-tog]");
+    if (tg) { pinned(() => setTog(tg, !tg.classList.contains("on")), tg); syncBox(tg.dataset.tog); return; }
+    const rq = ev.target.closest("[data-req]");
+    if (rq) {
+      const box = rq.nextElementSibling;
+      if (!box.dataset.done) { fillReqFold(box, rq.dataset.req); box.dataset.done = "1"; }
+      box.hidden = !box.hidden; rq.querySelector(".tw").textContent = box.hidden ? "▸" : "▾"; return;
+    }
+    const ad = ev.target.closest("[data-added]");
+    if (ad) { const box = ad.nextElementSibling; box.hidden = !box.hidden; ad.querySelector(".tw").textContent = box.hidden ? "▸" : "▾"; return; }
+    const go = ev.target.closest("[data-go]");
+    if (go) { const t = document.querySelector(`[data-sec="${CSS.escape(go.dataset.go)}"]`); window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - TOP - 8 }); }
+  });
+
+  // "You are here" in the contents, and a reading-progress line.
+  const secs = [...document.querySelectorAll("[data-sec]")], links = [...document.querySelectorAll("nav.toc a")];
+  const onScroll = () => {
+    let cur = secs[0];
+    for (const s of secs) if (s.getBoundingClientRect().top <= TOP + 120) cur = s;
+    links.forEach((a) => a.classList.toggle("here", a.dataset.go === cur.dataset.sec));
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    document.getElementById("progress").style.width = (max > 0 ? 100 * window.scrollY / max : 0) + "%";
+  };
+  window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+})();
+</script>
+</body>
+</html>

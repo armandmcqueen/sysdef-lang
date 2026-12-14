@@ -1,0 +1,6 @@
+component: Kiosk.Till
+description: Takes payment and asks the [Kiosk.Printer] for a ticket.
+connects_to:
+  Kiosk.Printer: Sends each paid order to be printed.
+must:
+  refund_on_failure: A payment is refunded when printing fails.
