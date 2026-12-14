@@ -337,3 +337,44 @@ func TestSpineServes(t *testing.T) {
 		run(t, nil, "spine", "--no-open", t.TempDir()).expect(t, 1, "", "no hl/ or fsl/ folder")
 	})
 }
+
+func TestMapsServes(t *testing.T) {
+	root := kioskCopy(t)
+	cmd := exec.Command(bin, "maps", "--no-open", root)
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cmd.Process.Kill(); cmd.Wait() }()
+
+	line := make(chan string, 1)
+	go func() { s, _ := bufio.NewReader(stdout).ReadString('\n'); line <- strings.TrimSpace(s) }()
+	var url string
+	select {
+	case url = <-line:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server did not print its address")
+	}
+	if !strings.HasPrefix(url, "http://localhost:") {
+		t.Fatalf("first line of output is %q, want the address", url)
+	}
+	for path, want := range map[string]string{"": "m14-neighbourhood.html", "m14-neighbourhood.html": "graph.js", "graph.js": "SG.layer", "vendor/d3.min.js": "d3js.org", "model.json": `"system":"Kiosk"`} {
+		res, err := http.Get(url + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || !strings.Contains(string(body), want) {
+			t.Errorf("/%s: %d, does not contain %q", path, res.StatusCode, want)
+		}
+	}
+
+	t.Run("a port that is taken is an error, not a different port", func(t *testing.T) {
+		port := url[strings.LastIndex(url, ":")+1 : len(url)-1]
+		run(t, nil, "maps", "--no-open", "--port", port, root).expect(t, 1, "", "address already in use")
+	})
+	t.Run("a folder that is not a sysdef does not start a server", func(t *testing.T) {
+		run(t, nil, "maps", "--no-open", t.TempDir()).expect(t, 1, "", "no hl/ or fsl/ folder")
+	})
+}

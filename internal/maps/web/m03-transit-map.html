@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M03 · Transit map</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 356px; height: calc(100vh - 43px); }
+  .mapwrap { position: relative; overflow: hidden; background: #fdfcf9; }
+  .rule { position: absolute; left: 18px; top: 12px; right: 18px; font-size: 13px; color: var(--muted); line-height: 1.55; z-index: 2; }
+  .rule b { color: var(--ink); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; vertical-align: middle; margin: 0 3px; background: var(--panel); }
+  .seg button { border: 0; background: none; padding: 1px 9px; font-size: 12.5px; color: var(--muted); border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .key { position: absolute; left: 18px; bottom: 8px; right: 12px; display: flex; gap: 14px; flex-wrap: nowrap; align-items: center; font-size: 12px; color: var(--muted); z-index: 2; }
+  .key span.k { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .key svg { flex: none; }
+  .key label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; color: var(--ink); }
+  svg#map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  svg#map text.st { font: 600 12.5px var(--sans); fill: var(--ink); paint-order: stroke; stroke: #fdfcf9; stroke-width: 4px; stroke-linejoin: round; cursor: pointer; }
+  svg#map text.st.ext { font-weight: 500; fill: #66666b; }
+  svg#map text.st:hover { text-decoration: underline; }
+  svg#map .dim { opacity: 0.1; }
+  svg#map .stn.dim, svg#map text.dim { opacity: 0.28; }
+  svg#map .strand { fill: none; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; }
+  svg#map .casing { fill: none; stroke: #fdfcf9; stroke-linecap: butt; stroke-linejoin: round; }
+  svg#map .local { fill: none; stroke: #9d9da3; stroke-width: 1.8; stroke-linecap: round; }
+  svg#map .local.hot { stroke: #3a3a40; stroke-width: 2.2; }
+  svg#map .stn { cursor: pointer; }
+  svg#map .stn:hover .disc { stroke-width: 4; }
+  svg#map .tag { font: 700 10px var(--sans); fill: #fff; pointer-events: none; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 16px 50px; font-size: 13px; }
+  aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 7px; display: flex; gap: 6px; align-items: center; }
+  aside h2:first-child { margin-top: 0; }
+  .ln-row { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  .ln-row:hover { background: var(--line-soft); }
+  .ln-row.on { background: var(--accent-soft); }
+  .ln-row .sw { height: 6px; border-radius: 3px; }
+  .ln-row .nm { font-weight: 600; }
+  .ln-row .ct { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .note { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 8px 0 0; }
+  .sel-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 650; }
+  .sel-head .sw { width: 26px; height: 7px; border-radius: 4px; }
+  .sel-head button { margin-left: auto; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; font-size: 12px; padding: 1px 8px; color: var(--muted); font-weight: 400; }
+  .sum { margin: 6px 0 4px; color: #333; }
+  .stop { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  .stop:hover { background: var(--line-soft); }
+  .stop .i { color: var(--faint); font-size: 11px; text-align: right; }
+  .stop .i .b { display: inline-block; width: 12px; height: 5px; border-radius: 3px; vertical-align: middle; }
+  .stop .c { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .stop .c u { text-decoration: none; color: var(--accent); margin-left: 6px; }
+  .stop > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .none { color: var(--faint); font-size: 12.5px; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="mapwrap" id="wrap">
+    <div class="rule" id="rule"></div>
+    <svg id="map"></svg>
+    <div class="key" id="key"></div>
+  </div>
+  <aside id="side"></aside>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M03 · Transit map", "The units that declare the most connections become metro lines; each line runs through its own unit and calls at every unit that unit declares a connection to, so interchanges show where the wiring meets.", ["source", "computed"]);
+  const esc = SD.esc;
+  const Q = new URLSearchParams(location.search);
+  const st = { min: 0, line: Q.get("line"), station: Q.get("station"), local: Q.get("local") === "1", hover: null };
+
+  // ---- data: the top level ------------------------------------------------------
+  const top = SG.cut(new Set());
+  const N = top.nodes, idx = Object.fromEntries(N.map((f, i) => [f, i]));
+  const L = top.links.filter((l) => !l.nested);
+  const linkOf = {}; for (const l of L) linkOf[l.a + "|" + l.b] = l;
+  const decl = {}; for (const f of N) decl[f] = [];
+  for (const l of L) if (l.declared) decl[l.a].push(l.b);
+  const isOut = (f) => SG.isActor(f) || SG.isExternal(f);
+  // Thresholds worth offering in this layer: each distinct count that yields at most 10 lines.
+  // Default: the lowest of them that still gives at most 7 lines (so the map has the most
+  // lines it can carry legibly). Only units run lines; an actor's connections stay thin.
+  const canLine = (f) => !SG.isActor(f) && !SG.isExternal(f);
+  const nLines = (m) => N.filter((f) => canLine(f) && decl[f].length >= m).length;
+  const counts = [...new Set(N.filter(canLine).map((f) => decl[f].length))].filter((m) => m >= 1).sort((a, b) => a - b);
+  let MINS = counts.filter((m) => nLines(m) <= 10);
+  if (!MINS.length) MINS = counts.slice(-1);          // empty when nothing declares anything: no lines at all
+  const DEF = MINS.find((m) => nLines(m) <= 7) || MINS[MINS.length - 1] || 1;
+  st.min = MINS.includes(+Q.get("min")) ? +Q.get("min") : DEF;
+  // What a stored layout must match: the layer, and exactly these stations and declared pairs.
+  const SIG = (() => { const t = SG.layer + "|" + N.join(",") + "|" + L.filter((l) => l.declared).map((l) => idx[l.a] + ">" + idx[l.b]).sort().join(","); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return SG.layer + ":" + h.toString(36); })();
+  if (!idx.hasOwnProperty(st.line)) st.line = null;
+  if (!idx.hasOwnProperty(st.station)) st.station = null;
+
+  // ---- the octilinear grid --------------------------------------------------------
+  // About two and a half cells per station, in the shape of the window.
+  const ROWS = Math.max(2, Math.ceil(Math.sqrt((2.5 * N.length * 7) / 9))), COLS = Math.max(2, Math.ceil((ROWS * 9) / 7));
+  // The path between two grid points: straight when aligned, else one 45-degree bend.
+  // variant 0 = diagonal part first (from the lower-numbered station), 1 = straight part first.
+  function route(x1, y1, x2, y2, v) {
+    const dx = x2 - x1, dy = y2 - y1, ax = Math.abs(dx), ay = Math.abs(dy);
+    if (!dx || !dy || ax === ay) return [x1, y1, x2, y2];
+    const m = Math.min(ax, ay), sx = Math.sign(dx), sy = Math.sign(dy);
+    return v ? [x1, y1, x2 - m * sx, y2 - m * sy, x2, y2] : [x1, y1, x1 + m * sx, y1 + m * sy, x2, y2];
+  }
+  const orient = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const onSeg = (ax, ay, bx, by, px, py) => orient(ax, ay, bx, by, px, py) === 0 && px >= Math.min(ax, bx) && px <= Math.max(ax, bx) && py >= Math.min(ay, by) && py <= Math.max(ay, by);
+  // 0 apart, 1 cross or touch, 2 run along each other
+  function rel(a, b) {
+    if (Math.max(a[0], a[2]) < Math.min(b[0], b[2]) || Math.max(b[0], b[2]) < Math.min(a[0], a[2]) || Math.max(a[1], a[3]) < Math.min(b[1], b[3]) || Math.max(b[1], b[3]) < Math.min(a[1], a[3])) return 0;
+    const o1 = orient(a[0], a[1], a[2], a[3], b[0], b[1]), o2 = orient(a[0], a[1], a[2], a[3], b[2], b[3]);
+    const o3 = orient(b[0], b[1], b[2], b[3], a[0], a[1]), o4 = orient(b[0], b[1], b[2], b[3], a[2], a[3]);
+    if (!o1 && !o2 && !o3 && !o4) {
+      const k = a[0] !== a[2] ? 0 : 1;
+      const ov = Math.min(Math.max(a[k], a[k + 2]), Math.max(b[k], b[k + 2])) - Math.max(Math.min(a[k], a[k + 2]), Math.min(b[k], b[k + 2]));
+      return ov > 0 ? 2 : ov === 0 ? 1 : 0;
+    }
+    if (o1 * o2 < 0 && o3 * o4 < 0) return 1;
+    if ((!o1 && onSeg(a[0], a[1], a[2], a[3], b[0], b[1])) || (!o2 && onSeg(a[0], a[1], a[2], a[3], b[2], b[3])) || (!o3 && onSeg(b[0], b[1], b[2], b[3], a[0], a[1])) || (!o4 && onSeg(b[0], b[1], b[2], b[3], a[2], a[3]))) return 1;
+    return 0;
+  }
+  function rng32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+  // ---- which lines exist, and the layout for them ---------------------------------
+  const cache = {};
+  function plan(min) {
+    if (cache[min]) return cache[min];
+    const lines = N.filter((f) => canLine(f) && decl[f].length >= min).sort((a, b) => decl[b].length - decl[a].length || idx[a] - idx[b]);
+    const isLine = new Set(lines);
+    const reached = new Set(lines); for (const h of lines) for (const t of decl[h]) reached.add(t);
+    // Declared connections of units without a line: undirected pairs, drawn thin.
+    const lm = new Map();
+    for (const l of L) if (l.declared && !isLine.has(l.a)) {
+      const u = Math.min(idx[l.a], idx[l.b]), v = Math.max(idx[l.a], idx[l.b]), k = u * 1000 + v;
+      if (!lm.has(k)) lm.set(k, { u, v, k, walk: !reached.has(l.a) || !reached.has(l.b) });
+    }
+    const locals = [...lm.values()];
+
+    const n = N.length, px = new Int8Array(n), py = new Int8Array(n);
+    const occ = new Int16Array(COLS * ROWS).fill(-1);
+    const variant = new Map();
+    let orders = {}, edges = [], costEdges = [];
+
+    // cost of going straight from one stop to the next, for choosing the order of stops
+    const passOn = (r, u, v) => { let c = 0; for (let s = 0; s < n; s++) { if (s === u || s === v) continue; for (let i = 0; i + 3 < r.length; i += 2) if (onSeg(r[i], r[i + 1], r[i + 2], r[i + 3], px[s], py[s])) { c++; break; } } return c; };
+    function hop(u, v, used) {
+      const dx = Math.abs(px[u] - px[v]), dy = Math.abs(py[u] - py[v]);
+      const bent = dx && dy && dx !== dy;
+      let d = Math.max(dx, dy) + 0.414 * Math.min(dx, dy) * (bent ? 1 : 0) + (dx === dy ? 0.414 * dx : 0) + (bent ? 1.5 : 0);
+      if (used.has(Math.min(u, v) * 1000 + Math.max(u, v))) d *= 0.6;
+      const a = Math.min(u, v), b = Math.max(u, v);
+      const p0 = passOn(route(px[a], py[a], px[b], py[b], 0), a, b);
+      return d + 30 * (bent ? Math.min(p0, passOn(route(px[a], py[a], px[b], py[b], 1), a, b)) : p0);
+    }
+    // Order of stops on each line: the shortest path that starts at the line's own unit
+    // and visits every stop once (exact, by dynamic programming over subsets).
+    function reorder() {
+      const used = new Set(); const out = {};
+      for (const h of lines) {
+        const T = [idx[h], ...decl[h].map((f) => idx[f])], m = T.length, full = (1 << m) - 1;
+        if (m > 12) {   // too many stops for the exact method: nearest stop next, the search refines it
+          const seq = [T[0]], left = new Set(T.slice(1));
+          while (left.size) { const a = seq[seq.length - 1]; let b = -1, bd = Infinity; for (const t of left) { const d = hop(a, t, used); if (d < bd) { bd = d; b = t; } } seq.push(b); left.delete(b); }
+          out[h] = seq; for (let i = 0; i + 1 < seq.length; i++) used.add(Math.min(seq[i], seq[i + 1]) * 1000 + Math.max(seq[i], seq[i + 1]));
+          continue;
+        }
+        const d = T.map((a) => T.map((b) => (a === b ? 0 : hop(a, b, used))));
+        const dp = new Float64Array((1 << m) * m).fill(Infinity), from = new Int8Array((1 << m) * m).fill(-1);
+        for (let j = 0; j < m; j++) dp[(1 << j) * m + j] = 0;
+        for (let mask = 1; mask <= full; mask++) for (let j = 0; j < m; j++) {
+          const cur = dp[mask * m + j]; if (cur === Infinity) continue;
+          for (let k = 0; k < m; k++) { if (mask & (1 << k)) continue; const nm = mask | (1 << k), c = cur + d[j][k]; if (c < dp[nm * m + k]) { dp[nm * m + k] = c; from[nm * m + k] = j; } }
+        }
+        let best = 0; for (let j = 1; j < m; j++) if (dp[full * m + j] < dp[full * m + best]) best = j;
+        const seq = []; for (let mask = full, j = best; j >= 0; ) { seq.push(T[j]); const p = from[mask * m + j]; mask ^= 1 << j; j = p; }
+        out[h] = seq;
+        for (let i = 0; i + 1 < seq.length; i++) used.add(Math.min(seq[i], seq[i + 1]) * 1000 + Math.max(seq[i], seq[i + 1]));
+      }
+      return out;
+    }
+    function build(ord) {
+      const m = new Map();
+      const add = (a, b, w, s) => { const u = Math.min(a, b), v = Math.max(a, b), k = u * 1000 + v; let e = m.get(k); if (!e) m.set(k, (e = { u, v, k, w: 0, lines: [], local: null })); e.w += w; if (s.line) e.lines.push(s.line); else e.local = s.local; };
+      for (const h of lines) for (let i = 0; i + 1 < ord[h].length; i++) add(ord[h][i], ord[h][i + 1], 1, { line: h });
+      for (const p of locals) add(p.u, p.v, p.walk ? 0.5 : 0, { local: p });
+      const all = [...m.values()]; costEdges = all.filter((e) => e.w > 0);
+      return all;
+    }
+    // What makes a layout bad: long track, bends, track running over a station it does not
+    // serve, crossings, two tracks on top of each other, outside systems in the middle.
+    const TURN = [0, 0.3, 1, 2.5, 7];
+    // Segments are kept in flat arrays: this function runs tens of thousands of times.
+    const CAP = 2 * (lines.reduce((t, h) => t + decl[h].length, 0) + locals.length) + 8;
+    const X1 = new Int16Array(CAP), Y1 = new Int16Array(CAP), X2 = new Int16Array(CAP), Y2 = new Int16Array(CAP), SU = new Int16Array(CAP), SV = new Int16Array(CAP), SH = new Uint8Array(CAP), SW = new Float64Array(CAP);
+    // Outside systems and actors are pushed to the edge, but only if something reaches them;
+    // a station nothing declared reaches just stays close to the rest.
+    const linked = new Set(reached); for (const p of locals) { linked.add(N[p.u]); linked.add(N[p.v]); }
+    const outside = Uint8Array.from(N, (f) => (isOut(f) && linked.has(f) ? 1 : 0));
+    function cost(count) {
+      let c = 0, ns = 0;
+      for (const e of costEdges) {
+        const ax = px[e.u], ay = py[e.u], bx = px[e.v], by = py[e.v], dx = bx - ax, dy = by - ay, adx = Math.abs(dx), ady = Math.abs(dy);
+        const heavy = e.w >= 1 ? 1 : 0, lw = Math.max(1, e.w);
+        let mx = bx, my = by;
+        if (dx && dy && adx !== ady) {
+          const m = Math.min(adx, ady), sx = Math.sign(dx), sy = Math.sign(dy);
+          if (variant.get(e.k)) { mx = bx - m * sx; my = by - m * sy; } else { mx = ax + m * sx; my = ay + m * sy; }
+          c += 1.6 * Math.min(1, e.w);
+        }
+        for (let part = 0; part < 2; part++) {
+          const x1 = part ? mx : ax, y1 = part ? my : ay, x2 = part ? bx : mx, y2 = part ? by : my;
+          if (x1 === x2 && y1 === y2) continue;
+          X1[ns] = x1; Y1[ns] = y1; X2[ns] = x2; Y2[ns] = y2; SU[ns] = e.u; SV[ns] = e.v; SH[ns] = heavy; SW[ns] = e.w; ns++;
+          const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)), ux = Math.sign(x2 - x1), uy = Math.sign(y2 - y1);
+          c += lw * steps * (ux && uy ? Math.SQRT2 : 1);
+          // track running over a station it does not serve
+          for (let t = 0; t <= steps; t++) { const q = occ[(y1 + t * uy) * COLS + x1 + t * ux]; if (q >= 0 && q !== e.u && q !== e.v) c += 30; }
+        }
+      }
+      for (let i = 0; i < ns; i++) {
+        const a0 = X1[i], a1 = Y1[i], a2 = X2[i], a3 = Y2[i], au = SU[i], av = SV[i];
+        const aminx = a0 < a2 ? a0 : a2, amaxx = a0 < a2 ? a2 : a0, aminy = a1 < a3 ? a1 : a3, amaxy = a1 < a3 ? a3 : a1;
+        for (let j = i + 1; j < ns; j++) {
+          const b0 = X1[j], b2 = X2[j]; if ((b0 < b2 ? b2 : b0) < aminx || (b0 < b2 ? b0 : b2) > amaxx) continue;
+          const b1 = Y1[j], b3 = Y2[j]; if ((b1 < b3 ? b3 : b1) < aminy || (b1 < b3 ? b1 : b3) > amaxy) continue;
+          const bu = SU[j], bv = SV[j]; if (au === bu && av === bv) continue;
+          const o1 = (a2 - a0) * (b1 - a1) - (a3 - a1) * (b0 - a0), o2 = (a2 - a0) * (b3 - a1) - (a3 - a1) * (b2 - a0);
+          const o3 = (b2 - b0) * (a1 - b1) - (b3 - b1) * (a0 - b0), o4 = (b2 - b0) * (a3 - b1) - (b3 - b1) * (a2 - b0);
+          let r = 0;   // 0 apart, 1 cross or touch, 2 run along each other
+          if (!o1 && !o2 && !o3 && !o4) {
+            const ov = a0 !== a2 ? Math.min(amaxx, b0 < b2 ? b2 : b0) - Math.max(aminx, b0 < b2 ? b0 : b2) : Math.min(amaxy, b1 < b3 ? b3 : b1) - Math.max(aminy, b1 < b3 ? b1 : b3);
+            r = ov > 0 ? 2 : 1;
+          } else if ((o1 * o2 < 0 && o3 * o4 < 0) || !o1 || !o2 || !o3 || !o4) r = (o1 * o2 <= 0 && o3 * o4 <= 0) ? 1 : 0;
+          if (!r) continue;
+          if (r === 2) c += 14;
+          else if (!(au === bu || au === bv || av === bu || av === bv)) { const ha = SH[i], hb = SH[j]; c += ha && hb ? 7 * Math.min(2, Math.max(SW[i], SW[j])) : ha || hb ? 4 : 2.5; if (count) count.x++; }
+        }
+      }
+      // a line that turns sharply at a station
+      for (const h of lines) {
+        const o = orders[h]; let pdx = 0, pdy = 0, has = false;
+        for (let i = 0; i + 1 < o.length; i++) {
+          const a = o[i], b = o[i + 1], u = Math.min(a, b), v = Math.max(a, b);
+          const r = route(px[u], py[u], px[v], py[v], variant.get(u * 1000 + v) || 0), m = r.length;
+          let d1x, d1y, d2x, d2y;   // direction leaving a, direction arriving at b
+          if (a === u) { d1x = r[2] - r[0]; d1y = r[3] - r[1]; d2x = r[m - 2] - r[m - 4]; d2y = r[m - 1] - r[m - 3]; }
+          else { d1x = r[m - 4] - r[m - 2]; d1y = r[m - 3] - r[m - 1]; d2x = r[0] - r[2]; d2y = r[1] - r[3]; }
+          if (has) { const t = Math.abs(Math.atan2(pdx * d1y - pdy * d1x, pdx * d1x + pdy * d1y)) / (Math.PI / 4); c += TURN[Math.round(t)]; }
+          pdx = d2x; pdy = d2y; has = true;
+        }
+      }
+      let bx0 = 999, bx1 = -1, by0 = 999, by1 = -1;
+      for (let i = 0; i < n; i++) { if (px[i] < bx0) bx0 = px[i]; if (px[i] > bx1) bx1 = px[i]; if (py[i] < by0) by0 = py[i]; if (py[i] > by1) by1 = py[i]; }
+      c += 0.4 * (bx1 - bx0 + by1 - by0);   // keep the whole map compact
+      for (let i = 0; i < n; i++) {
+        if (outside[i]) c += 1.1 * Math.min(px[i], COLS - 1 - px[i], py[i], ROWS - 1 - py[i]);
+        for (let j = i + 1; j < n; j++) if (py[i] === py[j] && Math.abs(px[i] - px[j]) === 1) c += 0.9;
+      }
+      return c;
+    }
+    function anneal(rand, iters, t0, t1) {
+      let cur = cost(), bestC = cur, snap = null;
+      const keep = () => { snap = { px: px.slice(), py: py.slice(), occ: occ.slice(), variant: new Map(variant), orders: Object.fromEntries(lines.map((h) => [h, orders[h].slice()])) }; };
+      keep();
+      const bent = () => costEdges.filter((e) => { const dx = Math.abs(px[e.u] - px[e.v]), dy = Math.abs(py[e.u] - py[e.v]); return dx && dy && dx !== dy; });
+      for (let it = 0; it < iters; it++) {
+        const T = t0 * Math.pow(t1 / t0, it / iters), r = rand();
+        let undo;
+        if (r < 0.1) {            // bend an edge the other way
+          const b = bent(); if (!b.length) continue;
+          const e = b[Math.floor(rand() * b.length)], old = variant.get(e.k) || 0;
+          variant.set(e.k, 1 - old); undo = () => variant.set(e.k, old);
+        } else if (r < 0.4) {     if (!lines.length) continue;   // change the order of stops on one line
+          const h = lines[Math.floor(rand() * lines.length)], o = orders[h], m = o.length, old = o.slice(), oe = edges, oc = costEdges;
+          let i = Math.floor(rand() * m), j = Math.floor(rand() * m); if (i === j) continue;
+          if (rand() < 0.5) { const [x] = o.splice(i, 1); o.splice(j, 0, x); } else { if (i > j) [i, j] = [j, i]; const mid = o.slice(i, j + 1).reverse(); o.splice(i, mid.length, ...mid); }
+          edges = build(orders); undo = () => { orders[h] = old; edges = oe; costEdges = oc; };
+        } else {                  // move a station (swap if the cell is taken)
+          const s = Math.floor(rand() * n); let x, y;
+          if (r < 0.85) { x = px[s] + Math.floor(rand() * 5) - 2; y = py[s] + Math.floor(rand() * 5) - 2; } else { x = Math.floor(rand() * COLS); y = Math.floor(rand() * ROWS); }
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS || (x === px[s] && y === py[s])) continue;
+          const o = occ[y * COLS + x], ox = px[s], oy = py[s];
+          const put = (a, ax, ay) => { px[a] = ax; py[a] = ay; occ[ay * COLS + ax] = a; };
+          occ[oy * COLS + ox] = -1; if (o >= 0) put(o, ox, oy); put(s, x, y);
+          undo = () => { occ[y * COLS + x] = -1; put(s, ox, oy); if (o >= 0) put(o, x, y); };
+        }
+        const nc = cost();
+        if (nc <= cur || rand() < Math.exp((cur - nc) / T)) { cur = nc; if (cur < bestC - 1e-9) { bestC = cur; keep(); } } else undo();
+      }
+      px.set(snap.px); py.set(snap.py); occ.set(snap.occ); variant.clear(); for (const [k, v] of snap.variant) variant.set(k, v);
+      orders = snap.orders; edges = build(orders);
+      return bestC;
+    }
+    // A layout already searched in this browser session is reused (same layer, stations,
+    // declared connections, threshold and grid); ?recompute=1 searches again.
+    const T0 = performance.now();
+    const KEY = "m03:" + SIG + ":" + min + ":" + COLS + "x" + ROWS;
+    let saved = null; try { if (!Q.get("recompute")) saved = JSON.parse(sessionStorage.getItem(KEY)); } catch (e) {}
+    if (saved && N.every((f) => saved.pos[f]) && lines.every((h) => saved.orders[h] && saved.orders[h].length === decl[h].length + 1 && saved.orders[h].every((f) => f in idx))) {
+      N.forEach((f, i) => { px[i] = saved.pos[f][0]; py[i] = saved.pos[f][1]; occ[py[i] * COLS + px[i]] = i; });
+      for (const h of lines) orders[h] = saved.orders[h].map((f) => idx[f]);
+      for (const [a, b] of saved.bends) variant.set(Math.min(idx[a], idx[b]) * 1000 + Math.max(idx[a], idx[b]), 1);
+      edges = build(orders);
+      const cnt = { x: 0 }, c = cost(cnt);
+      return (cache[min] = { lines, isLine, reached, locals, alone: N.filter((f) => !linked.has(f)), c, crossings: cnt.x, px, py, variant, orders, edges });
+    }
+    let best = null;
+    if (!lines.length && !locals.length) {
+      edges = build(orders);
+      // Nothing to route: set the stations out in rows, in the sysdef's order.
+      const w = Math.max(1, Math.min(COLS, Math.ceil(Math.sqrt(n * 1.6))));
+      for (let i = 0; i < n; i++) { px[i] = i % w; py[i] = Math.floor(i / w); }
+      best = { c: 0, crossings: 0, px, py, variant, orders, edges };
+    } else {
+      // Fixed seeds, best of two runs. The number of steps is what fits in about 1.7 seconds.
+      const SEEDS = [4, 13], BUDGET = 1700;
+      let per = 0; const CAPI = n <= 6 ? 8000 : 250000, T1 = performance.now();
+      for (const seed of SEEDS) {
+        const rand = rng32(seed);
+        occ.fill(-1); variant.clear();
+        const cells = [...Array(COLS * ROWS).keys()]; for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+        for (let i = 0; i < n; i++) { px[i] = cells[i] % COLS; py[i] = Math.floor(cells[i] / COLS); occ[cells[i]] = i; }
+        orders = reorder(); edges = build(orders);
+        if (!per) { for (let i = 0; i < 400; i++) cost(); const t = performance.now(); for (let i = 0; i < 400; i++) cost(); const ms = Math.max(0.002, (performance.now() - t) / 400) * 1.3; per = Math.max(3000, Math.min(CAPI, Math.floor(BUDGET / SEEDS.length / ms))); }
+        else per = Math.max(3000, Math.min(CAPI, Math.floor((per * (BUDGET - (performance.now() - T1))) / Math.max(1, performance.now() - T1))));   // the second run gets what is left of the time
+        let c = 0;
+        for (const [share, t0, t1] of [[0.4, 25, 3], [0.35, 3, 0.5], [0.25, 0.5, 0.03]]) {
+          c = anneal(rand, Math.floor(per * share), t0, t1);
+          const keepO = orders; orders = reorder(); edges = build(orders);        // exact re-ordering, kept only if it helps
+          const c2 = cost(); if (c2 < c) c = c2; else { orders = keepO; edges = build(orders); }
+        }
+        const cnt = { x: 0 }; cost(cnt);
+        if (!best || c < best.c) best = { c, crossings: cnt.x, px: px.slice(), py: py.slice(), variant: new Map(variant), orders, edges };
+      }
+    }
+    const P = (cache[min] = { lines, isLine, reached, locals, alone: N.filter((f) => !linked.has(f)), ...best });
+    window.m03ms = Math.round(performance.now() - T0);
+    try { sessionStorage.setItem(KEY, JSON.stringify({ pos: Object.fromEntries(N.map((f, i) => [f, [P.px[i], P.py[i]]])), orders: Object.fromEntries(lines.map((h) => [h, P.orders[h].map((i) => N[i])])), bends: [...P.variant].filter(([, v]) => v).map(([k]) => [N[Math.floor(k / 1000)], N[k % 1000]]) })); } catch (e) {}
+    return P;
+  }
+
+  // ---- drawing ------------------------------------------------------------------------
+  const LW = 5, GAP = 1.2, LOCW = 1.8;
+  const svgEl = document.getElementById("map");
+  const meas = document.createElement("canvas").getContext("2d");
+
+  let busy = false;
+  function draw() {
+    if (!N.length) { svgEl.innerHTML = ""; document.getElementById("rule").innerHTML = `${esc(SG.name(SG.root))} has no units below it in this layer, so there is no map to draw.`; document.getElementById("key").innerHTML = ""; document.getElementById("side").innerHTML = ""; return; }
+    if (!cache[st.min] && !busy) {   // the search takes a moment: say so, then run it
+      busy = true;
+      svgEl.innerHTML = `<text x="${svgEl.clientWidth / 2}" y="${svgEl.clientHeight / 2}" text-anchor="middle" style="font:14px var(--sans);fill:#6b6b70">Laying out the map…</text>`;
+      setTimeout(() => { plan(st.min); busy = false; draw(); }, 30);
+      return;
+    }
+    if (busy) return;
+    const P = plan(st.min), n = N.length;
+    if (st.line && !P.isLine.has(st.line)) st.line = null;
+    drawChrome(P);   // first: the map starts below the rule text, however many lines that takes
+    const W = svgEl.clientWidth, H = svgEl.clientHeight, padT = document.getElementById("rule").offsetHeight + 40, padB = 72, padX = 96;
+    let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (let i = 0; i < n; i++) { x0 = Math.min(x0, P.px[i]); x1 = Math.max(x1, P.px[i]); y0 = Math.min(y0, P.py[i]); y1 = Math.max(y1, P.py[i]); }
+    const pitch = Math.min((W - 2 * padX) / Math.max(1, x1 - x0), (H - padT - padB) / Math.max(1, y1 - y0), 132);
+    const offX = (W - pitch * (x1 - x0)) / 2, offY = padT + (H - padT - padB - pitch * (y1 - y0)) / 2;
+    const X = (c) => offX + (c - x0) * pitch, Y = (r) => offY + (r - y0) * pitch;
+
+    // what is lit
+    const act = st.hover || st.line;                       // an active line
+    const S = !act && st.station ? st.station : null;      // a selected station
+    const callers = S ? P.lines.filter((h) => decl[h].includes(S)) : [];
+    const litLine = (h) => (act ? h === act : S ? callers.includes(h) || h === S : true);
+    const litSt = (f) => (act ? f === act || decl[act].includes(f) : S ? f === S || callers.includes(f) || decl[S].includes(f) || !!(linkOf[f + "|" + S] && linkOf[f + "|" + S].declared) : true);
+    const localShown = (p) => p.walk || st.local || (S && (N[p.u] === S || N[p.v] === S));
+    const localHot = (p) => S && (N[p.u] === S || N[p.v] === S);
+
+    // strands on every edge, side by side
+    const lineIdx = Object.fromEntries(P.lines.map((h, i) => [h, i]));
+    const rad = new Float64Array(n).fill(0);
+    const geo = [];
+    for (const e of P.edges) {
+      const strands = e.lines.slice().sort((a, b) => lineIdx[a] - lineIdx[b]).map((h) => ({ line: h, w: LW }));
+      if (e.local && localShown(e.local)) strands.push({ local: e.local, w: LOCW });
+      if (!strands.length) continue;
+      const total = strands.reduce((s, x) => s + x.w, 0) + GAP * (strands.length - 1);
+      let o = -total / 2; for (const s of strands) { s.off = o + s.w / 2; o += s.w + GAP; }
+      let r = route(P.px[e.u], P.py[e.u], P.px[e.v], P.py[e.v], P.variant.get(e.k) || 0), curve = null;
+      if (!e.lines.length && !e.local.walk) {
+        // A thin link that was not part of the layout search: of the two bends and the
+        // straight line, take the one that runs closest to no other station.
+        const near = (q) => { let c = 0; for (let s = 0; s < n; s++) { if (s === e.u || s === e.v) continue; for (let i = 0; i + 3 < q.length; i += 2) { const ax = q[i], ay = q[i + 1], bx = q[i + 2], by = q[i + 3], l2 = (bx - ax) ** 2 + (by - ay) ** 2; const t = Math.max(0, Math.min(1, ((P.px[s] - ax) * (bx - ax) + (P.py[s] - ay) * (by - ay)) / l2)); if (Math.hypot(P.px[s] - ax - t * (bx - ax), P.py[s] - ay - t * (by - ay)) < 0.36) { c++; break; } } } return c; };
+        const ax = P.px[e.u], ay = P.py[e.u], bx = P.px[e.v], by = P.py[e.v], len = Math.hypot(bx - ax, by - ay);
+        const bow = (k) => { const cx = (ax + bx) / 2 - ((by - ay) / len) * k, cy = (ay + by) / 2 + ((bx - ax) / len) * k, q = []; for (let i = 0; i <= 12; i++) { const t = i / 12; q.push((1 - t) * (1 - t) * ax + 2 * t * (1 - t) * cx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * cy + t * t * by); } q.ctrl = [cx, cy]; return q; };
+        const cands = [r, route(ax, ay, bx, by, 1), [ax, ay, bx, by], bow(0.5), bow(-0.5), bow(0.9), bow(-0.9), bow(1.6), bow(-1.6), bow(2.3), bow(-2.3)];
+        r = cands.reduce((b, q) => (near(q) < near(b) ? q : b));
+        if (r.ctrl) curve = `M${X(ax).toFixed(1)} ${Y(ay).toFixed(1)}Q${X(r.ctrl[0]).toFixed(1)} ${Y(r.ctrl[1]).toFixed(1)} ${X(bx).toFixed(1)} ${Y(by).toFixed(1)}`;
+      }
+      const pts = []; for (let i = 0; i < r.length; i += 2) pts.push([X(r[i]), Y(r[i + 1])]);
+      const lineW = e.lines.length ? e.lines.length * LW + GAP * (e.lines.length - 1) : 0;
+      rad[e.u] = Math.max(rad[e.u], total / 2); rad[e.v] = Math.max(rad[e.v], total / 2);
+      geo.push({ e, strands, total, pts, lineW, curve });
+    }
+    const R = (i) => Math.max(isOut(N[i]) ? 6 : 7.5, rad[i] + 3.5);
+    // a polyline moved sideways by `off`, with the bend rounded
+    function pathD(pts, off) {
+      const q = [];
+      const nrm = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+      if (pts.length === 2) { const m = nrm(pts[0], pts[1]); q.push([pts[0][0] + m[0] * off, pts[0][1] + m[1] * off], [pts[1][0] + m[0] * off, pts[1][1] + m[1] * off]); }
+      else { const a = nrm(pts[0], pts[1]), b = nrm(pts[1], pts[2]), k = 1 + a[0] * b[0] + a[1] * b[1]; q.push([pts[0][0] + a[0] * off, pts[0][1] + a[1] * off], [pts[1][0] + ((a[0] + b[0]) * off) / k, pts[1][1] + ((a[1] + b[1]) * off) / k], [pts[2][0] + b[0] * off, pts[2][1] + b[1] * off]); }
+      const f = (p) => p[0].toFixed(1) + " " + p[1].toFixed(1);
+      if (q.length === 2) return `M${f(q[0])}L${f(q[1])}`;
+      const toward = (a, b, d) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.min(0.45, d / l); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+      const rr = pitch * 0.22;
+      return `M${f(q[0])}L${f(toward(q[1], q[0], rr))}Q${f(q[1])} ${f(toward(q[1], q[2], rr))}L${f(q[2])}`;
+    }
+
+    let h = "";
+    // thin links first, then the bundles (most lines last, so trunks sit on top)
+    for (const g of geo) for (const s of g.strands) if (s.local) h += `<path class="local ${localHot(s.local) ? "hot" : ""} ${(act || S) && !localHot(s.local) ? "dim" : ""}" d="${g.curve || pathD(g.pts, s.off)}" data-pair="${g.e.u},${g.e.v}"><title>${esc(SG.name(N[g.e.u]))} – ${esc(SG.name(N[g.e.v]))}: declared connection (click for the sentences)</title></path>`;
+    for (const g of geo.filter((g) => g.lineW).sort((a, b) => a.e.lines.length - b.e.lines.length)) {
+      const anyLit = g.e.lines.some(litLine);
+      h += `<path class="casing ${anyLit ? "" : "dim"}" stroke-width="${g.lineW + 5}" d="${pathD(g.pts, g.strands[0].off + (g.lineW - LW) / 2)}"/>`;
+      for (const s of g.strands) if (s.line) h += `<path class="strand ${litLine(s.line) ? "" : "dim"}" stroke="${SD.color(s.line)}" stroke-width="${LW}" d="${pathD(g.pts, s.off)}" data-line="${esc(s.line)}"><title>${esc(SG.name(s.line))} line</title></path>`;
+    }
+    // stations
+    for (let i = 0; i < n; i++) {
+      const f = N[i], r = R(i), cx = X(P.px[i]), cy = Y(P.py[i]), home = P.isLine.has(f);
+      const stroke = home ? SD.color(f) : isOut(f) ? "#8a8a8f" : "#2b2b30", sw = home ? 4 : 2.4;
+      const shape = SG.isExternal(f) ? `<rect class="disc" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" rx="3.5" fill="#fff" stroke="${stroke}" stroke-width="${sw}"/>`
+        : SG.isActor(f) ? `<path class="disc" d="M${cx} ${cy - r - 2}L${cx + r + 2} ${cy}L${cx} ${cy + r + 2}L${cx - r - 2} ${cy}Z" fill="#fff" stroke="${stroke}" stroke-width="${sw}"/>`
+        : `<circle class="disc" cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="${sw}"/>`;
+      const sel = f === S || f === act ? `<circle cx="${cx}" cy="${cy}" r="${r + 6}" fill="none" stroke="${home ? SD.color(f) : "#2b2b30"}" stroke-width="1.5" stroke-dasharray="3 3"/>` : "";
+      const k = P.lines.filter((l) => l === f || decl[l].includes(f)).length;
+      const tip = act && act !== f && decl[act].includes(f) ? `${SG.name(act)} → ${SG.name(f)}: click for the sentences` : `${SG.name(f)} · served by ${k} line${k === 1 ? "" : "s"}. ${SG.summary(f)}`;
+      h += `<g class="stn ${litSt(f) ? "" : "dim"}" data-st="${esc(f)}">${sel}${shape}${home ? `<circle cx="${cx}" cy="${cy}" r="3" fill="${SD.color(f)}"/>` : ""}<title>${esc(tip)}</title></g>`;
+    }
+    // labels: for each station, the first of eight positions that hits no track, station or label
+    meas.font = "600 12.5px -apple-system, BlinkMacSystemFont, Inter, 'Segoe UI', sans-serif";
+    const rects = [];
+    const hitSeg = (rc, a, b, pad) => { // rectangle vs thick segment (sampled)
+      const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+      for (let i = 0; i <= steps; i++) { const x = a[0] + ((b[0] - a[0]) * i) / steps, y = a[1] + ((b[1] - a[1]) * i) / steps; if (x > rc[0] - pad && x < rc[2] + pad && y > rc[1] - pad && y < rc[3] + pad) return true; }
+      return false;
+    };
+    const ord = [...Array(n).keys()].sort((a, b) => R(b) - R(a) || a - b);
+    const lab = [];
+    for (const i of ord) {
+      const f = N[i], r = R(i) + (SG.isActor(f) ? 2 : 0), cx = X(P.px[i]), cy = Y(P.py[i]), w = meas.measureText(SG.name(f)).width + 2, d = r * 0.72;
+      const cands = [
+        [cx + r + 7, cy + 4.5, "start", 0], [cx - r - 7, cy + 4.5, "end", 0.2], [cx, cy + r + 16, "middle", 0.4], [cx, cy - r - 7, "middle", 0.5],
+        [cx + d + 5, cy - d - 5, "start", 1], [cx + d + 5, cy + d + 14, "start", 1], [cx - d - 5, cy - d - 5, "end", 1.2], [cx - d - 5, cy + d + 14, "end", 1.2],
+        [cx + 3, cy + r + 16, "start", 1.5], [cx - 3, cy + r + 16, "end", 1.5], [cx + 3, cy - r - 7, "start", 1.6], [cx - 3, cy - r - 7, "end", 1.6],
+        [cx + r + 20, cy + 4.5, "start", 3], [cx - r - 20, cy + 4.5, "end", 3], [cx, cy + r + 30, "middle", 3.2], [cx, cy - r - 21, "middle", 3.2],
+        [cx + d + 16, cy - d - 16, "start", 4], [cx + d + 16, cy + d + 25, "start", 4], [cx - d - 16, cy - d - 16, "end", 4], [cx - d - 16, cy + d + 25, "end", 4],
+      ];
+      let bestC = null, bestS = Infinity;
+      for (const c of cands) {
+        const xl = c[2] === "start" ? c[0] : c[2] === "end" ? c[0] - w : c[0] - w / 2, rc = [xl - 2, c[1] - 12, xl + w + 2, c[1] + 4];
+        let s = c[3];
+        if (rc[0] < 6 || rc[2] > W - 6 || rc[1] < padT - 22 || rc[3] > H - 34) s += 500;
+        for (const g of geo) { if (g.strands.every((x) => x.local) && !g.e.local.walk) continue; for (let k = 0; k + 1 < g.pts.length; k++) if (hitSeg(rc, g.pts[k], g.pts[k + 1], g.total / 2 + 2)) { s += g.lineW ? 100 : 40; break; } }
+        for (let j = 0; j < n; j++) if (j !== i) { const rj = R(j) + 3, x = X(P.px[j]), y = Y(P.py[j]); if (x + rj > rc[0] && x - rj < rc[2] && y + rj > rc[1] && y - rj < rc[3]) s += 100; }
+        for (const o of rects) if (o[2] > rc[0] && o[0] < rc[2] && o[3] > rc[1] && o[1] < rc[3]) s += 100;
+        if (s < bestS) { bestS = s; bestC = [c, rc]; }
+      }
+      rects.push(bestC[1]); lab.push([i, bestC[0], bestS >= 40 ? bestC[1] : null]);
+    }
+    for (const [i, c, plate] of lab) {
+      const f = N[i], home = P.isLine.has(f);
+      if (plate) h += `<rect class="${litSt(f) ? "" : "dim"}" x="${plate[0].toFixed(1)}" y="${(plate[1] + 0.5).toFixed(1)}" width="${(plate[2] - plate[0]).toFixed(1)}" height="15.5" rx="3" fill="#fdfcf9" fill-opacity="0.9" pointer-events="none"/>`;
+      h += `<text class="st ${isOut(f) ? "ext" : ""} ${litSt(f) ? "" : "dim"}" x="${c[0].toFixed(1)}" y="${c[1].toFixed(1)}" text-anchor="${c[2]}" ${home ? `style="fill:${SD.color(f)}"` : ""} data-name="${esc(f)}">${esc(SG.name(f))}<title>Open ${esc(SG.name(f))} in the source panel</title></text>`;
+    }
+    svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svgEl.innerHTML = h;
+    svgEl.dataset.cost = P.c.toFixed(1) + " x" + P.crossings;
+  }
+
+  function drawChrome(P) {
+    const dl = L.filter((l) => l.declared), onLines = P.lines.reduce((s, h) => s + decl[h].length, 0);
+    const walk = dl.filter((l) => !P.isLine.has(l.a) && (!P.reached.has(l.a) || !P.reached.has(l.b))).length;
+    const rest = dl.length - onLines - walk, ment = L.filter((l) => !l.declared).length;
+    const pl = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+    document.getElementById("rule").innerHTML = P.lines.length
+      ? `${SD.label("computed")} <b>The rule:</b> a top-level unit gets a line when it (or anything inside it) declares connections to at least <span class="seg">${MINS.map((m) => `<button data-min="${m}" class="${m === st.min ? "on" : ""}">${m}</button>`).join("")}</span> other top-level ${st.min === 1 ? "unit" : "units"}. ` +
+        `The line runs through that unit and calls at every unit it declares a connection to. <b>${pl(P.lines.length, "line")}</b> ${P.lines.length === 1 ? "carries" : "carry"} ${onLines} of the ${pl(dl.length, "declared connection")} at this level.` +
+        (P.alone.length ? ` ${pl(P.alone.length, "station")} ${P.alone.length === 1 ? "stands" : "stand"} alone: no declared connection reaches ${P.alone.length === 1 ? "it" : "them"} in this layer.` : ``)
+      : `${SD.label("computed")} <b>No lines to draw.</b> A top-level unit gets a line when it declares connections to other top-level units, and in this layer none does` +
+        (dl.length ? ` (the ${pl(dl.length, "declared connection")} here ${dl.length === 1 ? "comes" : "come"} from actors or external systems, drawn as thin links).` : `.`) +
+        (ment ? ` ${pl(ment, "connection")} ${ment === 1 ? "is" : "are"} only mentioned in prose: click a station to list them.` : ``) + ` The ${pl(N.length, "station")} ${N.length === 1 ? "is" : "are"} shown on ${N.length === 1 ? "its" : "their"} own.`;
+    const sw = (inner) => `<svg width="30" height="18">${inner}</svg>`;
+    const c0 = P.lines.length ? SD.color(P.lines[0]) : null;
+    document.getElementById("key").innerHTML =
+      (c0 ? `<span class="k">${sw(`<circle cx="15" cy="9" r="7" fill="#fff" stroke="${c0}" stroke-width="3.5"/><circle cx="15" cy="9" r="2.5" fill="${c0}"/>`)}runs a line of its color</span>` : ``) +
+      `<span class="k">${sw('<circle cx="15" cy="9" r="6.5" fill="#fff" stroke="#2b2b30" stroke-width="2.4"/>')}unit${P.lines.length > 1 ? " (bigger: more lines abreast)" : ""}</span>` +
+      (N.some(SG.isExternal) ? `<span class="k">${sw('<rect x="9" y="3" width="12" height="12" rx="3" fill="#fff" stroke="#8a8a8f" stroke-width="2.4"/>')}external system</span>` : ``) +
+      (N.some(SG.isActor) ? `<span class="k">${sw('<path d="M15 2L22 9L15 16L8 9Z" fill="#fff" stroke="#8a8a8f" stroke-width="2.4"/>')}actor</span>` : ``) +
+      (walk + rest ? `<span class="k">${sw('<path d="M2 9H28" stroke="#9d9da3" stroke-width="1.8"/>')}declared connection not on a line</span>` +
+        (rest ? `<label title="Drawn by default: the ${walk} that reach a station no line serves"><input type="checkbox" id="loc" ${st.local ? "checked" : ""}> all ${walk + rest} of these (${walk} drawn)</label>` : ``) : ``);
+
+    const side = document.getElementById("side");
+    let s = `<h2>Lines ${SD.label("computed")}</h2>`;
+    s += P.lines.map((h) => `<div class="ln-row ${st.line === h ? "on" : ""}" data-line="${esc(h)}"><span class="sw" style="background:${SD.color(h)}"></span><span class="nm">${esc(SG.name(h))} line</span><span class="ct">${pl(decl[h].length, "stop")}</span></div>`).join("") || `<div class="none">none in this layer</div>`;
+    s += P.lines.length
+      ? `<p class="note">Position and the order of stops along a line are chosen by the page to keep track short and crossings few. They are not a sequence in the sysdef: a line only says “this unit declares a connection to each of its stops”. ${P.crossings ? pl(P.crossings, "crossing") + (P.crossings === 1 ? " remains" : " remain") : "No crossings remain"} in this layout.${ment ? ` Connections that are only mentioned in prose (${ment} at this level) are not drawn; select a station to list them.` : ``}</p>`
+      : `<p class="note">Positions are chosen by the page; with no lines they carry no meaning.</p>`;
+    s += selection(P);
+    side.innerHTML = s;
+  }
+
+  const cnt = (l) => (l ? [l.declared ? `${l.declared} declared` : "", l.mentioned ? `${l.mentioned} mentioned` : ""].filter(Boolean).join(" · ") : "");
+  const stopRow = (a, b, lead, label) => `<div class="stop" data-link="${esc(a)}|${esc(b)}" title="Show the sentences behind ${esc(SG.name(a))} → ${esc(SG.name(b))}"><span class="i">${lead}</span><span>${label}</span><span class="c">${cnt(linkOf[a + "|" + b])}<u>›</u></span></div>`;
+  const dot = (f) => `<span class="dot" style="--sub:${SD.color(f)}"></span>`;
+  function selection(P) {
+    if (st.line) {
+      const h = st.line, seq = P.orders[h].map((i) => N[i]).filter((f) => f !== h);
+      const ment = L.filter((l) => l.a === h && !l.declared).map((l) => l.b);
+      return `<h2>Selected line</h2><div class="sel-head"><span class="sw" style="background:${SD.color(h)}"></span>${SD.refChip(h, SG.name(h))} line <button data-clear>clear</button></div>` +
+        `<div class="prose small sum">${esc(SG.summary(h))}</div>` +
+        `<h2>Stops, in map order ${SD.label("source")}</h2>` + seq.map((f, i) => stopRow(h, f, i + 1, `${dot(f)}${esc(SG.name(f))}`)).join("") +
+        `<p class="note">Each stop is one declared connection from ${esc(SG.name(h))}. Click a stop here, or its station on the map, for the sentences.</p>` +
+        `<h2>Mentioned only, not on the line</h2>` + (ment.length ? ment.map((f) => stopRow(h, f, "", `${dot(f)}${esc(SG.name(f))}`)).join("") : `<div class="none">none</div>`);
+    }
+    if (st.station) {
+      const f = st.station, callers = P.lines.filter((h) => decl[h].includes(f));
+      const kind = SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external system" : "unit";
+      const bar = (h) => `<span class="b" style="background:${SD.color(h)}"></span>`;
+      const otherIn = L.filter((l) => l.b === f && l.declared && !P.isLine.has(l.a)).map((l) => l.a);
+      const mOut = L.filter((l) => l.a === f && !l.declared).map((l) => l.b), mIn = L.filter((l) => l.b === f && !l.declared).map((l) => l.a);
+      let s = `<h2>Selected station</h2><div class="sel-head">${SD.refChip(f, SG.name(f))} <span class="kind">${kind}</span><button data-clear>clear</button></div><div class="prose small sum">${esc(SG.summary(f))}</div>`;
+      s += `<h2>Lines that call here ${SD.label("computed")}</h2>` + (callers.length ? callers.map((h) => stopRow(h, f, bar(h), `${esc(SG.name(h))} line`)).join("") : `<div class="none">No line calls here.</div>`);
+      s += `<h2>What ${esc(SG.name(f))} declares</h2>`;
+      if (P.isLine.has(f)) s += `<div class="ln-row" data-line="${esc(f)}"><span class="sw" style="background:${SD.color(f)}"></span><span class="nm">It runs the ${esc(SG.name(f))} line</span><span class="ct">${decl[f].length} stop${decl[f].length === 1 ? "" : "s"}</span></div>`;
+      else s += decl[f].length ? decl[f].map((t) => stopRow(f, t, "→", `${dot(t)}${esc(SG.name(t))}`)).join("") : `<div class="none">It declares no connection at this level.</div>`;
+      if (otherIn.length) s += `<h2>Declared by units without a line</h2>` + otherIn.map((a) => stopRow(a, f, "←", `${dot(a)}${esc(SG.name(a))}`)).join("");
+      s += `<h2>Mentioned only, not drawn</h2>` + (mOut.length + mIn.length ? mOut.map((t) => stopRow(f, t, "→", `${dot(t)}${esc(SG.name(t))}`)).join("") + mIn.map((a) => stopRow(a, f, "←", `${dot(a)}${esc(SG.name(a))}`)).join("") : `<div class="none">none</div>`);
+      return s;
+    }
+    return `<h2>Reading it</h2><p class="note" style="margin-top:0">${P.lines.length ? "Hover or click a line to follow it. " : ""}Click a station to see ${P.lines.length ? "which lines call there and " : ""}what it declares itself. Click a station’s name to read it in the source panel. Every row with a › opens the sentences behind that connection.</p>`;
+  }
+
+  // ---- interaction ---------------------------------------------------------------------
+  function sync() {
+    const q = new URLSearchParams();
+    if (st.min !== DEF) q.set("min", st.min);
+    if (st.line) q.set("line", st.line);
+    if (st.station) q.set("station", st.station);
+    if (st.local) q.set("local", "1");
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : ""));
+    draw();
+  }
+  const pick = (line, station) => { st.line = line; st.station = station; st.hover = null; SG.hideLink(); sync(); };
+  svgEl.addEventListener("click", (ev) => {
+    const nm = ev.target.closest("[data-name]"); if (nm) { SD.panel.open(nm.dataset.name); return; }
+    const sn = ev.target.closest("[data-st]");
+    if (sn) {
+      const f = sn.dataset.st;
+      if (st.line && f !== st.line && decl[st.line].includes(f)) { SG.showLink(st.line, f); return; }   // a stop of the selected line
+      pick(null, st.station === f ? null : f); return;
+    }
+    const ln = ev.target.closest("[data-line]"); if (ln) { pick(st.line === ln.dataset.line ? null : ln.dataset.line, null); return; }
+    const pr = ev.target.closest("[data-pair]"); if (pr) { const [u, v] = pr.dataset.pair.split(",").map(Number); SG.showLink(N[u], N[v]); return; }
+    if (st.line || st.station) pick(null, null);
+  });
+  let hoverT = null;
+  const setHover = (h) => { if (st.hover === h) return; st.hover = h; draw(); };
+  svgEl.addEventListener("mouseover", (ev) => { const ln = ev.target.closest(".strand"); clearTimeout(hoverT); if (ln && !st.line) hoverT = setTimeout(() => setHover(ln.dataset.line), 60); else if (!ln && st.hover) hoverT = setTimeout(() => setHover(null), 120); });
+  svgEl.addEventListener("mouseleave", () => { clearTimeout(hoverT); if (st.hover) setHover(null); });
+  const side = document.getElementById("side");
+  side.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref")) return;                       // chips open the source panel (SD.wire)
+    if (ev.target.closest("[data-clear]")) return pick(null, null);
+    const lk = ev.target.closest("[data-link]"); if (lk) { const [a, b] = lk.dataset.link.split("|"); return SG.showLink(a, b); }
+    const ln = ev.target.closest("[data-line]"); if (ln) return pick(st.line === ln.dataset.line ? null : ln.dataset.line, null);
+  });
+  document.getElementById("rule").addEventListener("click", (ev) => { const b = ev.target.closest("[data-min]"); if (b) { st.min = +b.dataset.min; st.line = null; sync(); } });
+  document.getElementById("key").addEventListener("change", (ev) => { if (ev.target.id === "loc") { st.local = ev.target.checked; sync(); } });
+  window.addEventListener("resize", draw);
+  SD.wire();
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M18 · Magnifying lens</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  .strip { display: flex; align-items: center; gap: 14px; padding: 5px 16px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--line-soft); white-space: nowrap; overflow: hidden; height: 30px; }
+  .strip b { color: var(--ink); font-weight: 600; }
+  .strip .k { display: inline-flex; align-items: center; gap: 5px; }
+  .strip svg { vertical-align: middle; }
+  .strip .mk { display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: #8a8a90; }
+  .strip .mk.s { width: 5px; height: 5px; border-radius: 50%; }
+  .strip .mk.hit { box-shadow: 0 0 0 1.5px var(--ink); }
+  .strip .bdg { font-size: 10.5px; font-weight: 600; border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; background: var(--panel); color: var(--ink); }
+
+  /* Three stacked layers with identical geometry: tinted backgrounds, connection lines,
+     then text. Lines therefore run over the tints but under every label. */
+  #map { position: absolute; left: 0; right: 0; top: 73px; bottom: 0; }
+  #bg, #fg, #wires { position: absolute; inset: 0; }
+  #wires { pointer-events: none; transition: opacity 120ms; }
+  #wires.off { opacity: 0; transition: none; }
+  #wires.top { z-index: 5; }   /* a pointed-at unit's lines run over the other cards rather than hide under them */
+  .cell { position: absolute; border-radius: 7px; transition: left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease, opacity 150ms; }
+  #bg .cell { border: 1px solid; }
+  #bg .cell.out { border-style: dashed; }
+  #bg .cell.lens { box-shadow: 0 6px 26px rgba(0,0,0,0.10); border-width: 1.5px; }
+  #bg .cell.lens.pinned { border-width: 2.5px; }
+  #bg .cell.dim { opacity: 0.5; }
+  #fg .cell { overflow: hidden; cursor: pointer; }
+  #fg .cell.dim .small-in { opacity: 0.62; }
+  #frame { position: absolute; border: 1.5px solid #cfcabd; border-radius: 12px; pointer-events: none; transition: left 160ms ease, top 160ms ease, width 160ms ease, height 160ms ease; }
+  .flabel { position: absolute; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); background: var(--bg); padding: 0 6px; line-height: 12px; pointer-events: none; transition: left 160ms ease, top 160ms ease; white-space: nowrap; }
+
+  /* A region that is not under the lens: name, one mark per unit, counts against the lens. */
+  .small-in { position: absolute; left: 0; top: 0; padding: 5px 8px 4px; display: flex; flex-direction: column; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 2px var(--bg); }
+  .small-in .nm { flex: none; font-size: 11.5px; font-weight: 650; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .small-in .nm:hover, .lens-in .nm:hover { text-decoration: underline; }
+  .tag { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 10px; color: var(--muted); letter-spacing: 0.03em; text-transform: uppercase; line-height: 13px; }
+  .marks { min-height: 0; overflow: hidden; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; padding: 2px; margin: 1px -2px 0; }   /* padding leaves room for the ring */
+  .grp { display: inline-flex; gap: 2px; align-items: center; }
+  .m { width: 9px; height: 9px; border-radius: 2px; opacity: 0.42; flex: none; }
+  .m.s { width: 5px; height: 5px; border-radius: 50%; }
+  .m.hit { opacity: 1; box-shadow: 0 0 0 1.5px var(--ink); }
+  .small-in .sum { font-family: var(--serif); font-size: 11.5px; line-height: 15px; color: #45454a; margin-top: 6px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; }
+  #fg .bdg { position: absolute; right: 5px; bottom: 4px; font-size: 10.5px; font-weight: 600; line-height: 15px; border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; background: var(--panel); color: var(--ink); cursor: pointer; white-space: nowrap; font-family: var(--sans); text-shadow: none; }
+  #fg .bdg:hover { border-color: var(--ink); }
+
+  /* The region under the lens. */
+  .lens-in { position: absolute; left: 0; top: 0; padding: 10px 12px 12px; display: flex; flex-direction: column; cursor: default; animation: fadein 200ms ease; }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+  .lens-in .head { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+  .lens-in .head .nm { font-size: 17px; font-weight: 650; cursor: pointer; }
+  .lens-in .head .cnt { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .lens-in .head .pin { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 0 8px; background: var(--panel); cursor: pointer; }
+  .lens-in .head .pin.on { color: #fff; background: var(--ink); border-color: var(--ink); }
+  .lens-in .lsum { font-family: var(--serif); font-size: 13.5px; line-height: 18px; margin: 3px 0 9px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .cards { flex: 1; min-height: 0; display: grid; gap: 8px; grid-auto-rows: minmax(0, 1fr); }
+  .card { position: relative; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--sub); border-radius: 5px; padding: 6px 9px 6px; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; transition: opacity 120ms, box-shadow 120ms; }
+  .card .top { display: flex; align-items: baseline; gap: 6px; }
+  .card .nm { font-size: 12.5px; font-weight: 650; line-height: 17px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  #fg .card .cb { position: static; flex: none; }
+  .card .sum { font-family: var(--serif); font-size: 12px; line-height: 15.5px; color: #333336; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; margin-top: 1px; }
+  .card .subs { margin-top: auto; padding-top: 4px; }
+  .card .sub { display: flex; gap: 6px; align-items: baseline; font-size: 11px; line-height: 15px; white-space: nowrap; }
+  .card .sub .m { opacity: 1; align-self: center; }
+  .card .sub .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; line-height: 15px; }
+  .card .sub .ss { flex: 1 10 0; min-width: 0; font-family: var(--serif); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .cards.has-unit .card { opacity: 0.36; }
+  .cards.has-unit .card.on { opacity: 1; box-shadow: 0 0 0 2px var(--ink); }
+  .cards.has-unit .card.peer { opacity: 1; }
+  .leafbody { flex: 1; min-height: 0; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--sub); border-radius: 5px; padding: 12px 18px; }
+  .leafbody .prose { font-size: 15px; max-width: 66ch; }
+  .lrs { margin-top: 14px; max-width: 76ch; }
+  .lrs h4 { font-size: 12px; margin: 14px 0 4px; }
+  .lrs .muted { color: var(--faint); font-weight: 500; }
+  .lr { padding: 7px 0; border-top: 1px solid var(--line-soft); }
+  .lr .w { font-size: 12px; margin-bottom: 2px; }
+  .leafbody .note { font-size: 11.5px; color: var(--muted); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<div id="map"><div id="bg"></div><svg id="wires"></svg><div id="fg"></div></div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M18 · Magnifying lens", "Every unit is on screen as a small mark; the region under the cursor is magnified to names, summaries and its connections, and the rest stays put.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc, $ = (id) => document.getElementById(id);
+
+  // ---- fixed positions -------------------------------------------------------
+  // Units that are part of the system fill a near-square block in the order the sysdef lists
+  // them. Actors, then external systems, go down the right edge and, when there are more
+  // than fit there, along the bottom. A region never changes its row or column: the lens
+  // only changes how wide each column and how tall each row is.
+  const rootName = SG.name(SG.root);
+  const kidsOfRoot = SG.kids(SG.root);
+  const tops = kidsOfRoot.length ? kidsOfRoot : [SG.root];        // a layer with nothing under the root still shows the root
+  const isOut = (f) => f !== SG.root && (SG.isActor(f) || SG.isExternal(f));
+  let inside = tops.filter((f) => !isOut(f));
+  let outside = [...tops.filter((f) => isOut(f) && SG.isActor(f)), ...tops.filter((f) => isOut(f) && !SG.isActor(f))];
+  if (!inside.length) { inside = tops; outside = []; }           // nothing but outsiders: no block to stand beside
+  const K = Math.max(1, Math.ceil(Math.sqrt(inside.length))), R = Math.ceil(inside.length / K);
+  const pos = {};
+  inside.forEach((f, i) => (pos[f] = { r: Math.floor(i / K), c: i % K }));
+  const rim = []; for (let r = 0; r < R; r++) rim.push({ r, c: K }); for (let c = K; c >= 0; c--) rim.push({ r: R, c });
+  outside.forEach((f, i) => (pos[f] = rim[i] || { r: R + 1 + Math.floor((i - rim.length) / (K + 1)), c: (i - rim.length) % (K + 1) }));
+  const NC = Math.max(...tops.map((f) => pos[f].c)) + 1, NR = Math.max(...tops.map((f) => pos[f].r)) + 1;
+  const frameCols = Math.min(K, inside.length);
+
+  // ---- state (kept in the URL) -----------------------------------------------
+  // With no ?focus, the lens starts on the region with the most references to and from the
+  // other regions (ties: the one with the most units inside, then sysdef order).
+  const busy = {}; for (const l of SG.linksAmong(tops)) { busy[l.a] = (busy[l.a] || 0) + l.n; busy[l.b] = (busy[l.b] || 0) + l.n; }
+  const start = [...tops].sort((a, b) => (busy[b] || 0) - (busy[a] || 0) || SG.descendants(b).length - SG.descendants(a).length || tops.indexOf(a) - tops.indexOf(b))[0];
+  const q = new URLSearchParams(location.search);
+  let focus = tops.includes(q.get("focus")) ? q.get("focus") : start;
+  let pinned = q.get("pin") === "1";
+  let unit = q.get("unit") && SG.parent(q.get("unit")) === focus ? q.get("unit") : null;   // the card being pointed at
+  const saveUrl = () => { const u = new URL(location.href); u.searchParams.set("focus", focus); pinned ? u.searchParams.set("pin", "1") : u.searchParams.delete("pin"); u.searchParams.delete("unit"); history.replaceState(null, "", u.pathname + u.search); };
+
+  // ---- geometry: a cartesian fisheye -----------------------------------------
+  // The lens takes a bit over half the window, within limits; the other columns and rows
+  // share what is left, also within limits, so a 2-by-2 grid is not one giant box beside
+  // slivers and a 7-by-7 grid still leaves the lens room. A small grid is centred.
+  const PAD = 16, GAP = 12, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let rects = {}, W = 0, H = 0;
+  const layout = () => {
+    const m = $("map"); W = m.clientWidth; H = m.clientHeight;
+    const fc = pos[focus].c, fr = pos[focus].r;
+    const aw = W - 2 * PAD, ah = H - 2 * PAD - 4;
+    let LW = clamp(aw * 0.55, 520, 900), LH = clamp(ah * 0.62, 300, 600), sw = 0, sh = 0;
+    if (NC > 1) { sw = clamp((aw - LW - (NC - 1) * GAP) / (NC - 1), 96, 260); LW = Math.min(LW, aw - (NC - 1) * (sw + GAP)); if (sw < 260) LW = aw - (NC - 1) * (sw + GAP); }
+    if (NR > 1) { sh = clamp((ah - LH - (NR - 1) * GAP) / (NR - 1), 50, 200); LH = Math.min(LH, ah - (NR - 1) * (sh + GAP)); if (sh < 200) LH = ah - (NR - 1) * (sh + GAP); }
+    LW = Math.max(LW, sw); LH = Math.max(LH, sh);
+    const x0 = PAD + Math.max(0, (aw - LW - (NC - 1) * (sw + GAP)) / 2);
+    const xs = [], ws = [], ys = [], hs = [];
+    for (let c = 0, x = x0; c < NC; c++) { ws[c] = c === fc ? LW : sw; xs[c] = x; x += ws[c] + GAP; }
+    for (let r = 0, y = PAD + 4; r < NR; r++) { hs[r] = r === fr ? LH : sh; ys[r] = y; y += hs[r] + GAP; }
+    rects = {}; for (const f of tops) rects[f] = { x: xs[pos[f].c], y: ys[pos[f].r], w: ws[pos[f].c], h: hs[pos[f].r] };
+    // The outline around everything that is part of the system.
+    rects.__frame = { x: xs[0] - 5, y: ys[0] - 5, w: xs[frameCols - 1] + ws[frameCols - 1] - xs[0] + 10, h: ys[R - 1] + hs[R - 1] - ys[0] + 10 };
+  };
+  const cellAt = (x, y) => tops.find((f) => { const r = rects[f]; return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; });
+
+  // ---- connections of the thing being looked at -------------------------------
+  // `subject` is the lensed region, or one card inside it. For every other box on screen
+  // (the other regions, and sibling cards) count references each way, and remember the
+  // exact units at the far end so their marks can be ringed.
+  const subject = () => unit || focus;
+  const tally = () => {
+    const X = subject(), by = {}, hits = new Set();
+    const boxOf = (n) => { const t = tops.includes(n) ? n : SG.path(n).find((x) => tops.includes(x)); if (!t || t === SG.root) return null; if (t !== focus) return t; const pth = SG.path(n); return pth[pth.indexOf(t) + 1] || null; };   // null = the lensed unit itself
+    for (const x of SG.refs) {
+      const ia = SG.within(x.a, X), ib = SG.within(x.b, X); if (ia === ib) continue;
+      const other = ia ? x.b : x.a, box = boxOf(other); if (!box) continue;
+      if (!unit && SG.within(other, focus)) continue;
+      const t = (by[box] ||= { out: 0, in: 0, declared: 0 });
+      ia ? t.out++ : t.in++; if (x.declared) t.declared++; hits.add(other);
+    }
+    return { by, hits };
+  };
+
+  // ---- drawing ----------------------------------------------------------------
+  const bg = $("bg"), fg = $("fg"), wires = $("wires");
+  const el = {};   // fqn -> {bg, fg}
+  const marksHtml = (f) => SG.kids(f).map((c) => `<span class="grp"><span class="m" data-m="${esc(c)}" title="${esc(SG.name(c))}" style="background:${SD.color(f)}"></span>${SG.kids(c).map((g) => `<span class="m s" data-m="${esc(g)}" title="${esc(SG.name(c) + " › " + SG.name(g))}" style="background:${SD.color(f)}"></span>`).join("")}</span>`).join("");
+  const kindTag = (f) => SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external system" : SG.kids(f).length ? "" : "no units inside";
+
+  const smallHtml = (f) => {
+    const r = rects[f], lines = Math.floor((r.h / 2 - 70) / 15), s = SG.summary(f);
+    const tag = kindTag(f);
+    return `<div class="small-in" style="width:${r.w}px;height:${r.h}px">
+      <span class="nm" data-fqn="${esc(f)}" title="${esc(SG.name(f) + ": " + s)}">${esc(SG.name(f))}</span>
+      ${tag ? `<span class="tag">${tag}</span>` : `<div class="marks">${marksHtml(f)}</div>`}
+      ${lines >= 2 ? `<div class="sum" style="-webkit-line-clamp:${Math.min(lines, 14)}" title="${esc(s)}">${esc(s)}</div>` : ""}
+      <span class="bdg" data-link="${esc(f)}" hidden></span></div>`;
+  };
+
+  // A region with nothing inside it has room to spare under the lens: list every sentence
+  // that connects it to something else, grouped by direction.
+  const leafRefs = (f) => {
+    const row = (x, other) => `<div class="lr"><div class="w">${SD.refChip(x.ref.src, SD.short(x.ref.src))} <span class="kind">${x.declared ? "declared" : "mentioned"}</span> → ${SD.refChip(x.ref.target, SD.short(x.ref.target))}</div><div class="prose small">${SD.inline(x.ref.sentence || "")}</div></div>`;
+    const out = SG.refs.filter((x) => x.a === f), inn = SG.refs.filter((x) => x.b === f);
+    const sec = (title, list) => list.length ? `<h4>${title} <span class="muted">${list.length}</span></h4>${list.map(row).join("")}` : "";
+    return `<div class="lrs">${sec(`${esc(SG.name(f))} refers to`, out)}${sec(`Refer to ${esc(SG.name(f))}`, inn)}${out.length + inn.length ? "" : '<div class="note">The sysdef states no connection to or from it.</div>'}</div>`;
+  };
+  // Columns of cards chosen so a card is roughly one and a half times as wide as it is tall.
+  const gridCols = (n, w, h) => clamp(Math.ceil(Math.sqrt(n * (w / Math.max(h, 1)) / 1.4) - 0.05), 1, n);
+  const lensHtml = (f) => {
+    const r = rects[f], kids = SG.kids(f), deep = SG.descendants(f).length - kids.length, s = SG.summary(f);
+    const tag = kindTag(f);
+    const cnt = kids.length ? `${kids.length} unit${kids.length > 1 ? "s" : ""} inside${deep ? `, ${deep} more nested in them` : ""}` : tag;
+    const cols = gridCols(kids.length, r.w - 24, r.h - 90);
+    const body = kids.length
+      ? `<div class="cards" style="grid-template-columns:repeat(${cols}, minmax(0, 1fr));max-height:${Math.ceil(kids.length / cols) * 208 - 8}px">${kids.map((c) => {
+          const cs = SG.summary(c);
+          return `<div class="card" data-card="${esc(c)}" style="--sub:${SD.color(c)}"><div class="top"><span class="nm" data-fqn="${esc(c)}" title="${esc(SD.short(c))}">${esc(SG.name(c))}</span><span class="bdg cb" data-link="${esc(c)}" hidden></span></div>
+            <div class="sum" title="${esc(cs)}">${esc(cs)}</div>
+            ${SG.kids(c).length ? `<div class="subs">${SG.kids(c).map((g) => `<div class="sub"><span class="m s" style="background:${SD.color(g)}"></span><span class="nm" data-fqn="${esc(g)}">${esc(SG.name(g))}</span><span class="ss" title="${esc(SG.summary(g))}">${esc(SG.summary(g))}</span></div>`).join("")}</div>` : ""}</div>`; }).join("")}</div>`
+      : `<div class="leafbody" style="--sub:${SD.color(f)}"><div class="note">${SD.label("source")} its whole description; it has no units inside it</div><div class="prose">${SD.prose(SD.describe(f, SG.layer))}</div>${leafRefs(f)}</div>`;
+    return `<div class="lens-in" style="width:${r.w}px;height:${r.h}px">
+      <div class="head"><span class="dot" style="--sub:${SD.color(f)}"></span><span class="nm" data-fqn="${esc(f)}">${esc(SG.name(f))}</span><span class="cnt" id="cnt"></span><span class="pin ${pinned ? "on" : ""}" data-pin>${pinned ? "pinned · click or Esc to release" : "click to pin the lens here"}</span></div>
+      ${kids.length ? `<div class="lsum prose" title="${esc(s)}">${esc(s)}</div>` : ""}${body}</div>`;
+  };
+
+  const place = (node, r) => Object.assign(node.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
+  let frame, flab1, flab2;
+  const build = () => {
+    frame = Object.assign(document.createElement("div"), { id: "frame" }); bg.appendChild(frame);
+    flab1 = Object.assign(document.createElement("div"), { className: "flabel", textContent: (outside.length ? "inside " + rootName + ", " : "") + "in the order the sysdef lists them" }); bg.appendChild(flab1);
+    flab2 = Object.assign(document.createElement("div"), { className: "flabel", textContent: "outside", title: "Outside " + rootName + ": " + [outside.some(SG.isActor) ? "actors" : "", outside.some((f) => !SG.isActor(f)) ? "external systems" : ""].filter(Boolean).join(", then ") }); bg.appendChild(flab2); flab2.hidden = !outside.length; frame.hidden = tops.length < 2; flab1.hidden = tops.length < 2;
+    for (const f of tops) {
+      const b = document.createElement("div"); b.className = "cell" + (isOut(f) ? " out" : ""); b.style.background = SG.tint(f, 0.09); b.style.borderColor = SG.tint(f, 0.55); bg.appendChild(b);
+      const t = document.createElement("div"); t.className = "cell"; t.dataset.cell = f; fg.appendChild(t);
+      el[f] = { bg: b, fg: t };
+    }
+  };
+
+  // Clamp each card summary to the whole lines that fit, so no line is cut in half.
+  const fitCards = () => {
+    for (const c of fg.querySelectorAll(".card")) {
+      const sum = c.querySelector(".sum"), subs = c.querySelector(".subs");
+      const room = c.clientHeight - 12 - c.querySelector(".top").offsetHeight - (subs ? subs.offsetHeight : 0) - 2;
+      const n = Math.floor(room / 15.5); sum.style.display = n < 1 ? "none" : ""; sum.style.webkitLineClamp = Math.max(1, n);
+    }
+  };
+
+  let wireTimer = null;
+  const render = () => {            // full re-layout: the lens moved, or the window changed
+    layout();
+    place(frame, rects.__frame);
+    Object.assign(flab1.style, { left: rects.__frame.x + 14 + "px", top: rects.__frame.y - 6 + "px" });
+    const lc = rects[outside[0] || tops[0]]; Object.assign(flab2.style, { left: lc.x + 8 + "px", top: lc.y - 14 + "px" });
+    for (const f of tops) {
+      place(el[f].bg, rects[f]); place(el[f].fg, rects[f]);
+      el[f].bg.classList.toggle("lens", f === focus); el[f].bg.classList.toggle("pinned", f === focus && pinned);
+      el[f].bg.style.background = f === focus ? "#f6f4ee" : SG.tint(f, 0.09);
+      el[f].bg.style.borderColor = f === focus ? SD.color(f) : SG.tint(f, 0.55);
+      el[f].fg.innerHTML = f === focus ? lensHtml(f) : smallHtml(f);
+    }
+    fitCards();
+    wires.classList.add("off"); clearTimeout(wireTimer);
+    update(false);
+    wireTimer = setTimeout(() => { drawWires(); wires.classList.remove("off"); }, 175);
+  };
+
+  // Light re-draw: same layout, a different subject (a card was pointed at or left).
+  let T = { by: {}, hits: new Set() };
+  const bdgText = (t) => `${t.out ? `→ ${t.out}` : ""}${t.out && t.in ? " " : ""}${t.in ? `← ${t.in}` : ""}`;
+  const update = (wiresToo = true) => {
+    T = tally(); const X = subject();
+    for (const f of tops) {
+      if (f === focus) continue;
+      const t = T.by[f];
+      el[f].bg.classList.toggle("dim", !t); el[f].fg.classList.toggle("dim", !t);
+      const b = el[f].fg.querySelector(".bdg");
+      b.hidden = !t; if (t) { b.textContent = bdgText(t); b.title = `${SG.name(X)} refers to ${SG.name(f)} ${t.out} time${t.out === 1 ? "" : "s"}; ${SG.name(f)} refers to ${SG.name(X)} ${t.in} time${t.in === 1 ? "" : "s"}. Click for the sentences.`; }
+    }
+    const cards = fg.querySelector(".cards");
+    if (cards) {
+      cards.classList.toggle("has-unit", !!unit);
+      for (const c of cards.children) {
+        const f = c.dataset.card, t = unit && f !== unit ? T.by[f] : null;
+        c.classList.toggle("on", f === unit); c.classList.toggle("peer", !!t);
+        const b = c.querySelector(".bdg"); b.hidden = !t; if (t) { b.textContent = bdgText(t); b.title = `${SG.name(unit)} refers to ${SG.name(f)} ${t.out}×; ${SG.name(f)} refers to ${SG.name(unit)} ${t.in}×. Click for the sentences.`; }
+      }
+    }
+    for (const m of fg.querySelectorAll(".m[data-m]")) m.classList.toggle("hit", T.hits.has(m.dataset.m));
+    const n = tops.filter((f) => f !== focus && T.by[f]).length;
+    const cnt = $("cnt");
+    if (cnt) {
+      const kids = SG.kids(focus), deep = SG.descendants(focus).length - kids.length;
+      const what = kids.length ? `${kids.length} unit${kids.length > 1 ? "s" : ""} inside${deep ? `, ${deep} more nested` : ""} · ` : `${kindTag(focus)} · `;
+      const others = tops.length - 1, ofOthers = (k) => others === 1 ? (k ? "the one other region" : "nothing outside it") : `${k} of the ${others} other regions`;
+      if (!others) cnt.innerHTML = `${what}the only unit at the top level of this layer`; else
+      cnt.innerHTML = unit
+        ? `<b>${esc(SG.name(unit))}</b> alone: connected to ${ofOthers(n)}${Object.keys(T.by).length - n ? ` and ${Object.keys(T.by).length - n} of the units beside it` : ""}`
+        : `${what}connected to ${ofOthers(n)}`;
+      cnt.title = cnt.textContent;
+    }
+    if (wiresToo) drawWires();
+  };
+
+  // One straight line per connected box, from the edge of the subject to the edge of the
+  // other box. Thickness = number of references; dashed = no declared connection among them.
+  const edgePoint = (r, tx, ty) => {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return [cx, cy];
+    const k = Math.min(dx ? (r.w / 2) / Math.abs(dx) : Infinity, dy ? (r.h / 2) / Math.abs(dy) : Infinity);
+    return [cx + dx * k, cy + dy * k];
+  };
+  const cardRect = (f) => { const c = fg.querySelector(`.card[data-card="${CSS.escape(f)}"]`); if (!c) return null; const L = rects[focus]; let x = c.offsetLeft, y = c.offsetTop; for (let p = c.offsetParent; p && !p.classList.contains("cell"); p = p.offsetParent) { x += p.offsetLeft; y += p.offsetTop; } return { x: L.x + x, y: L.y + y, w: c.offsetWidth, h: c.offsetHeight }; };
+  // Where a line from the lens to another region runs. Regions in the lens's own row or
+  // column are reached straight across (those regions are stretched, and their middle is
+  // empty). Every other region is reached along the gaps between regions, so no line runs
+  // over a small region's text; lines that share a gap merge into one cable.
+  const route = (f) => {
+    const L = rects[focus], R = rects[f], p = pos[f], fp = pos[focus], g = GAP / 2;
+    const dc = p.c - fp.c, dr = p.r - fp.r;
+    if (!dr) { const y = L.y + L.h / 2 + Math.min((Math.abs(dc) - 1) * 24, L.h / 2 - 12); return dc > 0 ? [[L.x + L.w, y], [R.x, y]] : [[L.x, y], [R.x + R.w, y]]; }
+    if (!dc) { const x = L.x + L.w / 2 + Math.min((Math.abs(dr) - 1) * 24, L.w / 2 - 12); return dr > 0 ? [[x, L.y + L.h], [x, R.y]] : [[x, L.y], [x, R.y + R.h]]; }
+    const cx = dc > 0 ? L.x + L.w : L.x, cy = dr > 0 ? L.y + L.h : L.y;           // the lens corner facing it
+    const gx = cx + (dc > 0 ? g : -g), gy = dr > 0 ? R.y - g : R.y + R.h + g;      // gap beside the lens, gap before the target row
+    const tx = R.x + R.w / 2;
+    return [[cx, cy], [gx, cy + (dr > 0 ? g : -g)], [gx, gy], [tx, gy], [tx, dr > 0 ? R.y : R.y + R.h]];
+  };
+  const drawWires = () => {
+    wires.setAttribute("width", W); wires.setAttribute("height", H);
+    const from = unit ? cardRect(unit) : null; if (unit && !from) { wires.innerHTML = ""; return; }
+    let h = "", dots = "";
+    const items = Object.entries(T.by).sort((a, b) => (b[1].out + b[1].in) - (a[1].out + a[1].in));
+    for (const [f, t] of items) {
+      let pts;
+      if (rects[f]) { pts = route(f); if (from) pts.unshift(edgePoint(from, pts[0][0], pts[0][1])); }
+      else { const to = cardRect(f); if (!to) continue; const a = edgePoint(from, to.x + to.w / 2, to.y + to.h / 2); pts = [a, edgePoint(to, a[0], a[1])]; }
+      const n = t.out + t.in, w = Math.min(6, 1.2 + Math.sqrt(n) * 0.8), col = rects[f] ? SD.color(f) : "#1d1d1f";
+      h += `<path d="M${pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L")}" fill="none" stroke="${col}" stroke-width="${w.toFixed(1)}" stroke-opacity="0.7" stroke-linecap="round" stroke-linejoin="round" ${t.declared ? "" : 'stroke-dasharray="1 6"'}/>`;
+      const e = pts[pts.length - 1], s0 = pts[0];
+      dots += `<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="3.2" fill="${col}"/><circle cx="${s0[0].toFixed(1)}" cy="${s0[1].toFixed(1)}" r="2.6" fill="${col}"/>`;
+    }
+    wires.innerHTML = h + dots; wires.classList.toggle("top", !!unit);
+  };
+
+  // ---- the lens follows the cursor ---------------------------------------------
+  // Which region the cursor is over is worked out from the layout's target rectangles, not
+  // from the moving elements, and the region under the cursor always still contains the
+  // cursor after it has been enlarged, so the lens cannot flicker between two regions.
+  let intent = null, intentTimer = null;
+  const setFocus = (f, pin) => { if (f === focus && pin === pinned) return; const moved = f !== focus; focus = f; pinned = pin; if (moved) unit = null; saveUrl(); render(); };
+  const setUnit = (u) => { if (u === unit) return; unit = u; update(); };
+  const map = $("map");
+  map.addEventListener("mousemove", (ev) => {
+    const b = map.getBoundingClientRect(), f = cellAt(ev.clientX - b.left, ev.clientY - b.top);
+    const card = ev.target.closest?.(".card");
+    if (f === focus) { setUnit(card ? card.dataset.card : null); }
+    if (pinned || !f || f === focus) { clearTimeout(intentTimer); intent = null; return; }
+    if (f !== intent) { intent = f; clearTimeout(intentTimer); intentTimer = setTimeout(() => { if (intent === f && !pinned) setFocus(f, false); intent = null; }, 80); }
+  });
+  map.addEventListener("mouseleave", () => { clearTimeout(intentTimer); intent = null; if (!pinned) setUnit(null); });
+  map.addEventListener("click", (ev) => {
+    const link = ev.target.closest("[data-link]");
+    if (link) { ev.stopPropagation(); SG.showLink(subject(), link.dataset.link); return; }
+    if (ev.target.closest(".nm[data-fqn], a")) return;                 // names open the source panel
+    const cell = ev.target.closest("[data-cell]"); if (!cell) return;
+    const f = cell.dataset.cell;
+    if (f === focus) { if (ev.target.closest("[data-pin]") || !ev.target.closest(".card, .leafbody")) setFocus(f, !pinned); }
+    else setFocus(f, true);
+  });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && pinned && !document.querySelector(".sd-panel.open, .sg-link.open")) setFocus(focus, false); });
+  window.addEventListener("resize", render);
+
+  // The legend only names what this sysdef layer actually has.
+  const hasKids = tops.some((f) => SG.kids(f).length), hasDeep = tops.some((f) => SG.kids(f).some((c) => SG.kids(c).length));
+  const anyRef = SG.refs.length > 0, anyDeclared = SG.refs.some((x) => x.declared), anyMentioned = SG.refs.some((x) => !x.declared);
+  const sample = (dash) => `<svg width="26" height="8"><line x1="2" y1="4" x2="24" y2="4" stroke="#55555a" stroke-width="${dash ? 2.5 : 3.5}" ${dash ? 'stroke-dasharray="1 6"' : ""} stroke-linecap="round"/></svg>`;
+  $("strip").innerHTML = [
+    tops.length > 1 ? `<span><b>Move the cursor</b> to move the lens · <b>click</b> pins it${hasKids ? " · point at a unit inside for its own connections" : ""}</span>`
+                    : `<span>This layer has ${kidsOfRoot.length ? "one unit" : "no units"} under ${esc(rootName)}, so there is nothing for the lens to move between.</span>`,
+    hasKids ? `<span class="k"><span class="mk"></span>unit${hasDeep ? ' <span class="mk s"></span>nested unit' : ""}${anyRef ? ' <span class="mk hit" style="margin-left:6px"></span>what the lens connects to' : ""}</span>` : "",
+    anyRef ? `<span class="k"><span class="bdg">→ 3 ← 2</span>lens refers to it 3×, it refers back 2× · click: the sentences</span>` : `<span>This layer states no connections between units.</span>`,
+    anyRef ? `<span class="k">${anyDeclared ? sample(false) + "declared " : ""}${anyMentioned ? sample(true) + "only mentioned" : ""}</span>` : ""].join("");
+
+  build(); render();
+  document.fonts?.ready.then(() => { fitCards(); drawWires(); });
+})();
+</script>
+</body>
+</html>

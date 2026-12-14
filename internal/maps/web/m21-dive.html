@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M21 · Dive</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  #bar { height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; white-space: nowrap; }
+  #bar button.up { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 3px 10px; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+  #bar button.up:disabled { color: var(--faint); cursor: default; }
+  #bar button.up:not(:disabled):hover { border-color: var(--accent); color: var(--accent); }
+  .crumbs { display: flex; align-items: center; gap: 4px; }
+  .crumb { padding: 2px 8px; border-radius: 5px; cursor: pointer; border-bottom: 2px solid var(--sub); }
+  .crumb:hover { background: var(--line-soft); }
+  .crumb.cur { font-weight: 650; cursor: default; background: var(--line-soft); }
+  .crumbs .sep { color: var(--faint); }
+  #bar .grow { flex: 1; }
+  .legend { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 11.5px; overflow: hidden; min-width: 0; }
+  .legend > span { flex: none; }
+  .legend svg { vertical-align: middle; margin-right: 4px; }
+
+  #stage { position: relative; height: calc(100vh - 43px - 41px); overflow: hidden; background: var(--bg); }
+  .scene { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform, opacity; }
+  .scene svg { position: absolute; left: 0; top: 0; overflow: visible; }
+  .scene svg.hall { z-index: 1; }
+  .scene svg.over { z-index: 5; pointer-events: none; }
+
+  /* the room: the inside of the current unit */
+  .room { position: absolute; background: var(--panel); border: 2.5px solid var(--sub); border-radius: 14px; box-shadow: 0 2px 14px rgba(0,0,0,0.05); }
+  .rhead { position: absolute; left: 0; right: 0; top: 0; padding: 10px 18px 0; display: flex; align-items: baseline; gap: 12px; }
+  .rhead .nm { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+  .rhead .sum { font-family: var(--serif); font-size: 14.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .rhead .src { font-size: 11.5px; color: var(--accent); cursor: pointer; white-space: nowrap; }
+  .rhead .src:hover { text-decoration: underline; }
+  .rsub { position: absolute; left: 18px; right: 18px; top: 43px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rsub b { color: var(--ink); font-weight: 600; }
+
+  .tile { position: absolute; z-index: 2; box-sizing: border-box; background: var(--panel); border: 1.5px solid var(--line); border-top: 5px solid var(--sub); border-radius: 9px; padding: 7px 11px 6px; cursor: pointer; display: flex; flex-direction: column; overflow: hidden; transition: box-shadow 150ms, border-color 150ms, opacity 150ms; }
+  .tile.ext { border-style: dashed; border-top-style: solid; background: #faf9f6; }
+  .tile.actor { border-radius: 22px 22px 9px 9px; background: #faf9f6; }
+  .tile:hover, .tile.peer { border-color: var(--sub); box-shadow: 0 3px 14px rgba(0,0,0,0.12); }
+  .tile .tn { display: flex; align-items: baseline; gap: 6px; font-size: 14.5px; font-weight: 650; line-height: 1.25; white-space: nowrap; }
+  .tile .tn .tag { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .tile .ts { font-family: var(--serif); font-size: 12.5px; line-height: 1.38; color: #333; margin-top: 3px; flex: 1; min-height: 0; overflow: hidden; }
+  .tile .ts > div { overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; }
+  .tile .tn .grow { flex: 1; }
+  .tile .tn .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tile .tn .tag, .tile .tn .tf { flex: none; }
+  .tile .tn .tf { margin: 0; font-weight: 400; }
+  .tile .tf { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--muted); white-space: nowrap; margin-top: 3px; }
+  .tile .tf .in { color: var(--accent); font-weight: 600; }
+  .tile .tf .tag { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  .tile .tf .grow { flex: 1; }
+  .tile .tf .io { color: var(--faint); }
+  .tile .tf .srcl { color: var(--faint); }
+  .tile .tf.swap .srcl, .tile:hover .tf.swap .io { display: none; }     /* narrow rooms: the source link replaces the counts on hover */
+  .tile:hover .tf.swap .srcl { display: inline; color: var(--accent); }
+  .tile .tf .srcl:hover { color: var(--accent); text-decoration: underline; }
+  .tile.arrive { animation: arrive 1.5s ease-in-out 3; border-color: var(--sub); }
+  .tile.arrive::after { content: attr(data-tag); position: absolute; left: 0; right: 0; bottom: 0; height: 18px; line-height: 18px; text-align: center; font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: #fff; background: var(--sub); }
+  @keyframes arrive { 0%, 100% { box-shadow: 0 0 0 0 var(--glow); } 50% { box-shadow: 0 0 0 9px var(--glow); } }
+  .scene.hov .tile:not(.on):not(.peer) { opacity: 0.45; }
+  .tile.on { border-color: var(--sub); box-shadow: 0 3px 16px rgba(0,0,0,0.16); }
+
+  .hallnote { position: absolute; z-index: 1; text-align: center; color: var(--faint); font-size: 12px; font-style: italic; pointer-events: none; }
+  .hallnote span { background: var(--panel); padding: 1px 8px; border-radius: 4px; }
+
+  /* connections between rooms */
+  .lk { cursor: pointer; }
+  .lk .vis { fill: none; stroke: #4a4a55; transition: opacity 150ms, stroke 150ms; }
+  .lk .hit { fill: none; stroke: transparent; stroke-width: 12; }
+  .lk .head { fill: #4a4a55; transition: opacity 150ms; }
+  .lk.weak { pointer-events: none; }
+  .lk.weak .head { display: none; }
+  .scene.hov .lk.weak.on { pointer-events: auto; }
+  .scene.hov .lk.weak.on .head { display: inline; }
+  .scene.hov .lk.weak.on .vis { stroke-width: 1.4; }
+  .lk:hover .vis { stroke: var(--accent); opacity: 1 !important; }
+  .lk:hover .head { fill: var(--accent); opacity: 1 !important; }
+  .scene.hov .lk:not(.on) .vis, .scene.hov .lk:not(.on) .head { opacity: 0.05 !important; }
+  .scene.hov .lk.on .vis { opacity: 1 !important; stroke: var(--accent); }
+  .scene.hov .lk.on .head { opacity: 1 !important; fill: var(--accent); }
+
+  /* walls: the exits */
+  .wall { position: absolute; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; }
+  .wall h4 { margin: 0 0 1px; font-size: 12.5px; font-weight: 650; }
+  .wall .wh { font-size: 10.5px; color: var(--muted); line-height: 1.3; margin-bottom: 6px; white-space: normal; }
+  .wall.none { display: flex; flex-direction: column; justify-content: center; }
+  .grp { display: grid; grid-template-columns: 98px 1fr; column-gap: 5px; margin-bottom: 4px; }
+  .wall.right .grp { grid-template-columns: 1fr 98px; }
+  .grp .gn { font-size: 11.5px; font-weight: 650; color: var(--sub); filter: brightness(0.85); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: start; }
+  .wall.left .gn { text-align: right; }
+  .wall.right .gn { order: 2; }
+  .grp .rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .door { display: flex; align-items: center; gap: 4px; box-sizing: border-box; padding: 0 5px; font-size: 11.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; white-space: nowrap; transition: opacity 150ms, border-color 150ms, background 150ms; }
+  .wall.left .door { border-right: 4px solid var(--sub); }
+  .wall.right .door { border-left: 4px solid var(--sub); }
+  .door .dn { flex: 1; min-width: 0; display: flex; gap: 3px; overflow: hidden; }
+  .door .dn i { color: var(--faint); }
+  .door .dn .anc { flex: 0 1 auto; min-width: 12px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .door .dn .lf { flex: none; }
+  .door .ct { font-size: 10.5px; color: var(--muted); border-radius: 8px; padding: 0 5px; background: var(--line-soft); font-variant-numeric: tabular-nums; }
+  .door .ct:hover { background: var(--accent); color: #fff; }
+  .door .ar { color: var(--faint); font-size: 11px; }
+  .door:hover, .door.on { border-color: var(--sub); background: #fffdf2; }
+  .door:hover .ar, .door.on .ar { color: var(--ink); }
+  .scene.hov .door:not(.on) { opacity: 0.35; }
+  .door .ct.mine { background: var(--accent); color: #fff; }
+  .xl { fill: none; }
+
+  /* a leaf: nothing to dive into, so show what is written in it */
+  .leaf { position: absolute; overflow: auto; padding: 4px 22px 14px; box-sizing: border-box; }
+  .leaf .prose { max-width: 720px; margin: 0 auto 14px; }
+  .leaf .kinds { max-width: 720px; margin: 0 auto; }
+  .leaf h5 { margin: 12px 0 4px; font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .leaf .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .leaf .dead { max-width: 720px; margin: 0 auto 10px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button class="up" id="up">↑ climb out</button>
+  <div class="crumbs" id="crumbs"></div>
+  <span class="grow"></span>
+  <div class="legend" id="legend"></div>
+</div>
+<div id="stage"></div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M21 · Dive", "You are always standing inside one unit: its children are rooms, and every connection that leaves it is a door on the wall that you can walk through.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc, stage = document.getElementById("stage");
+  const NS = "http://www.w3.org/2000/svg";
+  const svgEl = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const top = (f) => SG.path(f)[1] || f;                       // the top-level unit a node sits in
+  const below = (f) => SG.path(f).slice(2).map(SG.name).join(" › ");   // its path under that unit
+  const WALL = 264;
+
+  document.getElementById("legend").innerHTML =
+    `<span><svg width="34" height="10"><line x1="1" y1="5" x2="26" y2="5" stroke="#4a4a55" stroke-width="2.4"/><polygon points="33,5 25,1 25,9" fill="#4a4a55"/></svg>declared in <code>connects_to</code>, arrow at the unit referred to</span>` +
+    `<span><svg width="30" height="10"><line x1="1" y1="5" x2="29" y2="5" stroke="#4a4a55" stroke-width="1.6" stroke-dasharray="4 3"/></svg>only mentioned in prose</span>` +
+    `<span>thickness = number of references</span><span title="Left to right, top row first. When there are too many rooms for two rows, the middle ones go down the two sides (left, right, left, …) and the last ones form the bottom row.">rooms in the order the sysdef lists them</span>${SD.label("computed")}`;
+
+  // ---- what a unit's inside consists of (all computed from SG) ----------------
+  function facts(U) {
+    const kids = SG.kids(U);
+    const repIn = (f) => (f === U ? U : kids.find((k) => SG.within(f, k)));
+    const doors = new Map();   // "in|FQN" / "out|FQN" -> {dir, D, n, declared, reps: Map(room -> n)}
+    for (const r of SG.refs) {
+      const ai = SG.within(r.a, U), bi = SG.within(r.b, U);
+      if (ai === bi) continue;
+      const dir = ai ? "out" : "in", D = ai ? r.b : r.a, inside = repIn(ai ? r.a : r.b);
+      const k = dir + "|" + D;
+      let d = doors.get(k); if (!d) doors.set(k, (d = { key: k, dir, D, n: 0, declared: 0, reps: new Map(), refs: [] }));
+      d.refs.push(r); d.n++; if (r.declared) d.declared++; d.reps.set(inside, (d.reps.get(inside) || 0) + 1);
+    }
+    const side = (dir) => {
+      const list = [...doors.values()].filter((d) => d.dir === dir).sort((a, b) => SG.index[a.D] - SG.index[b.D]);
+      const groups = []; for (const d of list) { const t = top(d.D); let g = groups[groups.length - 1]; if (!g || g.top !== t) groups.push((g = { top: t, doors: [] })); g.doors.push(d); }
+      return { list, groups };
+    };
+    const pairs = kids.length > 1 ? SG.pairs(SG.linksAmong(kids)) : [];
+    return { U, kids, doors, in: side("in"), out: side("out"), pairs };
+  }
+
+  // ---- geometry: where everything goes for unit U in a W x H stage -------------
+  function layout(F, W, H) {
+    const hasDoors = F.doors.size > 0;
+    const room = hasDoors ? { x: WALL + 22, y: 12, w: W - 2 * (WALL + 22), h: H - 24 } : { x: 16, y: 12, w: W - 32, h: H - 24 };
+    const head = 66, pad = 14, gap = 10, n = F.kids.length;
+    const inner = { x: room.x + pad, y: room.y + head, w: room.w - 2 * pad, h: room.h - head - pad };
+    const tiles = {}; let hall = null;
+    const row = (list, y, h, w, side) => { const total = list.length * w + (list.length - 1) * gap; let x = inner.x + (inner.w - total) / 2; for (const f of list) { tiles[f] = { x, y, w, h, side }; x += w + gap; } };
+    const linked = F.pairs.length > 0;
+    // a room is as tall as the longest summary among these rooms needs at this width (so a short sysdef does not get giant empty boxes)
+    const need = (w) => Math.max(120, 78 + 17.25 * Math.ceil(Math.max(...F.kids.map((f) => SG.summary(f).length)) * 6.4 / (w - 24)));
+    if (n && n <= 4) {
+      const w = Math.min(330, (inner.w - (n - 1) * gap) / n), h = Math.min(need(w), 290, inner.h * 0.6);
+      const hallH = linked ? Math.min(190, inner.h - h) : 0, y = inner.y + (inner.h - h - hallH) * 0.36;
+      row(F.kids, y, h, w, "top");
+      if (linked) hall = { x: inner.x, y: y + h, w: inner.w, h: hallH };
+    } else if (n) {
+      const maxCols = Math.max(3, Math.floor((inner.w + gap) / (158 + gap)));
+      let cols = Math.ceil(n / 2), sideN = 0;
+      if (cols > maxCols) { cols = maxCols; sideN = n - 2 * cols; }
+      const w = Math.min(330, (inner.w - (cols - 1) * gap) / cols);
+      if (!sideN) {
+        const hallH = linked ? Math.max(190, Math.min(320, inner.h - 2 * need(w))) : 44;
+        const h = Math.min(need(w), 250, (inner.h - hallH) / 2), used = 2 * h + hallH, y0 = inner.y + (inner.h - used) / 2;
+        row(F.kids.slice(0, cols), y0, h, w, "top"); row(F.kids.slice(cols), y0 + h + hallH, h, w, "bottom");
+        hall = { x: inner.x, y: y0 + h, w: inner.w, h: hallH };
+      } else {
+        // a ring: top row, then the two side columns row by row (left, right, left, ...), then the bottom row.
+        // The side columns are as wide as one room, so each corner room sits above or below a column and
+        // reaches the hall through a short corridor (the gap `cg` left between row and column).
+        const h = 114, cg = 26, sw = Math.max(w, Math.min(214, inner.w * 0.24)), L = Math.ceil(sideN / 2);
+        row(F.kids.slice(0, cols), inner.y, h, w, "top"); row(F.kids.slice(cols + sideN), inner.y + inner.h - h, h, w, "bottom");
+        const mid = F.kids.slice(cols, cols + sideN), my = inner.y + h + cg, mh = inner.h - 2 * h - 2 * cg;
+        const sh = Math.min(130, (mh - (L - 1) * gap) / L);
+        const col = (list, x, sideName) => { const total = list.length * sh + (list.length - 1) * gap; let y = my + (mh - total) / 2; for (const f of list) { tiles[f] = { x, y, w: sw, h: sh, side: sideName }; y += sh + gap; } };
+        col(mid.filter((_, i) => i % 2 === 0), inner.x, "left"); col(mid.filter((_, i) => i % 2 === 1), inner.x + inner.w - sw, "right");
+        for (const f of F.kids) { const t = tiles[f]; if (t.side === "top" || t.side === "bottom") t.corner = t.x + t.w <= inner.x + sw + 1 ? "left" : t.x >= inner.x + inner.w - sw - 1 ? "right" : null; }
+        hall = { x: inner.x + sw, y: inner.y + h, w: inner.w - 2 * sw, h: inner.h - 2 * h };
+      }
+    }
+    return { W, H, room, inner, head, tiles, hall, hasDoors,
+      left: { x: 8, y: 14, w: WALL, h: H - 28 }, right: { x: W - WALL - 8, y: 14, w: WALL, h: H - 28 } };
+  }
+
+  // The sentences behind one door. SG.showLink would also list everything inside the door's unit (those are
+  // other doors here), so this fills the same shared slide-over with exactly this door's references.
+  function showDoor(U, d) {
+    const leaf = SG.nodes.find(SG.isLeaf); SG.showLink(leaf, leaf);   // opens the shared panel (empty: a unit with nothing inside has no link to itself)
+    const from = d.dir === "in" ? d.D : U, to = d.dir === "in" ? U : d.D;
+    document.querySelector("#sg-link .body").innerHTML = `<h3>${SD.refChip(from, SD.short(from))} → ${SD.refChip(to, SD.short(to))} <span class="n">${d.refs.length}</span></h3>` +
+      d.refs.map((x) => `<div class="r"><div class="w">${SD.refChip(x.ref.src, SD.short(x.ref.src))} <span class="kind">${x.declared ? "declared" : "mentioned"}</span> → ${SD.refChip(x.ref.target, SD.short(x.ref.target))}</div><div class="prose small">${SD.inline(x.ref.sentence || "")}</div></div>`).join("");
+  }
+
+  // ---- drawing one scene ------------------------------------------------------
+  function draw(U, arrive, arriveTag) {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const F = facts(U), G = layout(F, W, H);
+    const sc = document.createElement("div"); sc.className = "scene"; sc.style.width = W + "px"; sc.style.height = H + "px";
+    const hallSvg = svgEl("svg", { class: "hall", width: W, height: H }, sc);
+    const over = svgEl("svg", { class: "over", width: W, height: H }, sc);
+    const leaf = !F.kids.length;
+
+    // the room and its header
+    const room = document.createElement("div"); room.className = "room"; room.style.cssText = `left:${G.room.x}px;top:${G.room.y}px;width:${G.room.w - 5}px;height:${G.room.h - 5}px;--sub:${SD.color(U)}`;
+    const nLinks = F.pairs.length, isRoot = U === SG.root;
+    // How many lines the hall can carry and stay readable. With that many or fewer, every connection is drawn.
+    // With more, draw those with at least STRONG references, STRONG being the lowest number that fits the budget.
+    const BUDGET = Math.max(12, Math.round((G.hall ? G.hall.w * G.hall.h : 0) / 7500)); let STRONG = 1;   // one line per 7,500 px² of hall
+    while (F.pairs.filter((p) => p.n >= STRONG).length > BUDGET) STRONG++;
+    const dense = STRONG > 1, crowded = nLinks > 30;
+    const sub = leaf
+      ? `<b>Nothing to dive into</b>: this unit has no units inside it. Below is what the sysdef writes in it.`
+      : `<b>${plural(F.kids.length, "room")}</b> inside · ` + (nLinks ? `<b>${plural(nLinks, "connection")}</b> between them` + (dense ? ` (the hall has room for ${BUDGET}, so only the ${F.pairs.filter((p) => p.n >= STRONG).length} with ${STRONG}+ references are drawn; point at a room for the rest)` : nLinks > 1 ? ` (all drawn)` : "") : `the sysdef states <b>no connections</b> between them`) +
+        (isRoot ? ` · the whole system, so no doors` : ` · <b>${plural(F.in.list.length, "door")}</b> in, <b>${plural(F.out.list.length, "door")}</b> out`) + ` · click a room to dive in`;
+    room.innerHTML = `<div class="rhead"><span class="nm">${esc(SG.name(U))}</span><span class="sum" title="${esc(SG.summary(U))}">${leaf ? "" : esc(SG.summary(U))}</span><span class="src" data-src="${esc(U)}">read its source ▸</span></div><div class="rsub">${sub}</div>`;
+    sc.appendChild(room);
+
+    // rooms (children)
+    const tileEl = {};
+    for (const f of F.kids) {
+      const t = G.tiles[f], k = SG.kids(f).length, el = document.createElement("div");
+      el.className = "tile" + (SG.isActor(f) ? " actor" : SG.isExternal(f) ? " ext" : "") + (f === arrive ? " arrive" : "");
+      el.dataset.dive = f; if (f === arrive) el.dataset.tag = arriveTag || "you arrived here";
+      el.style.cssText = `left:${t.x}px;top:${t.y}px;width:${t.w}px;height:${t.h}px;--sub:${SD.color(f)};--glow:${SG.tint(f, 0.3)}`;
+      const dIn = F.in.list.filter((d) => d.reps.has(f)).length, dOut = F.out.list.filter((d) => d.reps.has(f)).length;
+      const compact = t.side === "left" || t.side === "right";   // short tiles on the side walls: no footer row
+      const lines = Math.max(1, Math.floor((t.h - 5 - 13 - 19 - 3 - (compact ? 0 : 19)) / 17.25));
+      const narrow = t.w < 232;
+      const tag = SG.isActor(f) ? `<span class="tag">actor</span>` : SG.isExternal(f) ? `<span class="tag" title="external system">external</span>` : "";
+      const inside = k ? `<span class="in">▸ ${plural(k, "room")}${narrow || compact ? "" : " inside"}</span>` : `<span>${narrow ? "no rooms" : "no rooms inside"}</span>`;
+      const io = F.doors.size ? `<span class="io" title="${dIn} doors in the left wall lead into this room, ${dOut} doors in the right wall lead out of it">${dIn} in · ${dOut} out</span>` : "";
+      const src = `<a class="srcl" data-src="${esc(f)}" title="Open the sysdef text of ${esc(SD.short(f))}">source</a>`;
+      el.innerHTML = `<div class="tn"><span class="nm" title="${esc(SD.short(f))}"${SG.name(f).length > 14 ? ' style="font-size:13px"' : ""}>${esc(SG.name(f))}</span>${narrow && !compact ? "" : tag}${compact ? `<span class="grow"></span><span class="tf">${k ? inside : ""}${io}</span>` : ""}</div>` +
+        `<div class="ts" title="${esc(SG.summary(f))}"><div style="-webkit-line-clamp:${lines}">${esc(SG.summary(f))}</div></div>` +
+        (compact ? "" : `<div class="tf${narrow && io ? " swap" : ""}">${narrow && tag ? tag : inside}<span class="grow"></span>${io}${src}</div>`);
+      sc.appendChild(el); tileEl[f] = el;
+    }
+
+    // a leaf: what is written in it
+    if (leaf) {
+      const box = document.createElement("div"); box.className = "leaf";
+      box.style.cssText = `left:${G.inner.x}px;top:${G.inner.y}px;width:${G.inner.w}px;height:${G.inner.h}px;z-index:2`;
+      const lists = {}; for (const l of ["hl", "fsl"]) { const r = SD.rec(U, l); if (!r || SD.E[U].layers[l] !== r) continue; for (const kind of ["must", "must_not", "behavior", "data", "config"]) for (const x of r[kind] || []) (lists[kind] ||= new Set()).add(x); }
+      const names = { must: "Must", must_not: "Must not", behavior: "Behaviors", data: "Data", config: "Settings" };
+      box.innerHTML = `<div class="prose">${SD.prose(SD.describe(U))}</div><div class="kinds">` +
+        Object.keys(names).filter((k) => lists[k]?.size).map((k) => `<h5>${names[k]} · ${lists[k].size}</h5><div class="chips">${[...lists[k]].map((x) => SD.refChip(x, SD.E[x]?.name || x)).join("")}</div>`).join("") + `</div>`;
+      sc.appendChild(box);
+    }
+
+    // connections between rooms, across the hall
+    const linkEls = [];
+    if (F.pairs.length && G.hall) {
+      const NRM = { top: [0, 1], bottom: [0, -1], left: [1, 0], right: [-1, 0] };
+      const centre = (f) => { const t = G.tiles[f]; return [t.x + t.w / 2, t.y + t.h / 2]; };
+      // Each room spreads its connections along its hall-facing edge, ordered by where the other end is.
+      // A port is {P, n}: the point on the room's edge and the direction into the hall there, plus
+      // {E, en, bend}: where the line enters the open hall (the same point, except for corner rooms).
+      const ports = new Map();
+      for (const f of F.kids) {
+        const t = G.tiles[f], mine = F.pairs.filter((p) => p.a === f || p.b === f); if (!mine.length) continue;
+        const other = (p) => (p.a === f ? p.b : p.a), n = NRM[t.side], m = mine.length;
+        if (t.corner) {
+          const ny = n[1], sx = t.corner === "left" ? 1 : -1, edgeY = ny > 0 ? t.y + t.h : t.y;
+          mine.sort((p, q) => ny * (centre(other(p))[1] - centre(other(q))[1]) || sx * (centre(other(p))[0] - centre(other(q))[0]));
+          const stepY = Math.min(5, 18 / Math.max(1, m - 1)), stepX = Math.min(13, (t.w * 0.72) / m);
+          mine.forEach((p, i) => {
+            const px = (sx > 0 ? t.x + t.w - 14 : t.x + 14) - sx * i * stepX, gy = edgeY + ny * (7 + i * stepY);
+            ports.set(f + "|" + other(p), { P: [px, edgeY], n, E: [sx > 0 ? G.hall.x + 6 : G.hall.x + G.hall.w - 6, gy], en: [sx, 0], bend: [px, gy] });
+          });
+          continue;
+        }
+        const horiz = t.side === "top" || t.side === "bottom";
+        const key = (p) => { const o = other(p), c = centre(o), same = G.tiles[o].side === t.side; return horiz ? c[0] + (same ? 0 : (c[0] - centre(f)[0]) * 0.01) : c[1]; };
+        mine.sort((p, q) => key(p) - key(q));
+        // the part of the edge that actually faces the hall (a room next to a corner is partly over a side column)
+        const lo = horiz ? Math.max(t.x, G.hall.x + 10) : t.y, hi = horiz ? Math.min(t.x + t.w, G.hall.x + G.hall.w - 10) : t.y + t.h;
+        const span = (hi - lo) * 0.78, step = span / m, c0 = (lo + hi) / 2;
+        mine.forEach((p, i) => {
+          const c = c0 - span / 2 + step * (i + 0.5);
+          const P = t.side === "top" ? [c, t.y + t.h] : t.side === "bottom" ? [c, t.y] : t.side === "left" ? [t.x + t.w, c] : [t.x, c];
+          ports.set(f + "|" + other(p), { P, n, E: P, en: n });
+        });
+      }
+      const maxN = Math.max(...F.pairs.map((p) => p.n));
+      for (const p of [...F.pairs].sort((x, y) => x.n - y.n)) {
+        const pa = ports.get(p.a + "|" + p.b), pb = ports.get(p.b + "|" + p.a), A = pa.P, B = pb.P, na = pa.n, nb = pb.n;
+        const dist = Math.hypot(pa.E[0] - pb.E[0], pa.E[1] - pb.E[1]), same = pa.en[0] === pb.en[0] && pa.en[1] === pb.en[1];
+        const depthMax = 0.45 * (pa.en[0] ? G.hall.w : G.hall.h);
+        const d = same ? Math.max(22, Math.min(depthMax, dist * 0.33)) : Math.max(30, Math.min(dist * 0.42, depthMax));
+        const CA = [pa.E[0] + pa.en[0] * d, pa.E[1] + pa.en[1] * d], CB = [pb.E[0] + pb.en[0] * d, pb.E[1] + pb.en[1] * d];
+        const declared = (p.ab?.declared || 0) + (p.ba?.declared || 0);
+        const strong = !dense || p.n >= STRONG;
+        const w = !strong ? 1 : crowded ? 1.1 + 0.62 * Math.sqrt(p.n - STRONG) : Math.min(7, 1.1 + 1.15 * Math.sqrt(p.n - 1) + (p.n > 1 ? 0.5 : 0));
+        const hs = 4.5 + w * 0.9;        // arrowhead size; the line stops at its base
+        const end = (P, nrm, has) => (has ? [P[0] + nrm[0] * hs, P[1] + nrm[1] * hs] : P);
+        const A2 = end(A, na, !!p.ba), B2 = end(B, nb, !!p.ab);
+        const g = svgEl("g", { class: "lk" }, hallSvg); g.__pair = p;
+        // a corner room's line runs down its corridor, turns, and enters the hall
+        const lead = (q, P2) => { if (!q.bend) return [`${P2[0]},${P2[1]}`]; const [bx, by] = q.bend, r = 5; return [`${P2[0]},${P2[1]}`, `${bx},${by - q.n[1] * r}`, `${bx},${by} ${bx + q.en[0] * r},${by}`, `${q.E[0]},${q.E[1]}`]; };
+        const la = lead(pa, A2), lb = lead(pb, B2);
+        const path = (pa.bend ? `M${la[0]} L${la[1]} Q${la[2]} L${la[3]}` : `M${la[0]}`) + ` C${CA[0]},${CA[1]} ${CB[0]},${CB[1]} ` +
+          (pb.bend ? `${lb[3]} L${pb.bend[0] + pb.en[0] * 5},${pb.bend[1]} Q${pb.bend[0]},${pb.bend[1]} ${lb[1]} L${lb[0]}` : lb[0]);
+        const op = !strong ? 0 : crowded ? Math.min(0.85, 0.4 + 0.45 * Math.sqrt((p.n - STRONG) / Math.max(1, maxN - STRONG))) : 0.75;
+        if (!strong) g.classList.add("weak");
+        svgEl("path", { class: "vis", d: path, "stroke-width": w, opacity: op, ...(declared ? {} : { "stroke-dasharray": "5 4" }) }, g);
+        const head = (P, nrm) => { const px = -nrm[1], py = nrm[0], bx = P[0] + nrm[0] * hs, by = P[1] + nrm[1] * hs, hw = hs * 0.55; svgEl("polygon", { class: "head", opacity: Math.min(1, op + 0.15), points: `${P[0]},${P[1]} ${bx + px * hw},${by + py * hw} ${bx - px * hw},${by - py * hw}` }, g); };
+        if (p.ab) head(B, nb); if (p.ba) head(A, na);
+        svgEl("path", { class: "hit", d: path }, g);
+        const say = (l, x, y) => (l ? `${SG.name(x)} → ${SG.name(y)}: ${plural(l.n, "reference")} (${l.declared} declared, ${l.mentioned} mentioned)` : "");
+        svgEl("title", {}, g).textContent = [say(p.ab, p.a, p.b), say(p.ba, p.b, p.a)].filter(Boolean).join("\n") + "\nClick for the sentences.";
+        g.addEventListener("click", () => SG.showLink(p.a, p.b));
+        linkEls.push(g);
+      }
+    } else if (!leaf && G.hall && G.hall.h > 30 && F.kids.length > 4) {
+      const note = document.createElement("div"); note.className = "hallnote";
+      note.style.cssText = `left:${G.hall.x}px;top:${G.hall.y + G.hall.h / 2 - 9}px;width:${G.hall.w}px`;
+      note.innerHTML = `<span>the sysdef states no connections between these rooms</span>`; sc.appendChild(note);
+    }
+
+    // walls: one door per outside unit, grouped by the subsystem it is in
+    const doorEl = {};
+    if (G.hasDoors) {
+      const wall = (which, S, title, hint, none) => {
+        const g = G[which], el = document.createElement("div"); el.className = "wall " + which; el.style.cssText = `left:${g.x}px;top:${g.y}px;width:${g.w}px;height:${g.h}px`;
+        const rows = S.list.length, rowH = Math.max(17, Math.min(24, Math.floor((g.h - 62 - S.groups.length * 4 - rows * 2) / Math.max(1, rows))));
+        el.innerHTML = `<h4>${title} <span style="font-weight:400;color:var(--muted)">· ${rows}</span></h4><div class="wh">${hint}</div>` + (rows ? S.groups.map((gr) => {
+          const here = gr.top === top(U) && U !== gr.top;
+          return `<div class="grp" style="--sub:${SD.color(gr.top)}"><div class="gn" style="line-height:${rowH}px" title="${esc(SG.name(gr.top))}${here ? " (the subsystem you are in)" : ""}">${esc(SG.name(gr.top))}</div><div class="rows">` +
+            gr.doors.map((d) => { const anc = SG.path(d.D).slice(2, -1).map(SG.name).join(" › ");
+              const label = SG.depth(d.D) < 2 ? `<i>${SG.depth(d.D) ? "itself" : "the whole system"}</i>` : (anc ? `<span class="anc">${esc(anc)} ›</span>` : "") + `<span class="lf">${esc(SG.name(d.D))}</span>`;
+              const ar = `<span class="ar">→</span>`;
+              return `<div class="door" data-door="${esc(d.key)}" style="height:${rowH}px" title="${esc(SD.short(d.D))}: ${esc(SG.summary(d.D))}\n${which === "left" ? "It refers to something in here" : "Something in here refers to it"} ${d.n}× (${d.declared} declared, ${d.n - d.declared} mentioned). Click to walk through to it.">${which === "right" ? ar : ""}<span class="dn">${label}</span><span class="ct" data-ct="${esc(d.key)}" title="Show the ${plural(d.n, "sentence")} behind this door">${d.n}</span>${which === "left" ? ar : ""}</div>`; }).join("") + `</div></div>`;
+        }).join("") : `<div class="empty">${none}</div>`);
+        sc.appendChild(el); el.querySelectorAll(".door").forEach((x) => (doorEl[x.dataset.door] = x));
+      };
+      wall("left", F.in, "Doors in", `Outside units that refer to something in here. Click one to walk to it.`, "Nothing outside refers to anything in here.");
+      wall("right", F.out, "Doors out", `Outside units that something in here refers to. Click one to walk to it.`, "Nothing in here refers to anything outside.");
+    }
+
+    // hover: light up one room's connections and doors, or one door's rooms
+    const clear = () => { sc.classList.remove("hov"); sc.querySelectorAll(".on, .peer").forEach((x) => x.classList.remove("on", "peer")); sc.querySelectorAll(".ct.mine").forEach((x) => { x.classList.remove("mine"); x.textContent = x.dataset.n; }); over.replaceChildren(); };
+    sc.querySelectorAll(".ct").forEach((x) => (x.dataset.n = x.textContent));
+    const sr = () => stage.getBoundingClientRect();
+    // A wire from a room (or the unit's own header) to a door. It leaves the room on its hall side, runs along
+    // the edge of the hall to the room's outer wall, then along the wall to the door, so it never crosses a room.
+    const rounded = (pts) => { let dstr = `M${pts[0][0]},${pts[0][1]}`; for (let i = 1; i < pts.length - 1; i++) { const [x0, y0] = pts[i - 1], [x, y] = pts[i], [x1, y1] = pts[i + 1]; const r = Math.min(7, Math.hypot(x - x0, y - y0) / 2, Math.hypot(x1 - x, y1 - y) / 2); const ux = Math.sign(x - x0), uy = Math.sign(y - y0), vx = Math.sign(x1 - x), vy = Math.sign(y1 - y); dstr += ` L${x - ux * r},${y - uy * r} Q${x},${y} ${x + vx * r},${y + vy * r}`; } const e = pts[pts.length - 1]; return dstr + ` L${e[0]},${e[1]}`; };
+    const wire = (rep, d) => {
+      const de = doorEl[d.key]; if (!de) return; const r = de.getBoundingClientRect(), s = sr();
+      const wr = de.closest(".wall").getBoundingClientRect(); if (r.bottom < wr.top + 40 || r.top > wr.bottom) return;
+      const left = d.dir === "in", y2 = r.top - s.top + r.height / 2, x2 = left ? r.right - s.left : r.left - s.left;
+      const gx = left ? G.room.x - 8 : G.room.x + G.room.w + 4, t = G.tiles[rep]; let pts;
+      if (!t) pts = [[left ? G.room.x : G.room.x + G.room.w - 4, G.room.y + 28], [gx, G.room.y + 28], [gx, y2], [x2, y2]];
+      else if ((t.side === "left" && left) || (t.side === "right" && !left)) { const cy = t.y + t.h / 2; pts = [[left ? t.x : t.x + t.w, cy], [gx, cy], [gx, y2], [x2, y2]]; }
+      else {
+        const H = G.hall, px = t.x + t.w * (left ? 0.3 : 0.7);
+        const chTop = H ? H.y + 13 : t.y + t.h + 16, chBot = H ? H.y + H.h - 13 : t.y + t.h + 16;
+        if (t.side === "top" || !H) pts = [[px, t.y + t.h], [px, chTop], [gx, chTop], [gx, y2], [x2, y2]];
+        else if (t.side === "bottom") pts = [[px, t.y], [px, chBot], [gx, chBot], [gx, y2], [x2, y2]];
+        else { const cy = t.y + t.h / 2, ix = t.side === "left" ? t.x + t.w + 16 : t.x - 16, ch = cy < H.y + H.h / 2 ? chTop : chBot; pts = [[t.side === "left" ? t.x + t.w : t.x, cy], [ix, cy], [ix, ch], [gx, ch], [gx, y2], [x2, y2]]; }
+      }
+      const dpath = rounded(pts);
+      svgEl("path", { class: "xl", d: dpath, stroke: "#fff", "stroke-width": 5, opacity: 0.85 }, over);
+      svgEl("path", { class: "xl", d: dpath, stroke: "var(--accent)", "stroke-width": 1.7 }, over);
+    };
+    for (const f of F.kids) {
+      tileEl[f].addEventListener("mouseenter", () => {
+        if (busy) return; clear(); sc.classList.add("hov"); tileEl[f].classList.add("on");
+        for (const g of linkEls) { const p = g.__pair; if (p.a === f || p.b === f) { g.classList.add("on"); tileEl[p.a === f ? p.b : p.a].classList.add("peer"); } }
+        for (const d of F.doors.values()) if (d.reps.has(f)) { const de = doorEl[d.key]; de.classList.add("on"); const c = de.querySelector(".ct"); c.classList.add("mine"); c.textContent = d.reps.get(f); wire(f, d); }
+      });
+      tileEl[f].addEventListener("mouseleave", clear);
+    }
+    for (const d of F.doors.values()) {
+      const de = doorEl[d.key]; if (!de) continue;
+      de.addEventListener("mouseenter", () => { if (busy) return; clear(); sc.classList.add("hov"); de.classList.add("on"); for (const rep of d.reps.keys()) { tileEl[rep]?.classList.add("peer"); wire(rep, d); } });
+      de.addEventListener("mouseleave", clear);
+    }
+
+    sc.addEventListener("click", (ev) => {
+      if (busy) return;
+      const src = ev.target.closest("[data-src]"); if (src) { ev.stopPropagation(); SD.panel.open(src.dataset.src); return; }
+      if (ev.target.closest("a.ref")) return;
+      const ct = ev.target.closest("[data-ct]"); if (ct) { showDoor(U, F.doors.get(ct.dataset.ct)); return; }
+      const door = ev.target.closest("[data-door]"); if (door) { const d = F.doors.get(door.dataset.door); go(SG.parent(d.D) || SG.root, { arrive: d.D, how: d.dir === "in" ? "walk-left" : "walk-right" }); return; }
+      const tile = ev.target.closest("[data-dive]"); if (tile) go(tile.dataset.dive);
+    });
+    sc.__G = G; sc.__clear = clear;
+    return sc;
+  }
+
+  // ---- moving between units ---------------------------------------------------
+  let cur = null, scene = null, busy = false;
+  const zoomTo = (t, W, H) => { const s = Math.min(W / t.w, H / t.h, 9); return `translate(${W / 2 - s * (t.x + t.w / 2)}px, ${H / 2 - s * (t.y + t.h / 2)}px) scale(${s})`; };   // this tile fills the stage
+  const shrinkTo = (t, W, H) => { const s = Math.max(t.w / W, t.h / H, 1 / 9); return `translate(${t.x + t.w / 2 - s * W / 2}px, ${t.y + t.h / 2 - s * H / 2}px) scale(${s})`; }; // the stage fits in this tile
+  const EASE = "cubic-bezier(0.45, 0, 0.2, 1)";
+
+  function chrome() {
+    const path = SG.path(cur);
+    document.getElementById("crumbs").innerHTML = path.map((f, i) => `<span class="crumb${f === cur ? " cur" : ""}" data-go="${esc(f)}" style="--sub:${SD.color(f)}" title="${esc(SG.summary(f))}">${esc(SG.name(f))}</span>`).join('<span class="sep">›</span>');
+    const up = document.getElementById("up"), p = SG.parent(cur);
+    up.disabled = !p; up.textContent = p ? `↑ climb out to ${SG.name(p)}` : "↑ top of the system";
+    document.title = "M21 · inside " + SD.short(cur);
+  }
+
+  async function go(U, opts = {}) {
+    if (busy || !SD.E[U] || !SG.nodes.includes(U)) return;
+    const from = cur, old = scene, W = stage.clientWidth, H = stage.clientHeight;
+    SG.hideLink();
+    let how = opts.how, arrive = opts.arrive || null;
+    if (!how && from) how = SG.parent(U) === from ? "dive" : SG.within(from, U) && from !== U ? "climb" : from === U ? "none" : "walk-right";
+    if (how === "climb" && !arrive) arrive = SG.path(from)[SG.depth(U) + 1];   // the room we came out of
+    cur = U;
+    const next = draw(U, arrive, how === "climb" && !opts.arrive ? "you were in here" : "you arrived here");
+    scene = next; chrome();
+    if (opts.push !== false) { const q = new URLSearchParams(); q.set("at", U); if (opts.arrive) q.set("hl", opts.arrive); history.pushState({ at: U, hl: opts.arrive || null }, "", "?" + q); }
+    if (!old || how === "none" || opts.instant) { old?.remove(); stage.appendChild(next); return; }
+    old.__clear(); busy = true; old.style.pointerEvents = "none";
+    stage.appendChild(next);
+    let a, b; const ms = 620, o = { duration: ms, easing: EASE, fill: "both" };
+    if (how === "dive") {
+      const t = old.__G.tiles[U];           // the room we clicked grows until it is the screen
+      a = old.animate([{ transform: "none", opacity: 1 }, { opacity: 1, offset: 0.45 }, { transform: zoomTo(t, W, H), opacity: 0 }], o);
+      b = next.animate([{ transform: shrinkTo(t, W, H), opacity: 0 }, { opacity: 0.15, offset: 0.35 }, { transform: "none", opacity: 1 }], o);
+    } else if (how === "climb") {
+      const t = next.__G.tiles[arrive] || next.__G.room;   // the screen shrinks back into its room
+      a = old.animate([{ transform: "none", opacity: 1 }, { opacity: 0.15, offset: 0.65 }, { transform: shrinkTo(t, W, H), opacity: 0 }], o);
+      b = next.animate([{ transform: zoomTo(t, W, H), opacity: 0 }, { opacity: 1, offset: 0.55 }, { transform: "none", opacity: 1 }], o);
+    } else {
+      const dir = how === "walk-left" ? 1 : -1;    // walking through a door: the world slides the other way
+      a = old.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${dir * W * 0.55}px,0) scale(0.92)`, opacity: 0 }], o);
+      b = next.animate([{ transform: `translate(${-dir * W * 0.55}px,0) scale(0.92)`, opacity: 0 }, { transform: "none", opacity: 1 }], o);
+    }
+    await Promise.all([a.finished, b.finished]).catch(() => {});
+    old.remove(); a.cancel(); b.cancel(); busy = false;
+  }
+
+  document.getElementById("crumbs").addEventListener("click", (ev) => { const c = ev.target.closest("[data-go]"); if (c && c.dataset.go !== cur) go(c.dataset.go); });
+  document.getElementById("up").addEventListener("click", () => { const p = SG.parent(cur); if (p) go(p); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "ArrowUp" && !ev.target.closest("input")) { const p = SG.parent(cur); if (p) go(p); } });
+  window.addEventListener("popstate", () => { const q = new URLSearchParams(location.search); go(q.get("at") || SG.root, { push: false, arrive: q.get("hl") }); });
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => go(cur, { push: false, how: "none", arrive: new URLSearchParams(location.search).get("hl") }), 120); });
+
+  const q = new URLSearchParams(location.search);
+  const start = SG.nodes.includes(q.get("at")) ? q.get("at") : SG.root;
+  await go(start, { push: false, arrive: q.get("hl"), instant: true });
+  history.replaceState({ at: start, hl: q.get("hl") }, "", location.search || "?at=" + start);
+  window.__dive = { go, get cur() { return cur; }, get busy() { return busy; } };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M02 · Bundle wheel</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  .stage { position: fixed; top: 43px; left: 0; right: 0; bottom: 0; display: flex; }
+  #wheel { flex: none; display: block; }
+  .side { flex: 1; min-width: 0; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 18px 40px; font-size: 13px; }
+  .side h2 { font-size: 15px; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .side h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 16px 0 5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .side .sum { font-family: var(--serif); font-size: 14px; color: var(--ink); margin: 6px 0 2px; line-height: 1.45; }
+  .side .crumb { font-size: 12px; color: var(--muted); }
+  .key { display: grid; grid-template-columns: 54px 1fr; gap: 5px 10px; align-items: center; font-size: 12.5px; color: var(--ink); }
+  .key svg { display: block; }
+  .row { display: flex; align-items: center; gap: 7px; padding: 3px 6px; margin: 0 -6px; border-radius: 4px; cursor: pointer; font-size: 12.5px; line-height: 1.35; }
+  .row:hover { background: var(--line-soft); }
+  .row .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+  .row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .nm .own { color: var(--faint); }
+  .row .ct { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+  .row .bar { width: 60px; height: 5px; background: var(--line-soft); border-radius: 3px; flex: none; overflow: hidden; }
+  .row .bar i { display: block; height: 100%; border-radius: 3px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; align-items: start; }
+  .cols > div { min-width: 0; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+  .sw { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; }
+  .pinbar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .pinbar button { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 1px 8px; color: var(--ink); font-size: 12px; cursor: pointer; }
+
+  /* the wheel */
+  .lk { fill: none; stroke: #33415c; stroke-opacity: var(--lo, 0.13); transition: stroke-opacity 150ms; }
+  .lk.dim { stroke-opacity: 0.025; }
+  .lk.out { stroke: #1f5fd0; stroke-opacity: 0.85; }
+  .lk.in { stroke: #d9620f; stroke-opacity: 0.85; }
+  .lk.both { stroke: #111; stroke-opacity: 0.8; }
+  .lk.inside { stroke: #6b6b70; stroke-opacity: 0.45; }
+  .lk.m { stroke-opacity: calc(var(--lo, 0.13) * 0.62); }
+  .lk.m.out, .lk.m.in, .lk.m.both, .lk.m.inside { stroke-dasharray: 3.5 2.5; }
+  .lk.m.out, .lk.m.in, .lk.m.both { stroke-opacity: 0.85; }
+  .lk.m.inside { stroke-opacity: 0.45; }
+  .lk.m.one { stroke-opacity: 1; }
+  .lk.m.dim { stroke-opacity: 0.025; }
+  .lk.one { stroke-opacity: 1; }
+  .hit { fill: none; stroke: transparent; stroke-width: 7; cursor: pointer; pointer-events: stroke; }
+  .tick text { font-size: var(--lab, 10.5px); fill: var(--ink); transition: opacity 150ms; cursor: pointer; }
+  .tick.self text { font-weight: 700; }
+  .tick.ext text { font-style: italic; fill: #5c5c62; }
+  .tick.dim text, .tick.dim circle { opacity: 0.22; }
+  .tick.out text { fill: #1f5fd0; font-weight: 600; }
+  .tick.in text { fill: #c4540a; font-weight: 600; }
+  .tick.both text { fill: #111; font-weight: 700; }
+  .tick.sel text { font-weight: 700; text-decoration: underline; }
+  .tick .wedge { fill: transparent; cursor: pointer; }
+  .tick:hover .wedge { fill: rgba(0,0,0,0.045); }
+  .arc { cursor: pointer; transition: opacity 150ms; }
+  .arc.dim { opacity: 0.3; }
+  .arcname { font-size: 11px; font-weight: 700; fill: #fff; pointer-events: none; letter-spacing: 0.02em; }
+  .arcname.dim { opacity: 0.5; }
+  .center { font-size: 11px; fill: var(--faint); text-anchor: middle; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <svg id="wheel"></svg>
+  <aside class="side" id="side"></aside>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M02 · Bundle wheel", "Every unit on one circle in ownership order; connections cross the middle and merge into cables between subsystems.", ["source", "computed"]);
+  const esc = SD.esc;
+  const C_OUT = "#1f5fd0", C_IN = "#d9620f", C_BOTH = "#111";
+
+  // ---- ticks: one per leaf, plus one "itself" tick for every unit that has children,
+  // because every such unit also states connections of its own (not its children's).
+  const ticks = []; const tickOf = {}; const span = {};   // span[fqn] = [firstTickIndex, lastTickIndex]
+  const GAP_TOP = 0.75, GAP_MID = 0.3;
+  let pos = 0;
+  (function walk(n, depth) {
+    for (const c of SG.kids(n)) {
+      pos += depth === 0 ? GAP_TOP : SG.kids(c).length ? GAP_MID : 0;
+      const first = ticks.length;
+      const t = { f: c, self: SG.kids(c).length > 0, pos: pos++ };
+      ticks.push(t); tickOf[c] = t;
+      if (t.self) { walk(c, depth + 1); pos += depth === 0 ? 0 : GAP_MID; }
+      span[c] = [first, ticks.length - 1];
+    }
+  })(SG.root, 0);
+  const total = pos + GAP_TOP * 0;
+  const TAU = Math.PI * 2;
+  ticks.forEach((t) => (t.a = ((t.pos - 0.5) / total) * TAU));       // radians, clockwise from 12 o'clock
+  const step = TAU / total;
+  const groupAngles = (f) => [ticks[span[f][0]].a - step * 0.5, ticks[span[f][1]].a + step * 0.5];
+
+  // ---- connections: exact unit-to-unit links, both directions folded into one curve.
+  const links = SG.links.filter((l) => tickOf[l.a] && tickOf[l.b]);
+  const rootRefs = SG.refs.filter((x) => x.a === SG.root || x.b === SG.root).length;
+  const pairs = SG.pairs(links);
+  pairs.forEach((p, i) => { p.i = i; p.declared = (p.ab?.declared || 0) + (p.ba?.declared || 0); });
+    const N = ticks.length;
+  // How deep the ownership goes decides where the curves' control points sit: an owner at
+  // depth d pulls its curves to d / (levels) of the way out from the middle.
+  const levels = Math.max(2, ...ticks.map((t) => SG.depth(t.f) + (t.self ? 1 : 0)));
+  const rOf = (d) => d / levels;
+  const mids = SG.units.filter((f) => tickOf[f] && SG.depth(f) >= 2 && SG.kids(f).length);
+  const midDepth = Math.max(2, ...mids.map(SG.depth));
+  const anySelf = ticks.some((t) => t.self);
+  const mentionedOnly = pairs.filter((p) => !p.declared).length;
+
+  // ---- geometry, fitted to the window
+  const svg = d3.select("#wheel");
+  let R0, g;
+  const pt = (a, r) => [r * Math.sin(a), -r * Math.cos(a)];
+  const midAngle = (f) => { const [a0, a1] = groupAngles(f); return (a0 + a1) / 2; };
+  const line = d3.line().curve(d3.curveBundle.beta(0.82));
+
+  // Holten's bundling: a curve follows the ownership tree from one end up to the nearest
+  // shared owner and back down. The root itself is left out so the middle is not a knot.
+  const chain = (f) => {                         // control points from the rim inward
+    const t = tickOf[f]; const pts = [{ a: t.a, r: 1 }];
+    const anc = t.self ? [f, ...SG.ancestors(f)] : SG.ancestors(f);
+    for (const n of anc) if (n !== SG.root) pts.push({ n, a: midAngle(n), r: rOf(SG.depth(n)) });
+    if (pts.length === 1) pts.push({ n: f, a: t.a, r: rOf(1) });       // a top-level unit with no children
+    return pts;
+  };
+  const curve = (p) => {
+    const A = chain(p.a), B = chain(p.b);
+    let i = A.length - 1, j = B.length - 1, shared = null;
+    while (i > 0 && j > 0 && A[i].n === B[j].n) { shared = A[i]; i--; j--; }
+    const pts = [...A.slice(0, i + 1), ...(shared ? [shared] : []), ...B.slice(0, j + 1).reverse()];
+    return line(pts.map((q) => pt(q.a, q.r * R0)));
+  };
+  const lw = (n) => 0.7 + Math.sqrt(n) * 0.55;
+
+  function draw() {
+    const H = window.innerHeight - 43, W = Math.min(H, window.innerWidth - 420);
+    const S = Math.min(W, H);
+    svg.attr("width", S).attr("height", H).attr("viewBox", `${-S / 2} ${-H / 2} ${S} ${H}`);
+    svg.selectAll("*").remove();
+    // measure the longest label so nothing is clipped
+    if (!N) return;
+    // Few units: a smaller wheel with larger names, not a few dots on a giant ring.
+    const FS = Math.max(10.5, Math.min(15, 10.5 + (60 - N) * 0.09));
+    svg.style("--lab", FS + "px");
+    svg.style("--lo", (0.13 + 0.42 * Math.exp(-pairs.length / 40)).toFixed(3));   // few curves can afford to be darker
+    const probe = svg.append("text").attr("font-size", FS).attr("font-weight", 700);
+    let labW = 0; for (const t of ticks) { probe.text(SG.name(t.f)); labW = Math.max(labW, probe.node().getComputedTextLength()); }
+    probe.remove();
+    const ARC = 17, LAB0 = 11 + (midDepth - 2) * 4.5;
+    const fit = S / 2 - 5 - ARC - 5 - labW - LAB0;
+    R0 = Math.max(40, Math.min(fit, (N * (FS + 3.5)) / TAU + 100));   // room for every name; never bigger than the window
+    const RL = R0 + LAB0, RA = R0 + LAB0 + labW + 5;
+
+    g = svg.append("g");
+    svg.on("click", (ev) => { if (ev.target === svg.node()) pin(null); });
+    // faint rim per top-level group, and the tinted sector behind its labels
+    const arcGen = d3.arc();
+    const tops = SG.kids(SG.root);
+    g.append("g").selectAll("path").data(tops).join("path")
+      .attr("d", (f) => arcGen({ innerRadius: R0 - 1, outerRadius: RA, startAngle: groupAngles(f)[0], endAngle: groupAngles(f)[1] }))
+      .attr("fill", (f) => SG.tint(f, 0.055)).style("pointer-events", "none");
+
+    // curves
+    g.append("g").selectAll("path").data(pairs).join("path").attr("class", (p) => "lk" + (p.declared ? "" : " m"))
+      .attr("id", (p) => "lk" + p.i).attr("d", curve).attr("stroke-width", (p) => lw(p.n));
+    g.append("g").selectAll("path").data(pairs).join("path").attr("class", "hit").attr("d", curve)
+      .on("mouseenter", (ev, p) => preview({ pair: p })).on("mouseleave", () => preview(null))
+      .on("click", (ev, p) => { ev.stopPropagation(); showPair(p.a, p.b); })
+      .append("title").text((p) => `${SD.short(p.a)} ↔ ${SD.short(p.b)} · ${p.n} reference${p.n > 1 ? "s" : ""}`);
+
+    // mid-level owners: a thin arc just outside the dots of the units they own
+    g.append("g").selectAll("path").data(mids).join("path").attr("class", "arc").attr("data-arc", (f) => f)
+      .attr("d", (f) => arcGen({ innerRadius: R0 + 4.5 + (midDepth - SG.depth(f)) * 4.5, outerRadius: R0 + 7.5 + (midDepth - SG.depth(f)) * 4.5, startAngle: groupAngles(f)[0] + step * 0.12, endAngle: groupAngles(f)[1] - step * 0.12 }))
+      .attr("fill", (f) => SD.color(f))
+      .on("mouseenter", (ev, f) => preview({ f, group: true })).on("mouseleave", () => preview(null))
+      .on("click", (ev, f) => { ev.stopPropagation(); pin({ f, group: true }); })
+      .append("title").text((f) => `${SD.short(f)} and the ${SG.descendants(f).length} units it owns`);
+
+    // ticks: dot + radial label, in a hover wedge
+    const tk = g.append("g").selectAll("g").data(ticks).join("g")
+      .attr("class", (t) => "tick" + (t.self || SG.depth(t.f) === 1 ? " self" : "") + (SG.isExternal(t.f) || SG.isActor(t.f) ? " ext" : ""))
+      .attr("data-tick", (t) => t.f)
+      .on("mouseenter", (ev, t) => preview({ f: t.f })).on("mouseleave", () => preview(null))
+      .on("click", (ev, t) => { ev.stopPropagation(); pin({ f: t.f }); });
+    tk.append("path").attr("class", "wedge").attr("d", (t) => { const h = Math.min(step / 2, (FS + 6) / 2 / R0); return arcGen({ innerRadius: R0 - 7, outerRadius: RA - 1, startAngle: t.a - h, endAngle: t.a + h }); });
+    tk.append("circle").attr("r", (t) => (t.self ? 3.2 : 2.4)).attr("cx", (t) => pt(t.a, R0)[0]).attr("cy", (t) => pt(t.a, R0)[1])
+      .attr("fill", (t) => (t.self ? "#fff" : SD.color(t.f))).attr("stroke", (t) => SD.color(t.f)).attr("stroke-width", (t) => (t.self ? 1.8 : 0));
+    tk.append("text").attr("dy", "0.34em")
+      .attr("transform", (t) => { const d = (t.a * 180) / Math.PI; return `rotate(${d - 90}) translate(${RL},0)` + (d > 180 ? " rotate(180)" : ""); })
+      .attr("text-anchor", (t) => (t.a > Math.PI ? "end" : "start")).text((t) => SG.name(t.f));
+    tk.append("title").text((t) => SD.short(t.f) + (t.self ? " (the unit itself, not the units it owns)" : "") + "\n" + SG.summary(t.f));
+
+    // outer arcs: one per top-level unit that owns others; externals and actors share one each
+    const bands = [];
+    for (const f of tops) if (SG.kids(f).length) bands.push({ key: f, f, label: SG.name(f), a: groupAngles(f), color: SD.color(f) });
+    const run = (test, label) => { const fs = tops.filter(test); if (fs.length) bands.push({ key: label, label, a: [groupAngles(fs[0])[0], groupAngles(fs[fs.length - 1])[1]], color: "#8a8a8f", chrome: true }); };
+    run((f) => SG.isExternal(f), "external systems"); run((f) => SG.isActor(f), "actors");
+    for (const f of tops) if (!SG.kids(f).length && !SG.isExternal(f) && !SG.isActor(f)) bands.push({ key: f, f, label: "", a: groupAngles(f), color: SD.color(f), single: true });
+    const pad = Math.min(step * 0.2, 3 / RA);
+    const bg = g.append("g");
+    bg.selectAll("path.arc").data(bands).join("path").attr("class", "arc").attr("data-arc", (b) => b.f || b.key)
+      .attr("d", (b) => arcGen({ innerRadius: RA, outerRadius: RA + ARC, startAngle: b.a[0] + pad, endAngle: b.a[1] - pad, cornerRadius: 3 }))
+      .attr("fill", (b) => b.color).style("cursor", (b) => (b.chrome ? "default" : "pointer"))
+      .on("mouseenter", (ev, b) => { if (b.f) preview(b.single ? { f: b.f } : { f: b.f, group: true }); }).on("mouseleave", () => preview(null))
+      .on("click", (ev, b) => { ev.stopPropagation(); if (b.f) pin(b.single ? { f: b.f } : { f: b.f, group: true }); })
+      .append("title").text((b) => (b.chrome ? b.label : b.single ? SD.short(b.f) : `${b.label} and the ${SG.descendants(b.f).length} units it owns`));
+    // names along the arcs; flipped on the lower half so they read left to right
+    const defs = svg.append("defs");
+    const rm = RA + ARC / 2;
+    for (const b of bands) {
+      if (!b.label) continue;
+      const mid = (b.a[0] + b.a[1]) / 2; const flip = mid > Math.PI / 2 && mid < (3 * Math.PI) / 2;
+      const [x0, y0] = pt(b.a[0] + pad, rm), [x1, y1] = pt(b.a[1] - pad, rm); const big = b.a[1] - b.a[0] > Math.PI ? 1 : 0;
+      const id = "ap" + bands.indexOf(b);
+      defs.append("path").attr("id", id).attr("d", flip ? `M${x1},${y1} A${rm},${rm} 0 ${big} 0 ${x0},${y0}` : `M${x0},${y0} A${rm},${rm} 0 ${big} 1 ${x1},${y1}`);
+      const tx = bg.append("text").attr("class", "arcname").attr("data-arcname", b.f || b.key).attr("dy", "0.36em");
+      const tp = tx.append("textPath").attr("href", "#" + id).attr("startOffset", "50%").attr("text-anchor", "middle").text(b.label);
+      const room = (b.a[1] - b.a[0] - 2 * pad) * rm - 6;
+      if (tp.node().getComputedTextLength() > room) tx.remove();   // the bold "itself" tick below already names it
+    }
+    apply();
+  }
+
+  // ---- selection: {f, group?} = a tick or everything under a unit; {pair} = one curve
+  let pinned = null, hover = null;
+  const inSel = (sel, f) => (sel.group ? SG.within(f, sel.f) : f === sel.f);
+  const classify = (sel) => {
+    const out = [], inn = [], inside = [];
+    for (const p of pairs) {
+      const A = inSel(sel, p.a), B = inSel(sel, p.b);
+      if (A && B) { inside.push(p); continue; }
+      if (!A && !B) continue;
+      const other = A ? p.b : p.a, o = A ? p.ab : p.ba, i = A ? p.ba : p.ab;
+      p._c = o && i ? "both" : o ? "out" : "in"; p._other = other;
+      if (o) out.push({ p, other, l: o }); if (i) inn.push({ p, other, l: i });
+    }
+    return { out, inn, inside };
+  };
+  function apply() {
+    const sel = hover || pinned;
+    const lk = d3.selectAll(".lk"), tk = d3.selectAll(".tick"), arcs = d3.selectAll(".arc"), an = d3.selectAll(".arcname");
+    lk.attr("class", (p) => "lk" + (p.declared ? "" : " m")).attr("stroke-width", (p) => lw(p.n));
+    tk.classed("dim out in both sel mem", false); arcs.classed("dim", false); an.classed("dim", false);
+    if (!sel) return;
+    const mark = new Map(); const on = new Set();
+    if (sel.pair) { on.add(sel.pair.i); mark.set(sel.pair.a, "sel"); mark.set(sel.pair.b, "sel"); sel.pair._c = sel.pair.ab && sel.pair.ba ? "both" : "out"; }
+    else {
+      const c = classify(sel);
+      for (const x of [...c.out, ...c.inn]) { on.add(x.p.i); const k = x.p._c; mark.set(x.other, k); }
+      for (const p of c.inside) { on.add(p.i); p._c = "inside"; }
+      for (const t of ticks) if (inSel(sel, t.f)) mark.set(t.f, sel.group ? "mem" : "sel");
+    }
+    lk.each(function (p) {
+      const el = d3.select(this);
+      if (on.has(p.i)) { el.classed(p._c, true).attr("stroke-width", lw(p.n) + 0.5).raise(); } else el.classed("dim", true);
+    });
+    tk.each(function (t) { const m = mark.get(t.f); d3.select(this).classed("dim", !m).classed(m || "x", !!m); });
+    const topsOn = new Set([...mark.keys()].flatMap((f) => SG.path(f)));
+    arcs.classed("dim", function () { const k = this.dataset.arc; return SG.nodes.includes(k) ? !topsOn.has(k) : ![...mark.keys()].some((f) => (k === "actors" ? SG.isActor(f) : SG.isExternal(f))); });
+    an.classed("dim", function () { const k = this.dataset.arcname; return SG.nodes.includes(k) && !topsOn.has(k); });
+  }
+  function preview(sel) { hover = sel; apply(); if (!pinned) side(sel); }
+  function pin(sel) {
+    pinned = sel && pinned && pinned.f === sel.f && !!pinned.group === !!sel.group ? null : sel; hover = null;
+    const u = new URL(location); u.search = ""; if (pinned) u.searchParams.set(pinned.group ? "group" : "focus", pinned.f);
+    history.replaceState(null, "", u); apply(); side(pinned);
+  }
+
+  // ---- "the sentences behind it": the shared slide-over, filled with exactly the
+  // references the highlighted curve stands for (SG.showLink would also count the
+  // units owned by either end, which the wheel draws as separate curves).
+  function showRefs(blocks) {
+    SG.showLink(blocks[0].a, blocks[0].b);
+    const body = document.querySelector("#sg-link .body");
+    body.innerHTML = blocks.filter((b) => b.refs.length).map((b) =>
+      `<h3>${SD.refChip(b.a, SD.short(b.a))} → ${SD.refChip(b.b, SD.short(b.b))} <span class="n">${b.refs.length}</span></h3>` + b.refs.map((x) =>
+        `<div class="r"><div class="w">${SD.refChip(x.ref.src, SD.short(x.ref.src))} <span class="kind">${x.declared ? "declared" : "mentioned"}</span> → ${SD.refChip(x.ref.target, SD.short(x.ref.target))}</div><div class="prose small">${SD.inline(x.ref.sentence || "")}</div></div>`).join("")).join("")
+      || '<div class="empty">The sysdef states no connection between these two.</div>';
+  }
+  const showPair = (a, b) => showRefs([{ a, b, refs: SG.refs.filter((x) => x.a === a && x.b === b) }, { a: b, b: a, refs: SG.refs.filter((x) => x.a === b && x.b === a) }]);
+  const showSel = (sel, other) => showRefs([
+    { a: sel.f, b: other, refs: SG.refs.filter((x) => inSel(sel, x.a) && x.b === other) },
+    { a: other, b: sel.f, refs: SG.refs.filter((x) => x.a === other && inSel(sel, x.b)) }]);
+
+  // ---- side panel
+  const keyRow = (svgInner, text) => `<svg width="54" height="16" viewBox="0 0 54 16">${svgInner}</svg><div>${text}</div>`;
+  const KC = SD.color(SG.kids(SG.root).find((f) => !SG.isExternal(f) && !SG.isActor(f)) || SG.kids(SG.root)[0] || SG.root);   // the legend's sample color: the first top-level unit's
+  const legend = () => `<h3>How to read it ${SD.label("computed")}</h3><div class="key">
+    ${keyRow(`<circle cx="27" cy="8" r="2.6" fill="${KC}"/>`, (anySelf ? "a unit that owns no others" : "a unit") + ", placed in ownership order (clockwise from the top); color = its top-level unit")}
+    ${anySelf ? keyRow(`<circle cx="27" cy="8" r="3.2" fill="#fff" stroke="${KC}" stroke-width="1.8"/>`, "<b>bold</b>, hollow dot: a unit that owns others, standing for what it states itself") : ""}
+    ${keyRow(`<rect x="6" y="2" width="42" height="12" rx="3" fill="${KC}"/>`, "outer arc: a top-level unit" + (anySelf ? " and everything it owns" : "") + (mids.length ? "; the thin inner arcs are owners further down" : ""))}
+    ${pairs.length ? keyRow(`<path d="M4,13 C18,1 36,1 50,13" fill="none" stroke="#33415c" stroke-opacity=".55" stroke-width="2.2"/>`, "a connection between two units; thicker = more references." + (anySelf ? " Curves bend toward shared owners, so they merge into cables" : "")) : ""}
+    ${pairs.length - mentionedOnly && mentionedOnly ? keyRow(`<path d="M4,8 H50" fill="none" stroke="#33415c" stroke-width="1.5"/>`, "at least one reference is <i>declared</i> (a connects_to entry)") : ""}
+    ${mentionedOnly ? keyRow(`<path d="M4,8 H50" fill="none" stroke="#33415c" stroke-width="1.5" stroke-dasharray="3 2.5"/>`, (pairs.length - mentionedOnly ? "only" : "every connection here is only") + " <i>mentioned</i> (a [Name] in prose): fainter, and dashed when lit") : ""}
+    ${!pairs.length ? "" : keyRow(`<path d="M4,8 H50" fill="none" stroke="${C_OUT}" stroke-width="2.2"/>`, "on hover: the selection <b style='color:" + C_OUT + "'>uses</b> the other end")}
+    ${!pairs.length ? "" : keyRow(`<path d="M4,8 H50" fill="none" stroke="${C_IN}" stroke-width="2.2"/>`, "on hover: the selection is <b style='color:" + C_IN + "'>used by</b> the other end")}
+    ${!pairs.some((p) => p.ab && p.ba) ? "" : keyRow(`<path d="M4,8 H50" fill="none" stroke="${C_BOTH}" stroke-width="2.2"/>`, "on hover: both ways")}
+  </div>`;
+  const dot = (f) => `<span class="dot" style="background:${SD.color(f)}"></span>`;
+  const nm = (f) => { const p = SG.path(f).slice(1).map(SG.name); const last = p.pop(); return `<span class="nm" title="${esc(SD.short(f))}">${esc(last)}<span class="own">${p.length ? " · in " : ""}${esc(p.join(" › "))}</span></span>`; };
+  const ct = (l) => `<span class="ct" title="${l.declared} declared, ${l.mentioned} mentioned">${l.n}${l.declared ? "" : " · mentioned"}</span>`;
+
+  function side(sel) {
+    const el = document.getElementById("side");
+    if (!sel) {
+      // default: counts, legend, and the heaviest cables (top-level pairs by reference count)
+      const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+      const nUnits = ticks.filter((t) => !SG.isActor(t.f)).length, nActors = N - nUnits;
+      const tl = anySelf ? SG.pairs(SG.cut(new Set()).links).sort((a, b) => b.n - a.n) : [];
+      const room = Math.max(3, Math.floor((window.innerHeight - 580) / 23));   // as many rows as the panel has room for
+      const shownTl = tl.slice(0, room); const mx = tl.length ? tl[0].n : 1;
+      const sysName = esc(SG.name(SG.root));
+      el.innerHTML = !N ? `<h2>${sysName}</h2><p class="hint">The ${esc(SG.layerName || "")} layer of this sysdef has no units under ${sysName}, so there is nothing to place on the wheel.</p>` :
+        `<h2>${sysName}: ${plural(nUnits, "unit")}${nActors ? `, ${plural(nActors, "actor")}` : ""}, ${plural(pairs.length, "connection")}</h2>
+        <div class="crumb">The ownership tree ${SD.label("source")}${pairs.length ? ` · ${plural(links.reduce((s, l) => s + l.n, 0), "reference")} that cross a unit boundary, grouped into ${plural(pairs.length, "unit pair")} ${SD.label("computed")}` : ""}</div>
+        ${pairs.length ? `<p class="hint"><b>Hover</b> a name${anySelf ? " or an arc" : ""} to light up its connections. <b>Click</b> to keep it, then click a row or a curve for the sentences behind it.</p>`
+          : `<p class="hint">This layer states no connections between its units, so the wheel shows only the ownership order. Click a name for what it says.</p>`}
+        ${!anySelf && pairs.length ? `<p class="hint">No unit here owns another, so there is nothing to bundle: every curve is one connection drawn on its own.</p>` : ""}
+        ${legend()}
+        ${shownTl.length ? `<h3>${shownTl.length < tl.length ? "The heaviest cables" : "The cables"} ${SD.label("computed")}</h3>
+        <div class="crumb" style="margin-bottom:4px">References between two top-level units, counting everything they own${shownTl.length < tl.length ? ` (the ${shownTl.length} heaviest of ${tl.length})` : ""}. Hover to see the cable.</div>
+        ${shownTl.map((p) => `<div class="row" data-cable="${esc(p.a)}|${esc(p.b)}">${dot(p.a)}<span class="nm">${esc(SG.name(p.a))} ↔ ${esc(SG.name(p.b))}</span>${dot(p.b)}<span class="bar"><i style="width:${(p.n / mx) * 100}%;background:#33415c"></i></span><span class="ct">${p.n}</span></div>`).join("")}` : ""}
+        ${rootRefs ? `<p class="hint">Not drawn: ${plural(rootRefs, "reference")} to or from <b>${sysName}</b> as a whole (the root has no place on the circle).</p>` : ""}`;
+      return;
+    }
+    if (sel.pair) {
+      const p = sel.pair;
+      el.innerHTML = `<h2>${SD.refChip(p.a, SD.short(p.a))} ↔ ${SD.refChip(p.b, SD.short(p.b))}</h2>
+        <div class="crumb">${p.ab ? `${esc(SG.name(p.a))} → ${esc(SG.name(p.b))}: ${p.ab.n} (${p.ab.declared} declared)` : ""}${p.ab && p.ba ? " · " : ""}${p.ba ? `${esc(SG.name(p.b))} → ${esc(SG.name(p.a))}: ${p.ba.n} (${p.ba.declared} declared)` : ""}</div>
+        <p class="hint">Click the curve for the sentences behind it.</p>`;
+      return;
+    }
+    const c = classify(sel);
+    const fold = (xs) => xs.sort((a, b) => b.l.n - a.l.n || SG.index[a.other] - SG.index[b.other]);
+    // for a group, several inside units can link to the same outside unit: add them up
+    const merge = (xs) => { const m = new Map(); for (const x of xs) { let o = m.get(x.other); if (!o) m.set(x.other, (o = { other: x.other, l: { n: 0, declared: 0, mentioned: 0 }, ps: [] })); o.l.n += x.l.n; o.l.declared += x.l.declared; o.l.mentioned += x.l.mentioned; o.ps.push(x.p.i); } return fold([...m.values()]); };
+    const out = merge(c.out), inn = merge(c.inn);
+    const rows = (xs, color) => xs.length ? xs.map((x) => `<div class="row" data-other="${esc(x.other)}" data-ps="${x.ps.join(",")}"><span class="dot" style="background:${SD.color(x.other)}"></span>${nm(x.other)}${ct(x.l)}</div>`).join("") : '<div class="crumb">none stated</div>';
+    const sum = (xs) => xs.reduce((s, x) => s + x.l.n, 0);
+    const owners = SG.path(sel.f).slice(1, -1).map(SG.name).join(" › ");
+    el.innerHTML = `${pinned ? `<div class="pinbar"><span>kept</span><button id="unpin">clear</button></div>` : ""}
+      <h2>${SD.refChip(sel.f, SG.name(sel.f))}${sel.group ? `<span class="crumb">and the ${SG.descendants(sel.f).length} units it owns</span>` : tickOf[sel.f].self ? `<span class="crumb">itself, not the units it owns</span>` : ""}</h2>
+      ${owners ? `<div class="crumb">in ${esc(owners)}</div>` : ""}
+      <div class="sum">${esc(SG.summary(sel.f))}</div>
+      <div class="cols">
+        <div><h3><span class="sw" style="background:${C_OUT}"></span> uses ${out.length} · ${sum(out)} ref${sum(out) === 1 ? "" : "s"}</h3>${rows(out)}</div>
+        <div><h3><span class="sw" style="background:${C_IN}"></span> used by ${inn.length} · ${sum(inn)} ref${sum(inn) === 1 ? "" : "s"}</h3>${rows(inn)}</div>
+      </div>
+      ${sel.group ? `<p class="hint"><span class="sw" style="background:#6b6b70;opacity:.6"></span> grey curves: the ${c.inside.length} connections that stay inside ${esc(SG.name(sel.f))}.</p>` : ""}
+      <p class="hint">${pinned ? "Click a row for the sentences behind it. Click the name above for its source text." : "Click to keep this selection."}</p>`;
+  }
+  const sideEl = document.getElementById("side");
+  sideEl.addEventListener("click", (ev) => {
+    if (ev.target.closest("#unpin")) return pin(null);
+    const r = ev.target.closest("[data-other]"); if (r && (pinned || hover)) return showSel(pinned || hover, r.dataset.other);
+    const cb = ev.target.closest("[data-cable]"); if (cb) { const [a, b] = cb.dataset.cable.split("|"); SG.showLink(a, b); }
+  });
+  // hovering a row singles out its curves
+  sideEl.addEventListener("mouseover", (ev) => {
+    const r = ev.target.closest("[data-ps]"); const cb = ev.target.closest("[data-cable]");
+    d3.selectAll(".lk").classed("one", false);
+    if (r) { const s = new Set(r.dataset.ps.split(",").map(Number)); d3.selectAll(".lk").classed("one", (p) => s.has(p.i)).filter((p) => s.has(p.i)).raise(); d3.selectAll(".tick").classed("sel", (t) => t.f === r.dataset.other || (pinned && inSel(pinned, t.f))); }
+    if (cb) { const [a, b] = cb.dataset.cable.split("|"); cable(a, b); }
+  });
+  sideEl.addEventListener("mouseleave", () => { d3.selectAll(".lk").classed("one", false); apply(); });
+  sideEl.addEventListener("mouseout", (ev) => { if (ev.target.closest("[data-cable]") && !ev.relatedTarget?.closest?.("[data-cable]")) apply(); });
+  // light up every curve between two top-level units
+  function cable(a, b) {
+    d3.selectAll(".lk").attr("class", (p) => "lk" + (p.declared ? "" : " m")).each(function (p) {
+      const hit = (SG.within(p.a, a) && SG.within(p.b, b)) || (SG.within(p.a, b) && SG.within(p.b, a));
+      d3.select(this).classed(hit ? "both" : "dim", true); if (hit) d3.select(this).raise();
+    });
+    d3.selectAll(".tick").classed("dim", (t) => !SG.within(t.f, a) && !SG.within(t.f, b));
+    d3.selectAll(".arc").classed("dim", function () { const k = this.dataset.arc; return !(SG.nodes.includes(k) && (SG.within(a, k) || SG.within(b, k) || SG.within(k, a) || SG.within(k, b))); });
+  }
+
+  SD.wire();
+  const q = new URLSearchParams(location.search);
+  const f0 = q.get("focus") || q.get("group");
+  if (f0 && tickOf[f0]) pinned = { f: f0, group: !!q.get("group") && SG.kids(f0).length > 0 };
+  draw(); side(pinned);
+  if (q.get("cable")) { const [a, b] = q.get("cable").split("|"); cable(a, b); }
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 120); });
+})();
+</script>
+</body>
+</html>

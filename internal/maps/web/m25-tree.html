@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M25 · Ownership tree</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  /* At rest this is only the ownership tree. Pointing at a unit fades everything
+     except that unit, the units it is connected to, and one line to each of them. */
+  .strip { display: flex; align-items: baseline; gap: 14px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; min-height: 37px; white-space: nowrap; overflow: hidden; }
+  .strip .who { font-weight: 650; font-size: 14px; }
+  .strip .sum { font-family: var(--serif); font-size: 14.5px; color: #333; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .strip .key { color: var(--muted); font-size: 12px; display: flex; gap: 12px; align-items: center; }
+  .strip .key i { display: inline-block; width: 22px; height: 0; border-top: 2.5px solid; vertical-align: middle; margin-right: 4px; }
+  .out { color: #2f5bd7; } .in { color: #d9730d; } .both { color: #7a3fc4; }
+
+  .stage { padding: 8px 20px 12px; }
+  .rootrow { display: flex; margin-bottom: 4px; }
+  .trunk { height: 10px; border-left: 1.5px solid var(--line); width: 0; margin-left: 100px; }
+  .cols { column-width: 205px; column-gap: 14px; border-top: 1.5px solid var(--line); padding-top: 10px; }
+  .g { break-inside: avoid; margin: 0 0 7px; }
+  .kids { margin-left: 9px; border-left: 1.5px solid var(--line); padding-left: 8px; }
+  .n { display: flex; align-items: center; gap: 6px; height: 20px; margin: 1.5px 0; padding: 0 7px; border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 4px; background: var(--panel); font-size: 12.5px; cursor: pointer; transition: opacity 150ms; white-space: nowrap; position: relative; }
+  .n .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .n.top { height: 24px; font-weight: 650; font-size: 13.5px; background: var(--t); }
+  .n.root { width: 205px; height: 27px; font-weight: 700; font-size: 14px; border-left-color: #555; cursor: default; }
+  .n.ext { border-style: dashed; border-left-style: solid; }
+  .n.actor { border-radius: 12px; }
+  .n .tag { font-size: 9.5px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 500; }
+  .n .b { display: none; font-size: 10.5px; font-weight: 650; border-radius: 8px; padding: 0 6px; background: #fff; border: 1px solid currentColor; line-height: 15px; }
+  .n .b:hover { background: currentColor; }
+  .n .b:hover span { color: #fff; }
+
+  /* Focus: everything fades except the hub, what it owns, and what it is connected to. */
+  body.focus .n { opacity: 0.1; }
+  body.focus .kids, body.focus .cols { border-color: var(--line-soft); }
+  body.focus .n.ctx { opacity: 0.42; }
+  body.focus .n.lit, body.focus .n.inside, body.focus .n.hub { opacity: 1; }
+  body.focus .n.hub { outline: 2.5px solid #1d1d1f; outline-offset: 1px; z-index: 3; }
+  body.focus .n.inside { z-index: 3; }
+  body.focus .n.lit { border-color: currentColor; border-left-color: var(--c); z-index: 3; }
+  body.focus .n.lit .nm, body.focus .n.lit .tag { color: var(--ink); }
+  body.focus .n.lit .b { display: inline-block; }
+  body.pinned .n.hub { outline-style: double; outline-width: 4px; }
+  #wires { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2; }
+  #wires path { fill: none; stroke-linecap: round; }
+</style>
+</head>
+<body>
+<div class="strip" id="strip"></div>
+<div class="stage">
+  <div class="rootrow" id="rootrow"></div>
+  <div class="trunk"></div>
+  <div class="cols" id="cols"></div>
+</div>
+<svg id="wires"><defs>
+  <marker id="a-out" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f5bd7"/></marker>
+  <marker id="a-in" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#d9730d"/></marker>
+  <marker id="a-both" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a3fc4"/></marker>
+</defs><g id="wg"></g></svg>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M25 · Ownership tree", "At rest, just the tree of who owns what. Point at a unit and it becomes a hub: only it, its connections and the units at the other end stay.", ["source", "computed"]);
+  const esc = SD.esc, $ = (s) => document.querySelector(s);
+  const COL = { out: "#2f5bd7", in: "#d9730d", both: "#7a3fc4" };
+
+  // ---- the tree (source) ----
+  const box = (f, cls = "") => {
+    const tag = SG.isActor(f) ? "actor" : SG.isExternal(f) && SG.depth(f) === 1 ? "external" : "";
+    return `<div class="n ${cls} ${tag === "external" ? "ext" : tag}" data-f="${esc(f)}" style="--c:${SD.color(f)};--t:${SG.tint(f, 0.13)}" title="${esc(SG.summary(f))}"><span class="nm">${esc(SG.name(f))}</span>${tag ? `<span class="tag">${tag}</span>` : ""}<span class="b"></span></div>`;
+  };
+  const sub = (f) => SG.kids(f).length ? `<div class="kids">${SG.kids(f).map((c) => box(c) + sub(c)).join("")}</div>` : "";
+  $("#rootrow").innerHTML = box(SG.root, "root");
+  $("#cols").innerHTML = SG.kids(SG.root).map((t) => `<div class="g">${box(t, "top")}${sub(t)}</div>`).join("");
+  const el = {}; for (const n of document.querySelectorAll(".n")) el[n.dataset.f] = n;
+
+  // ---- hub and spokes (computed) ----
+  // The hub stands for itself and everything it owns. A spoke goes to each exact unit
+  // outside the hub that a reference from inside the hub names, or that names something inside.
+  function spokes(hub) {
+    const m = new Map();
+    const get = (t) => { let s = m.get(t); if (!s) m.set(t, (s = { t, out: 0, in: 0, declared: 0, refs: [] })); return s; };
+    for (const x of SG.refs) {
+      const ai = SG.within(x.a, hub), bi = SG.within(x.b, hub);
+      if (ai === bi) continue;
+      const s = get(ai ? x.b : x.a); ai ? s.out++ : s.in++; if (x.declared) s.declared++; s.refs.push(x);
+    }
+    return [...m.values()];
+  }
+  let hub = null, pinned = false, current = [];
+  const restText = () => `<span class="who">${SG.units.length} units, ${SG.actors.length} actors</span><span class="sum" style="font-family:var(--sans);font-size:13px;color:var(--muted)">${SD.label("source")} the ownership tree. Point at a unit to see what it is connected to; click to keep it; click a count for the sentences.</span>`;
+  const key = `<span class="key"><span class="out"><i></i>it refers to</span><span class="in"><i></i>refers to it</span><span class="both"><i></i>both</span><span><i style="border-top-style:dashed;color:#888"></i>only mentioned in prose</span></span>`;
+
+  function show(f) {
+    for (const n of Object.values(el)) { n.classList.remove("hub", "lit", "inside", "ctx"); n.style.color = ""; }
+    hub = f; document.body.classList.toggle("focus", !!f); document.body.classList.toggle("pinned", !!f && pinned);
+    if (!f) { current = []; $("#wg").innerHTML = ""; $("#strip").innerHTML = restText() + key; return; }
+    current = spokes(f);
+    el[f].classList.add("hub");
+    for (const d of SG.descendants(f)) el[d]?.classList.add("inside");
+    for (const s of current) {
+      const n = el[s.t]; if (!n) continue;
+      const dir = s.out && s.in ? "both" : s.out ? "out" : "in";
+      n.classList.add("lit"); n.style.color = COL[dir];
+      n.querySelector(".b").innerHTML = `<span>${s.out ? "→" + s.out : ""}${s.out && s.in ? " " : ""}${s.in ? "←" + s.in : ""}</span>`;
+      for (const a of SG.ancestors(s.t)) if (!el[a].classList.contains("lit")) el[a].classList.add("ctx");
+    }
+    for (const a of SG.ancestors(f)) if (!el[a].classList.contains("lit")) el[a].classList.add("ctx");
+    const o = current.filter((s) => s.out).length, i = current.filter((s) => s.in).length, inside = SG.descendants(f).length;
+    $("#strip").innerHTML = `<span class="who">${SD.refChip(f, SD.short(f))}</span><span class="sum">${esc(SG.summary(f))}</span><span class="muted">${SD.label("computed")} ${inside ? `with the ${inside} it owns: ` : ""}refers to ${o} units · ${i} refer to it${current.length ? "" : " · the sysdef states no connection"}</span>` + key;
+    draw();
+  }
+
+  // One straight spoke per connected unit, from the edge of the hub box to the edge of the other box.
+  const edgePoint = (r, tx, ty) => {
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2, dx = tx - cx, dy = ty - cy;
+    if (!dx && !dy) return [cx, cy];
+    const k = Math.min(dx ? (r.width / 2) / Math.abs(dx) : Infinity, dy ? (r.height / 2) / Math.abs(dy) : Infinity);
+    return [cx + dx * k, cy + dy * k];
+  };
+  function draw() {
+    if (!hub) return;
+    // The hub is the unit with everything it owns, so spokes leave from the edge of that whole block.
+    let h = el[hub].getBoundingClientRect(); const k = el[hub].nextElementSibling;
+    if (k && k.classList.contains("kids")) { const kr = k.getBoundingClientRect(); h = new DOMRect(h.left, h.top, h.width, kr.bottom - h.top); }
+    const hc = [h.left + h.width / 2, h.top + h.height / 2];
+    $("#wg").innerHTML = current.map((s) => {
+      const r = el[s.t]?.getBoundingClientRect(); if (!r) return "";
+      const tc = [r.left + r.width / 2, r.top + r.height / 2];
+      const dir = s.out && s.in ? "both" : s.out ? "out" : "in", n = s.out + s.in;
+      // Same column: a straight line would run through the boxes between the two, so
+      // the spoke leaves by the left edge and arcs through the gutter instead.
+      let d;
+      if (Math.abs(tc[0] - hc[0]) < h.width * 0.6) {
+        const x = Math.min(h.left, r.left) - Math.min(8 + Math.abs(tc[1] - hc[1]) * 0.05, 22);
+        d = `M${h.left},${hc[1]} C${x},${hc[1]} ${x},${tc[1]} ${r.left},${tc[1]}`;
+      } else { const p1 = edgePoint(h, ...tc), p2 = edgePoint(r, ...hc); d = `M${p1[0]},${p1[1]} L${p2[0]},${p2[1]}`; }
+      const mk = dir === "out" ? `marker-end="url(#a-out)"` : dir === "in" ? `marker-start="url(#a-in)"` : `marker-start="url(#a-both)" marker-end="url(#a-both)"`;
+      return `<path d="${d}" stroke="${COL[dir]}" stroke-width="${Math.min(1.2 + 0.55 * (n - 1), 5)}" ${s.declared ? "" : 'stroke-dasharray="5 4"'} opacity="0.8" ${mk}/>`;
+    }).join("");
+  }
+  addEventListener("scroll", draw, true); addEventListener("resize", draw);
+
+  // The sentences behind one spoke, in the shared slide-over.
+  function sentences(t) {
+    const s = current.find((x) => x.t === t); if (!s) return;
+    SG.showLink(hub, t);
+    const row = (x) => `<div class="r"><div class="w">${SD.refChip(x.ref.src, SD.short(x.ref.src))} <span class="kind">${x.declared ? "declared" : "mentioned"}</span> → ${SD.refChip(x.ref.target, SD.short(x.ref.target))}</div><div class="prose small">${SD.inline(x.ref.sentence || "")}</div></div>`;
+    const part = (title, refs) => refs.length ? `<h3>${title} <span class="n">${refs.length}</span></h3>` + refs.map(row).join("") : "";
+    document.querySelector("#sg-link .body").innerHTML =
+      part(`${esc(SD.short(hub))} → ${esc(SD.short(t))}`, s.refs.filter((x) => SG.within(x.a, hub))) +
+      part(`${esc(SD.short(t))} → ${esc(SD.short(hub))}`, s.refs.filter((x) => SG.within(x.b, hub)));
+  }
+
+  // ---- interaction ----
+  const setUrl = () => history.replaceState(null, "", pinned && hub ? `?focus=${encodeURIComponent(hub)}` : location.pathname);
+  document.addEventListener("mouseover", (e) => { if (pinned) return; const n = e.target.closest(".n"); if (n && n.dataset.f !== SG.root) { if (n.dataset.f !== hub) show(n.dataset.f); } else if (hub && !e.target.closest(".sd-top, .strip, .sg-link, .sd-panel")) show(null); });
+  document.addEventListener("click", (e) => {
+    if (e.target.closest(".sg-link, .sd-panel, a.ref")) return;
+    const b = e.target.closest(".b"), n = e.target.closest(".n");
+    if (b && hub) { sentences(n.dataset.f); return; }
+    if (n && n.dataset.f !== SG.root) { const f = n.dataset.f; if (pinned && f === hub) { pinned = false; show(f); } else { pinned = true; show(f); } }
+    else { pinned = false; show(null); SG.hideLink(); }
+    setUrl();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") { pinned = false; show(null); SG.hideLink(); setUrl(); } });
+  SD.wire();
+  const f0 = new URLSearchParams(location.search).get("focus");
+  if (f0 && el[f0]) { pinned = true; show(f0); } else show(null);
+})();
+</script>
+</body>
+</html>

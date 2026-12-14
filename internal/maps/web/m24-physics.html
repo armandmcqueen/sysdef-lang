@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M24 · Tuggable physics</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; height: calc(100vh - 43px); }
+  [hidden] { display: none !important; }
+  .stage { position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .controls { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12.5px; color: var(--muted); flex: none; white-space: nowrap; }
+  .controls .sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+  .controls input[type=range] { width: 150px; accent-color: var(--ink); }
+  .controls b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .controls .grow { flex: 1; }
+  .controls button { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 2px 9px; color: var(--ink); font-size: 12px; }
+  #stat { position: absolute; left: 14px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; background: rgba(251,250,247,0.88); padding: 2px 6px; border-radius: 5px; z-index: 2; }
+  svg#g { flex: 1; width: 100%; display: block; background: var(--bg); user-select: none; }
+  .node { cursor: grab; }
+  .node:active { cursor: grabbing; }
+  .node rect.box { fill: #fff; stroke-width: 1.4; }
+  .node.header rect.box { stroke-width: 0; }
+  .node.header text.nm { fill: #fff; }
+  .node.ext rect.box { stroke-dasharray: 4 3; fill: #f6f4ef; }
+  .node text.nm { font: 600 12.5px var(--sans); fill: var(--ink); dominant-baseline: central; pointer-events: none; }
+  .node.child text.nm { font: 500 11.5px var(--sans); }
+  .node .tog { cursor: pointer; }
+  .node .tog text { font: 600 10.5px var(--sans); dominant-baseline: central; text-anchor: middle; pointer-events: none; }
+  .node .tog:hover rect { opacity: 0.75; }
+  .node .pin { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
+  .node.sel rect.box { stroke-width: 3; }
+  .node.dim { opacity: 0.28; }
+  .link { fill: none; stroke: #77757a; opacity: 0.55; stroke-linecap: round; }
+  .link.mentioned { stroke-dasharray: 5 4; stroke-linecap: butt; }
+  .arrow { fill: #77757a; opacity: 0.7; }
+  .hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  .lk.dim .link, .lk.dim .arrow { opacity: 0.07; }
+  .lk.hot .link, .lk.hot .arrow { opacity: 0.95; }
+  .lk.out .link { stroke: var(--accent); } .lk.out .arrow { fill: var(--accent); }
+  .lk.in .link { stroke: var(--warn); } .lk.in .arrow { fill: var(--warn); }
+  .lk.both .link { stroke: var(--ink); } .lk.both .arrow { fill: var(--ink); }
+  .lk.weak .link { stroke-width: 1 !important; }
+  .lk:hover .link { opacity: 1; stroke: var(--ink); } .lk:hover .arrow { opacity: 1; fill: var(--ink); }
+  .cnt rect { fill: #fff; stroke: var(--line); }
+  .cnt text { font: 600 10.5px var(--sans); text-anchor: middle; dominant-baseline: central; fill: var(--ink); }
+  .cnt { pointer-events: none; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 16px 60px; font-size: 13px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+  aside h2:first-child { margin-top: 0; }
+  aside .title { font-size: 17px; font-weight: 650; margin: 0 0 2px; display: flex; align-items: center; gap: 6px; }
+  aside .tags { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
+  aside .acts { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 2px; }
+  aside .acts button { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 3px 9px; color: var(--ink); font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 6px; padding: 3px 5px; border-radius: 5px; cursor: pointer; }
+  .row:hover { background: var(--line-soft); }
+  .row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .n { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; min-width: 18px; text-align: right; }
+  .row .bar { height: 5px; border-radius: 3px; background: #b9b6ae; flex: none; }
+  .row .k { font-size: 10.5px; color: var(--faint); width: 62px; text-align: right; flex: none; }
+  .row.weak .nm, .row.weak .n { color: var(--faint); font-weight: 400; }
+  .leg { display: grid; grid-template-columns: 44px 1fr; gap: 5px 8px; align-items: center; color: var(--muted); font-size: 12.5px; }
+  .leg svg { display: block; }
+  .note { color: var(--muted); font-size: 12.5px; line-height: 1.45; margin: 6px 0; }
+  .back { color: var(--accent); cursor: pointer; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="stage">
+    <div class="controls">
+      <span>Level</span>
+      <span class="pill" id="lv1">top only</span><span class="pill" id="lv2">two levels</span><span id="nolv" hidden>one level: no unit in this layer has children</span>
+      <span class="sep"></span>
+      <span class="pill" id="decl" title="Count only connects_to entries; ignore [Name] mentions in prose">declared only</span>
+      <span class="sep"></span>
+      <span id="minwrap" style="display:contents"><span>Draw connections of at least</span>
+      <input type="range" id="min" min="1" max="10" step="1" title="Starts at the value that draws a readable number of connections for the number of boxes on screen">
+      <span><b id="minv"></b> <span id="minu"></span></span></span><span id="nomin" hidden></span>
+      <span class="grow"></span>
+      <button id="reset" title="Unpin everything and settle again from the starting positions">reset</button>
+    </div>
+    <div id="stat"></div>
+    <svg id="g"><g id="hulls"></g><g id="links"></g><g id="nodes"></g><g id="cnts"></g></svg>
+  </div>
+  <aside id="side"></aside>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M24 · Tuggable physics", "Units pull toward what they connect to, so the shape of the picture is the shape of the coupling; tug a unit to see what comes with it.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc;
+
+  // ---------- state (kept in the URL) ----------
+  const Q = new URLSearchParams(location.search);
+  const TOPS = SG.kids(SG.root);
+  const OPENABLE = TOPS.filter((f) => SG.kids(f).length);
+  const open = new Set((Q.get("open") || "").split(",").filter((f) => SD.E[f] && SG.kids(f).length));
+  if (Q.get("level") === "2") OPENABLE.forEach((f) => open.add(f));
+  let declaredOnly = Q.get("declared") === "1";
+  let minW = Q.has("min") ? Math.max(1, +Q.get("min") || 1) : null;   // null = the default for the current view
+  let sel = SD.E[Q.get("sel")] ? Q.get("sel") : null;
+  let hover = null;
+  const pinned = new Set((Q.get("pin") || "").split(",").filter((f) => SD.E[f]));
+  const isAll = () => OPENABLE.every((f) => open.has(f));
+  // Default threshold: high enough that the first picture is a skeleton, not a hairball.
+  // It is computed in build(): the lowest threshold that draws no more connections than a
+  // cap that grows with the square root of the number of boxes on screen.
+  let autoMin = 1;
+  const curMin = () => minW ?? autoMin;
+  const syncUrl = () => {
+    const p = new URLSearchParams();
+    if (open.size) isAll() && open.size === OPENABLE.length ? p.set("level", "2") : p.set("open", [...open].join(","));
+    if (declaredOnly) p.set("declared", "1");
+    if (minW != null) p.set("min", minW);
+    if (sel) p.set("sel", sel);
+    if (pinned.size) p.set("pin", [...pinned].join(","));
+    history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p : ""));
+  };
+
+  // ---------- geometry ----------
+  const svg = d3.select("#g");
+  let W = svg.node().clientWidth, H = svg.node().clientHeight;
+  const ctx = document.createElement("canvas").getContext("2d");
+  const textW = (s, font) => { ctx.font = font; return ctx.measureText(s).width; };
+  const mix = (hex, a) => { const n = parseInt(hex.slice(1), 16), bg = [251, 250, 247]; const c = [n >> 16, (n >> 8) & 255, n & 255].map((v, i) => Math.round(v * a + bg[i] * (1 - a))); return `rgb(${c.join(",")})`; };
+
+  // ---------- the graph on screen ----------
+  const pos = {};            // remembered positions by fqn, so opening/closing never reshuffles the rest
+  let nodes = [], byId = {}, pairs = [], allPairs = [], containers = [], members = {};
+  let sim = null;
+
+  function makeNode(f, header) {
+    const child = SG.parent(f) !== SG.root;
+    const kids = SG.kids(f).length;
+    const font = header || !child ? "600 12.5px -apple-system, BlinkMacSystemFont, Inter, sans-serif" : "500 11.5px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+    const tw = Math.ceil(textW(SG.name(f), font));
+    const togW = kids ? (header ? 20 : 12 + String(kids).length * 7 + 8) : 0;
+    const n = { id: f, header, child, kids, tw, togW, w: tw + 20 + togW, h: child && !header ? 22 : 26 };
+    return n;
+  }
+
+  function build() {
+    const cut = SG.cut(open);
+    containers = cut.containers;
+    const old = byId;
+    nodes = [...cut.nodes.map((f) => makeNode(f, false)), ...containers.map((f) => makeNode(f, true))];
+    byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
+    members = {};
+    for (const c of containers) members[c] = nodes.filter((n) => SG.within(n.id, c));
+    // Positions: keep where things were; new children start in a small ring around their parent.
+    for (const n of nodes) {
+      const p = pos[n.id];
+      if (p) { n.x = p.x; n.y = p.y; continue; }
+      const par = SG.parent(n.id), pp = pos[par];
+      if (pp) { const sib = SG.kids(par), i = sib.indexOf(n.id), a = (i / sib.length) * 2 * Math.PI; const r = 30 + sib.length * 7; n.x = pp.x + Math.cos(a) * r; n.y = pp.y + Math.sin(a) * r; }
+      else { const i = TOPS.indexOf(n.id), a = (i / TOPS.length) * 2 * Math.PI - Math.PI / 2; n.x = W / 2 + Math.cos(a) * W * 0.3; n.y = H / 2 + Math.sin(a) * H * 0.3; }
+    }
+    // A closed container sits where its children's middle was.
+    for (const n of nodes) if (!pos[n.id] && old[n.id] === undefined) { const d = SG.descendants(n.id).map((f) => pos[f]).filter(Boolean); if (d.length && !pos[SG.parent(n.id)]) { n.x = d3.mean(d, (p) => p.x); n.y = d3.mean(d, (p) => p.y); } }
+    for (const n of nodes) { if (pinned.has(n.id)) { n.fx = n.x; n.fy = n.y; } pos[n.id] = n; }
+    for (const f in pos) if (!byId[f]) pos[f] = { x: pos[f].x, y: pos[f].y };
+
+    // Connections at this level, as undirected pairs. Weight = number of references
+    // (or only declared ones). Links between an opened unit and its own children are left out.
+    const m = new Map();
+    for (const l of cut.links) {
+      if (l.nested || !byId[l.a] || !byId[l.b]) continue;
+      const w = declaredOnly ? l.declared : l.n; if (!w) continue;
+      const fwd = SG.index[l.a] <= SG.index[l.b], a = fwd ? l.a : l.b, b = fwd ? l.b : l.a, k = a + "\u0000" + b;
+      let p = m.get(k); if (!p) m.set(k, (p = { a, b, n: 0, ab: 0, ba: 0, declared: 0, mentioned: 0, source: byId[a], target: byId[b] }));
+      p.n += w; fwd ? (p.ab += w) : (p.ba += w); p.declared += l.declared; p.mentioned += declaredOnly ? 0 : l.mentioned;
+    }
+    allPairs = [...m.values()].sort((x, y) => y.n - x.n);
+    const maxN = allPairs.length ? allPairs[0].n : 1;
+    const slider = document.getElementById("min"); slider.max = Math.max(2, maxN);
+    const cap = 1.3 * (16 + 4.8 * Math.sqrt(nodes.length)); autoMin = 1;
+    while (autoMin < maxN && allPairs.filter((p) => p.n >= autoMin).length > cap) autoMin++;
+    if (curMin() > +slider.max) minW = +slider.max;
+    pairs = allPairs.filter((p) => p.n >= curMin());
+    if (sel && !byId[sel]) sel = SG.rep(sel, new Set(nodes.map((n) => n.id)));
+  }
+
+  // ---------- forces ----------
+  // Boxes never overlap: rectangle collision, so labels avoid each other by construction.
+  function forceRects(pad) {
+    return () => {
+      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i], b = nodes[j];
+        let dx = b.x - a.x, dy = b.y - a.y;
+        const ox = (a.w + b.w) / 2 + pad - Math.abs(dx), oy = (a.h + b.h) / 2 + pad - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        if (ox < oy * 1.6) { const s = (dx < 0 || (dx === 0 && i % 2) ? -1 : 1) * ox * 0.5; if (a.fx == null) a.x -= s * 0.6; if (b.fx == null) b.x += s * 0.6; }
+        else { const s = (dy < 0 || (dy === 0 && i % 2) ? -1 : 1) * oy * 0.5; if (a.fy == null) a.y -= s * 0.6; if (b.fy == null) b.y += s * 0.6; }
+      }
+    };
+  }
+  // Children stay together around their unit, and nothing else may sit inside their hull.
+  function forceHulls(alpha) {
+    const C = [];
+    for (const c of containers) {
+      const ms = members[c]; if (!ms.length) continue;
+      const cx = d3.mean(ms, (n) => n.x), cy = d3.mean(ms, (n) => n.y);
+      let r = 0;
+      for (const n of ms) {
+        const k = n.header && n.id === c ? 3 : 1;   // the unit's own name sits in the middle of its children
+        n.vx += (cx - n.x) * 0.2 * k * alpha; n.vy += (cy - n.y) * 0.3 * k * alpha;
+        r = Math.max(r, Math.hypot(Math.abs(n.x - cx) + n.w / 2, Math.abs(n.y - cy) + n.h / 2));
+      }
+      C.push({ c, ms, set: new Set(ms), cx, cy, r: r + 14 });
+    }
+    const shift = (o, dx, dy) => { for (const n of o.ms) if (n.fx == null) { n.x += dx; n.y += dy; } o.cx += dx; o.cy += dy; };
+    const k = Math.min(1, 0.25 + alpha * 2);
+    // Two hulls never overlap: each is treated as a disc and the whole group is moved.
+    for (let i = 0; i < C.length; i++) for (let j = i + 1; j < C.length; j++) {
+      const a = C[i], b = C[j]; if (SG.within(a.c, b.c) || SG.within(b.c, a.c)) continue;
+      const dx = b.cx - a.cx, dy = b.cy - a.cy, d = Math.hypot(dx, dy) || 1, o = a.r + b.r - d; if (o <= 0) continue;
+      const ux = dx / d, uy = dy / d, s = o * 0.5 * k * 0.5;
+      shift(a, -ux * s, -uy * s); shift(b, ux * s, uy * s);
+    }
+    // A unit that is not a child stays outside the hull.
+    for (const o of C) for (const n of nodes) {
+      if (o.set.has(n) || SG.within(o.c, n.id)) continue;
+      const dx = n.x - o.cx, dy = n.y - o.cy, d = Math.hypot(dx, dy) || 1, need = o.r + Math.hypot(n.w, n.h) / 2 + 6;
+      if (d >= need) continue;
+      const s = (need - d) * k * 0.5, ux = dx / d, uy = dy / d;
+      if (n.fx == null) { n.x += ux * s * 0.7; n.y += uy * s * 0.7; }
+      shift(o, -ux * s * 0.3, -uy * s * 0.3);
+    }
+    // A hull that reaches the window edge is moved back in as a whole, so its children are not squashed.
+    for (const o of C) {
+      const x0 = d3.min(o.ms, (n) => n.x - n.w / 2) - PADX, x1 = d3.max(o.ms, (n) => n.x + n.w / 2) + PADX, y0 = d3.min(o.ms, (n) => n.y - n.h / 2) - PADT, y1 = d3.max(o.ms, (n) => n.y + n.h / 2) + PADB;
+      shift(o, x0 < 0 ? -x0 : x1 > W ? Math.max(W - x1, -x0) : 0, y0 < 0 ? -y0 : y1 > H ? Math.max(H - y1, -y0) : 0);
+    }
+  }
+  const PADX = 18, PADT = 20, PADB = 38;
+  function forceBounds() {
+    for (const n of nodes) {
+      const mx = n.w / 2 + PADX;
+      n.x = Math.max(mx, Math.min(W - mx, n.x)); n.y = Math.max(n.h / 2 + PADT, Math.min(H - n.h / 2 - PADB, n.y));
+      if (n.fx != null) { n.fx = n.x; n.fy = n.y; }
+    }
+  }
+  function startSim(preTicks, alpha) {
+    if (sim) sim.stop();
+    const deg = {}; for (const p of pairs) { deg[p.a] = (deg[p.a] || 0) + 1; deg[p.b] = (deg[p.b] || 0) + 1; }
+    const dense = d3.sum(nodes, (n) => (n.w + 14) * (n.h + 14)) / (W * H) > 0.3;   // boxes fill a third of the window
+    const sameBox = (p) => { const pa = SG.parent(p.a), pb = SG.parent(p.b); return (pa === pb && pa !== SG.root) || pa === p.b || pb === p.a; };
+    sim = d3.forceSimulation(nodes).randomSource(d3.randomLcg(24))
+      .force("link", d3.forceLink(pairs)
+        .distance((p) => (sameBox(p) ? 70 : (dense ? 150 : 215) - Math.min(p.n, 12) * 5))
+        .strength((p) => (dense && !sameBox(p) ? 0.3 : 1) * Math.min(0.9, (0.22 * Math.sqrt(p.n)) / Math.sqrt(Math.min(deg[p.a], deg[p.b])))))
+      .force("charge", d3.forceManyBody().strength((n) => (n.child && !n.header ? (dense ? -90 : -160) : dense ? -200 : -1200)).distanceMax(dense ? 320 : 600))
+      .force("x", d3.forceX(W / 2).strength(dense ? 0.035 : 0.045))
+      .force("y", d3.forceY(H / 2 - 8).strength(dense ? 0.07 : 0.1))
+      .force("hulls", forceHulls)
+      .force("bounds", forceBounds)
+      .force("rects", forceRects(dense ? 6 : 22))
+      .force("rects2", forceRects(dense ? 6 : 22))
+      .velocityDecay(0.45)
+      .on("tick", draw).stop();
+    sim.alpha(alpha);
+    for (let i = 0; i < preTicks; i++) sim.tick();
+    if (preTicks) {   // centre the settled picture in the window
+      const dx = W / 2 - (d3.min(nodes, (n) => n.x - n.w / 2) + d3.max(nodes, (n) => n.x + n.w / 2)) / 2, dy = H / 2 - (d3.min(nodes, (n) => n.y - n.h / 2) + d3.max(nodes, (n) => n.y + n.h / 2)) / 2;
+      for (const n of nodes) { n.x += dx; n.y += dy; if (n.fx != null) { n.fx = n.x; n.fy = n.y; } }
+    }
+    if (sim.alpha() > sim.alphaMin()) sim.restart(); else draw();
+  }
+
+  // ---------- drawing ----------
+  const gH = svg.select("#hulls"), gL = svg.select("#links"), gN = svg.select("#nodes"), gC = svg.select("#cnts");
+  const sw = (n) => 0.6 + Math.sqrt(n) * 1.15;
+  // Where the line from box n toward (tx, ty) leaves the box.
+  const edge = (n, tx, ty, gap) => { const dx = tx - n.x, dy = ty - n.y; if (!dx && !dy) return [n.x, n.y]; const t = Math.min((n.w / 2 + gap) / (Math.abs(dx) || 1e-9), (n.h / 2 + gap) / (Math.abs(dy) || 1e-9)); return [n.x + dx * t, n.y + dy * t]; };
+  function geom(p) {
+    const a = byId[p.a], b = byId[p.b];
+    const A = edge(a, b.x, b.y, 2), B = edge(b, a.x, a.y, 2);
+    let dx = B[0] - A[0], dy = B[1] - A[1]; const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+    const s = 5 + sw(p.n) * 1.3; let arrows = "";
+    const tri = (P, ux, uy) => `M${P[0]},${P[1]}L${P[0] - ux * s - uy * s * 0.5},${P[1] - uy * s + ux * s * 0.5}L${P[0] - ux * s + uy * s * 0.5},${P[1] - uy * s - ux * s * 0.5}Z`;
+    let A2 = A, B2 = B;
+    if (d > s * 2.6) {
+      if (p.ab) { arrows += tri(B, dx, dy); B2 = [B[0] - dx * s * 0.8, B[1] - dy * s * 0.8]; }
+      if (p.ba) { arrows += tri(A, -dx, -dy); A2 = [A[0] + dx * s * 0.8, A[1] + dy * s * 0.8]; }
+    }
+    return { line: `M${A2[0]},${A2[1]}L${B2[0]},${B2[1]}`, arrows, mid: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2] };
+  }
+  const focus = () => hover || sel;
+  let shownPairs = [];
+
+  function structure() {
+    // Hulls (one per opened unit), drawn deepest last.
+    const hs = gH.selectAll("g.hull").data([...containers].sort((a, b) => SG.depth(a) - SG.depth(b)), (d) => d).join((e) => { const g = e.append("g").attr("class", "hull"); g.append("path").attr("class", "o"); g.append("path").attr("class", "i"); return g; });
+    hs.select(".o").attr("fill", "none").attr("stroke", (d) => mix(SD.color(d), 0.55)).attr("stroke-width", 30).attr("stroke-linejoin", "round");
+    hs.select(".i").attr("fill", (d) => mix(SD.color(d), 0.13)).attr("stroke", (d) => mix(SD.color(d), 0.13)).attr("stroke-width", 27.5).attr("stroke-linejoin", "round");
+
+    // With a unit in focus, every one of its connections is drawn, including those below the threshold.
+    const f = focus();
+    const drawn = new Set(pairs);
+    shownPairs = f ? [...pairs, ...allPairs.filter((p) => !drawn.has(p) && (p.a === f || p.b === f))] : pairs;
+    const ls = gL.selectAll("g.lk").data(shownPairs, (p) => p.a + ">" + p.b).join((e) => {
+      const g = e.append("g").attr("class", "lk"); g.append("path").attr("class", "link"); g.append("path").attr("class", "arrow"); g.append("path").attr("class", "hit"); g.append("title");
+      g.on("click", (ev, p) => { ev.stopPropagation(); SG.showLink(p.a, p.b); });
+      return g;
+    });
+    ls.attr("class", (p) => {
+      let c = "lk";
+      if (f) { if (p.a === f || p.b === f) { const o = p.a === f ? p.ab : p.ba, i = p.a === f ? p.ba : p.ab; c += " hot " + (o && i ? "both" : o ? "out" : "in"); if (!drawn.has(p)) c += " weak"; } else c += " dim"; }
+      return c;
+    });
+    ls.select(".link").attr("stroke-width", (p) => sw(p.n)).classed("mentioned", (p) => !p.declared);
+    ls.select("title").text((p) => `${SG.name(p.a)} ${p.ab && p.ba ? "⇄" : p.ab ? "→" : "←"} ${SG.name(p.b)} · ${p.n} reference${p.n > 1 ? "s" : ""} (${p.declared} declared${declaredOnly ? "" : ", " + p.mentioned + " mentioned"}) · click for the sentences`);
+
+    const near = new Set(); if (f) { near.add(f); for (const p of allPairs) { if (p.a === f) near.add(p.b); if (p.b === f) near.add(p.a); } }
+    const ns = gN.selectAll("g.node").data(nodes, (n) => n.id + (n.header ? "#h" : "")).join((e) => {
+      const g = e.append("g"); g.append("rect").attr("class", "box"); g.append("text").attr("class", "nm"); g.append("title");
+      g.each(function (n) {
+        if (!n.kids) return;
+        const t = d3.select(this).append("g").attr("class", "tog"); t.append("rect"); t.append("text");
+        t.on("click", (ev) => { ev.stopPropagation(); toggleOpen(n.id); }).on("dblclick", (ev) => ev.stopPropagation()).on("pointerdown mousedown", (ev) => ev.stopPropagation());
+        t.append("title").text(n.header ? "Close: fold the children back into this unit" : `Open: show its ${n.kids} children`);
+      });
+      g.append("circle").attr("class", "pin").attr("r", 4.5);
+      g.on("click", (ev, n) => { ev.stopPropagation(); select(n.id); })
+        .on("dblclick", (ev, n) => { ev.stopPropagation(); togglePin(n.id); })
+        .on("mouseenter", (ev, n) => { if (dragging) return; hover = n.id; structure(); draw(); })
+        .on("mouseleave", () => { if (dragging) return; hover = null; structure(); draw(); })
+        .call(drag);
+      return g;
+    });
+    ns.attr("data-node", (n) => n.id)
+      .attr("class", (n) => "node" + (n.header ? " header" : "") + (n.child && !n.header ? " child" : "") + (SG.isExternal(n.id) ? " ext" : "") + (n.id === sel ? " sel" : "") + (f && !near.has(n.id) ? " dim" : ""));
+    ns.select("rect.box").attr("x", (n) => -n.w / 2).attr("y", (n) => -n.h / 2).attr("width", (n) => n.w).attr("height", (n) => n.h)
+      .attr("rx", (n) => (SG.isActor(n.id) ? n.h / 2 : 5))
+      .attr("stroke", (n) => SD.color(n.id)).style("fill", (n) => (n.header ? SD.color(n.id) : null));
+    ns.select("text.nm").attr("x", (n) => -n.w / 2 + 10).text((n) => SG.name(n.id));
+    ns.select(":scope > title").text((n) => `${SD.short(n.id)}${SG.isExternal(n.id) ? " (external system)" : SG.isActor(n.id) ? " (actor)" : ""}\n${SG.summary(n.id)}\n\nclick: its connections · drag: tug · double-click: pin`);
+    ns.select(".tog rect").attr("x", (n) => n.w / 2 - n.togW - 3).attr("y", (n) => -n.h / 2 + 4).attr("width", (n) => n.togW).attr("height", (n) => n.h - 8).attr("rx", 3)
+      .attr("fill", (n) => (n.header ? "rgba(255,255,255,0.28)" : SG.tint(n.id, 0.16)));
+    ns.select(".tog text").attr("x", (n) => n.w / 2 - n.togW / 2 - 3).attr("fill", (n) => (n.header ? "#fff" : SD.color(n.id))).text((n) => (n.header ? "−" : "+" + n.kids));
+    ns.select(".pin").attr("cx", (n) => -n.w / 2 + 1).attr("cy", (n) => -n.h / 2 + 1).attr("display", (n) => (pinned.has(n.id) ? null : "none"));
+
+    // Reference counts on the focused unit's connections.
+    gC.selectAll("g.cnt").data(f ? shownPairs.filter((p) => p.a === f || p.b === f) : [], (p) => p.a + ">" + p.b).join((e) => { const g = e.append("g").attr("class", "cnt"); g.append("rect").attr("x", -9).attr("y", -8).attr("width", 18).attr("height", 16).attr("rx", 8); g.append("text"); return g; }).select("text").text((p) => p.n);
+  }
+
+  function draw() {
+    gN.selectAll("g.node").attr("transform", (n) => `translate(${n.x},${n.y})`);
+    gL.selectAll("g.lk").each(function (p) { const g = geom(p); p.mid = g.mid; const s = d3.select(this); s.select(".link").attr("d", g.line); s.select(".hit").attr("d", g.line); s.select(".arrow").attr("d", g.arrows); });
+    // A count sits on its line at the first spot (from the middle outward) that is clear of every box.
+    gC.selectAll("g.cnt").attr("transform", (p) => {
+      const a = byId[p.a], b = byId[p.b], A = edge(a, b.x, b.y, 2), B = edge(b, a.x, a.y, 2);
+      let best = p.mid;
+      for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
+        const x = A[0] + (B[0] - A[0]) * t, y = A[1] + (B[1] - A[1]) * t;
+        if (!nodes.some((n) => Math.abs(n.x - x) < n.w / 2 + 11 && Math.abs(n.y - y) < n.h / 2 + 10)) { best = [x, y]; break; }
+      }
+      return `translate(${best[0]},${best[1]})`;
+    });
+    gH.selectAll("g.hull").each(function (c) {
+      const pts = []; for (const n of members[c]) { const x0 = n.x - n.w / 2, x1 = n.x + n.w / 2, y0 = n.y - n.h / 2, y1 = n.y + n.h / 2; pts.push([x0, y0], [x1, y0], [x1, y1], [x0, y1]); }
+      const h = d3.polygonHull(pts); const d = h ? "M" + h.map((p) => p.join(",")).join("L") + "Z" : "";
+      d3.select(this).selectAll("path").attr("d", d);
+    });
+  }
+
+  // ---------- interactions ----------
+  let dragging = false;
+  const drag = d3.drag()
+    .on("start", (ev, n) => { dragging = true; hover = n.id; structure(); sim.alphaTarget(0.22).restart(); n.fx = n.x; n.fy = n.y; })
+    .on("drag", (ev, n) => { n.fx = ev.x; n.fy = ev.y; })
+    .on("end", (ev, n) => { dragging = false; sim.alphaTarget(0); if (!pinned.has(n.id)) { n.fx = null; n.fy = null; } hover = null; structure(); draw(); });
+  function togglePin(f) { const n = byId[f]; if (!n) return; if (pinned.has(f)) { pinned.delete(f); n.fx = n.fy = null; sim.alpha(0.2).restart(); } else { pinned.add(f); n.fx = n.x; n.fy = n.y; } structure(); draw(); side(); syncUrl(); }
+  function select(f) { sel = sel === f ? null : f; SG.hideLink(); structure(); draw(); side(); syncUrl(); }
+  function toggleOpen(f) { open.has(f) ? open.delete(f) : open.add(f); if (minW == null) {} rebuild(0.6); }
+  function rebuild(alpha, pre = 0) { build(); structure(); startSim(pre, alpha); controls(); side(); syncUrl(); }
+  svg.on("click", () => { if (sel) select(sel); });
+
+  function controls() {
+    document.getElementById("lv1").classList.toggle("on", open.size === 0);
+    document.getElementById("lv2").classList.toggle("on", open.size > 0 && isAll());
+    document.getElementById("decl").classList.toggle("on", declaredOnly);
+    document.getElementById("min").value = curMin();
+    document.getElementById("minv").textContent = curMin();
+    document.getElementById("minu").textContent = declaredOnly ? "declared" : curMin() === 1 ? "reference" : "references";
+    document.getElementById("lv1").hidden = document.getElementById("lv2").hidden = !OPENABLE.length;
+    document.getElementById("nolv").hidden = !!OPENABLE.length;
+    const maxN = allPairs.length ? allPairs[0].n : 0, flat = !allPairs.length || allPairs[allPairs.length - 1].n === maxN;
+    document.getElementById("minwrap").style.display = flat ? "none" : "contents";
+    const nm = document.getElementById("nomin"); nm.hidden = !flat;
+    nm.textContent = !allPairs.length ? (declaredOnly ? "no declared connection at this level" : "this layer states no connection at this level") : "every connection here has the same weight, so all are drawn";
+    const anyDecl = SG.refs.some((x) => x.declared), anyMent = SG.refs.some((x) => !x.declared);
+    const dc = document.getElementById("decl"); dc.hidden = !(anyDecl && anyMent) && !declaredOnly;
+    const boxes = nodes.length - containers.length;
+    document.getElementById("stat").innerHTML = `${SD.label("computed")} ${boxes} box${boxes === 1 ? "" : "es"} · ` + (allPairs.length ? `drawing <b>${pairs.length}</b> of ${allPairs.length} connected pair${allPairs.length === 1 ? "" : "s"}` : "no connections between them");
+  }
+  document.getElementById("lv1").onclick = () => { open.clear(); minW = null; rebuild(0.7); };
+  document.getElementById("lv2").onclick = () => { OPENABLE.forEach((f) => open.add(f)); minW = null; rebuild(1, 120); };
+  document.getElementById("decl").onclick = () => { declaredOnly = !declaredOnly; minW = null; rebuild(0.5); };
+  document.getElementById("min").oninput = (e) => { minW = +e.target.value; rebuild(0.4); };
+  document.getElementById("reset").onclick = () => { pinned.clear(); for (const k in pos) delete pos[k]; byId = {}; const o = [...open]; open.clear(); build(); startSim(300, 1); o.forEach((f) => open.add(f)); build(); structure(); startSim(o.length ? 400 : 0, o.length ? 1 : 0); controls(); side(); syncUrl(); };
+
+  // ---------- side panel ----------
+  const legLine = (attrs) => `<svg width="44" height="12"><line x1="2" y1="6" x2="42" y2="6" ${attrs}/></svg>`;
+  // The legend lists only what this layer actually has on screen or can show.
+  const legend = () => {
+    const ids = nodes.map((n) => n.id), ext = SG.nodes.some((f) => f !== SG.root && SG.isExternal(f)), act = SG.actors.length > 0, can = OPENABLE.length > 0;
+    const solid = allPairs.some((p) => p.declared), dash = allPairs.some((p) => !p.declared), thick = allPairs.some((p) => p.n > 1);
+    const iso = ids.some((f) => !pairs.some((p) => p.a === f || p.b === f)) && allPairs.length > pairs.length;
+    return `<h2>How to read it</h2>
+    <div class="leg">
+      <svg width="44" height="18"><rect x="1" y="1" width="42" height="16" rx="4" fill="#fff" stroke="#888" stroke-width="1.4"/></svg><span>a unit; border color = the top-level unit it belongs to</span>
+      ${ext ? `<svg width="44" height="18"><rect x="1" y="1" width="42" height="16" rx="4" fill="#f6f4ef" stroke="#888" stroke-width="1.4" stroke-dasharray="4 3"/></svg><span>an external system</span>` : ""}
+      ${act ? `<svg width="44" height="18"><rect x="1" y="1" width="42" height="16" rx="8" fill="#fff" stroke="#888" stroke-width="1.4"/></svg><span>an actor</span>` : ""}
+      ${can ? `<svg width="44" height="18"><rect x="1" y="1" width="42" height="16" rx="6" fill="#e9e6df" stroke="#bbb"/></svg><span>hull: an opened unit holding its children</span>` : ""}
+      ${allPairs.length ? `${legLine('stroke="#77757a" stroke-width="' + (thick ? 4 : 2) + '"')}<span>connection; ${thick ? "thickness = number of references; " : ""}arrow points at the unit being used</span>` : ""}
+      ${solid && dash ? `${legLine('stroke="#77757a" stroke-width="2"')}<span>solid: at least one is declared (<code>connects_to</code>)</span>` : ""}
+      ${dash ? `${legLine('stroke="#77757a" stroke-width="2" stroke-dasharray="5 4"')}<span>dashed: only mentioned in prose</span>` : ""}
+    </div>
+    <p class="note"><b>Position</b> is computed, not authored: ${allPairs.length ? "connected units pull together (harder the more references), everything pushes apart" : "with no connections to pull on, the boxes only push apart"}, boxes may not overlap.${allPairs.length ? " Near means coupled." : ""}${iso ? " A unit with no line has no connection at the current threshold; click it to see its weaker ones." : ""} The start is seeded, so the picture is the same every load.</p>
+    <p class="note"><b>Click</b> a unit for all its connections. <b>Drag</b> it to tug its neighbours. <b>Double-click</b> to pin it in place.${can ? " <b>+n</b> opens a unit into its children." : ""}${allPairs.length ? " Click a line for the sentences behind it." : ""}</p>`;
+  };
+
+  function side() {
+    const el = document.getElementById("side");
+    if (!sel || !byId[sel]) {
+      const top = pairs.slice(0, 10), mx = top.length ? top[0].n : 1;
+      el.innerHTML = `<h2>Strongest connections on screen ${SD.label("computed")}</h2>` +
+        (nodes.length < 4 ? `<p class="note">This layer has only ${nodes.length} box${nodes.length === 1 ? "" : "es"} at this level, so there is little for the physics to arrange; what there is is shown.</p>` : "") + (top.map((p) => `<div class="row" data-a="${esc(p.a)}" data-b="${esc(p.b)}"><span class="nm"><span class="dot" style="--sub:${SD.color(p.a)}"></span>${esc(SG.name(p.a))} ${p.ab && p.ba ? "⇄" : p.ab ? "→" : "←"} <span class="dot" style="--sub:${SD.color(p.b)}"></span>${esc(SG.name(p.b))}</span><span class="bar" style="width:${Math.round((p.n / mx) * 46) + 2}px"></span><span class="n">${p.n}</span></div>`).join("") || `<div class="empty">${allPairs.length ? "No connection reaches this threshold." : "This layer states no connection between these boxes."}</div>`) + legend();
+      return;
+    }
+    const f = sel, n = byId[f];
+    const mine = allPairs.filter((p) => p.a === f || p.b === f).map((p) => { const other = p.a === f ? p.b : p.a; return { other, out: p.a === f ? p.ab : p.ba, inn: p.a === f ? p.ba : p.ab, p }; });
+    const list = (rows, key, title, color) => {
+      rows = rows.filter((r) => r[key]).sort((x, y) => y[key] - x[key]);
+      const mx = rows.length ? rows[0][key] : 1;
+      return `<h2 style="color:${color}">${title} · ${rows.length}</h2>` + (rows.map((r) => `<div class="row ${r.p.n < curMin() ? "weak" : ""}" data-a="${esc(f)}" data-b="${esc(r.other)}" title="${r.p.declared} declared, ${r.p.mentioned} mentioned in total between the two${r.p.n < curMin() ? " · below the drawing threshold" : ""}"><span class="nm"><span class="dot" style="--sub:${SD.color(r.other)}"></span>${esc(SD.short(r.other).split(".").slice(-2).join(" › "))}</span><span class="bar" style="width:${Math.round((r[key] / mx) * 40) + 2}px;background:${color}"></span><span class="n">${r[key]}</span></div>`).join("") || '<div class="empty">none at this level</div>');
+    };
+    const tags = [SG.isExternal(f) ? "external system" : SG.isActor(f) ? "actor" : "unit", SG.parent(f) !== SG.root ? "in " + SG.name(SG.parent(f)) : null, n.kids ? `${n.kids} children` : null, pinned.has(f) ? "pinned" : null].filter(Boolean).join(" · ");
+    el.innerHTML = `<div class="back" id="back">← overview and legend</div>
+      <div class="title" style="margin-top:8px">${SD.refChip(f, SG.name(f))}</div>
+      <div class="tags">${esc(tags)}</div>
+      <div class="prose small">${SD.inline(SD.firstSentence(SD.describe(f, SG.inHL(f) ? "hl" : "fsl")))}</div>
+      <div class="acts">${n.kids ? `<button id="a-open">${n.header ? "close children" : "open " + n.kids + " children"}</button>` : ""}<button id="a-pin">${pinned.has(f) ? "unpin" : "pin in place"}</button></div>
+      ${list(mine, "out", "Uses", "var(--accent)")}${list(mine, "inn", "Used by", "var(--warn)")}
+      <p class="note">${SD.label("computed")} counted at the level on screen: a closed unit stands for everything inside it. Grey rows are below the drawing threshold and only appear while this unit is in focus. Click a row for the sentences.</p>`;
+    el.querySelector("#back").onclick = () => select(f);
+    el.querySelector("#a-open")?.addEventListener("click", () => toggleOpen(f));
+    el.querySelector("#a-pin").onclick = () => togglePin(f);
+  }
+  document.getElementById("side").addEventListener("click", (ev) => { const r = ev.target.closest(".row"); if (r) SG.showLink(r.dataset.a, r.dataset.b); });
+
+  window.addEventListener("resize", () => { W = svg.node().clientWidth; H = svg.node().clientHeight; sim.force("x", d3.forceX(W / 2).strength(0.045)).force("y", d3.forceY(H / 2).strength(0.1)); sim.alpha(0.3).restart(); });
+  // Test/automation hooks.
+  window.M24 = { select, toggleOpen, togglePin, tug: (f, dx, dy, ticks = 120) => { const n = byId[f]; n.fx = n.x + dx; n.fy = n.y + dy; sim.stop(); sim.alpha(0.4); for (let i = 0; i < ticks; i++) sim.tick(); pinned.add(f); structure(); draw(); side(); }, hover: (f) => { hover = f; structure(); draw(); } };
+
+  // ---------- first screen: settle before showing ----------
+  if (!TOPS.length) { document.querySelector(".layout").innerHTML = `<div class="empty" style="padding:30px">This layer of ${esc(SG.name(SG.root))} has no units under the root, so there is nothing to lay out.</div>`; return; }
+  const wantOpen = [...open], wantSel = sel; open.clear(); sel = null;
+  build(); startSim(320, 1);             // top level first, from the seeded ring
+  if (wantOpen.length) { wantOpen.forEach((f) => open.add(f)); build(); startSim(450, 1); }
+  sel = wantSel && !byId[wantSel] ? SG.rep(wantSel, new Set(nodes.map((n) => n.id))) : wantSel;
+  structure(); draw(); controls(); side();
+})();
+</script>
+</body>
+</html>

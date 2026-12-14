@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M05 · Wiring schematic</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  body { overflow: hidden; }
+  .legend { min-height: 46px; padding: 5px 16px 4px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; line-height: 18px; color: var(--muted); overflow: hidden; }
+  .legend b { color: var(--ink); font-weight: 600; }
+  .legend .row { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; }
+  .legend .row > span { white-space: nowrap; }
+  .legend svg { vertical-align: -3px; }
+  .legend a { cursor: pointer; }
+  #stage { overflow: auto; background: var(--bg); }
+  #stage svg { display: block; font-family: var(--sans); }
+
+  .chip > rect.body { fill: #fff; stroke: #33343a; stroke-width: 1.2; }
+  .chip.ext > rect.body { stroke-dasharray: 5 3; fill: #f6f5f1; }
+  .chip .nm { font-size: 12.5px; font-weight: 650; fill: var(--ink); cursor: pointer; }
+  .chip .nm:hover, .frame .nm:hover { fill: var(--accent); text-decoration: underline; }
+  .chip .tag { font-size: 10px; fill: var(--faint); }
+  .tog { font-size: 10.5px; fill: var(--accent); cursor: pointer; }
+  .tog:hover { text-decoration: underline; }
+  .chip .hline { stroke: #d9d6cd; stroke-width: 1; }
+  .frame > rect.body { stroke: #33343a; stroke-width: 1.2; stroke-dasharray: 2 3; }
+  .frame > rect.head { stroke: none; }
+  .frame .nm { font-size: 13px; font-weight: 650; fill: var(--ink); cursor: pointer; }
+  .pin text { font-size: 10.5px; fill: #2b2c31; pointer-events: none; }
+  .pin text .c { fill: var(--faint); font-size: 10px; }
+  .pin .lead { stroke: #33343a; stroke-width: 1.2; }
+  .pin.men .lead { stroke-dasharray: 2 2; }
+  .pin .hit { fill: transparent; cursor: pointer; }
+  .pin:hover .hit { fill: rgba(47, 91, 215, 0.10); }
+  .wire path.w { fill: none; stroke-linejoin: round; }
+  .wire.men path.w { stroke-dasharray: 4 3; }
+  .wire path.hit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; }
+  /* Highlighting: everything not part of the hovered chip or connection fades. */
+  svg.hl .pin, svg.hl .wire { opacity: 0.13; }
+  svg.hl .chip > .nm, svg.hl .chip > .tag, svg.hl .chip > .tog { opacity: 0.45; }
+  svg.hl .chip > rect.body { stroke: #b9b7b0; }
+  svg.hl .pin.on, svg.hl .wire.on { opacity: 1; }
+  svg.hl .chip.on > .nm, svg.hl .chip.on > .tag, svg.hl .chip.on > .tog { opacity: 1; }
+  svg.hl .chip.on > rect.body { stroke: #33343a; }
+  svg.hl .chip.me > rect.body { stroke: #111; stroke-width: 2.2; }
+  svg.hl .pin.on text { font-weight: 650; }
+  svg.hl .wire.on path.w { stroke-opacity: 1; }
+  #tip { position: fixed; z-index: 90; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,0.12); padding: 8px 11px; pointer-events: none; font-size: 12.5px; display: none; }
+  #tip .fq { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  #tip .txt { font-family: var(--serif); font-size: 14px; line-height: 1.4; margin: 3px 0; }
+  #tip .m { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="legend" id="legend"></div>
+<div id="stage"></div>
+<div id="tip"></div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  const fitStage = () => { const st = document.getElementById('stage'); st.style.height = (innerHeight - st.getBoundingClientRect().top) + 'px'; };
+  SD.header("M05 · Wiring schematic", "Every unit is a chip and every connection a named pin; near connections are wires, far ones are labelled off-page connectors.", ["source", "computed"]);
+  SD.wire();
+
+  // ---- drawing constants. Everything vertical sits on a 13px grid so pins line up. ----
+  const G = 12, HEAD = 24, PIN = 9, FLAG = 9, STEP = 7, CH_PAD = 24, FR_PAD = 26, FR_HEAD = 24;
+  const COL_W = 280;   // room one column needs: a chip plus the wiring gap beside it
+  const FONT = getComputedStyle(document.body).fontFamily;
+  const ctx = document.createElement("canvas").getContext("2d");
+  const tw = (s, font) => { ctx.font = font + " " + FONT; return ctx.measureText(s).width; };
+  const esc = SD.esc;
+  const stage = document.getElementById("stage");
+  const snap = (v) => Math.ceil(v / G) * G;
+
+  const open = new Set((new URLSearchParams(location.search).get("open") || "").split(",").filter((f) => SD.E[f] && SG.kids(f).length));
+  let base = null;   // root column + order of the fully closed schematic, reused so opening a chip moves nothing else
+
+  // ---- column assignment: put as much reference weight as possible on "next column" ----
+  // items: fqns at one level. w(a,b): references a->b. leftW/rightW: pull toward the first / last column.
+  function assignColumns(items, k, w, hOf, cap, leftW, rightW, seed) {
+    const col = {};
+    const lay = SG.layers(items, SG.linksAmong(items)); const maxL = Math.max(1, ...items.map((f) => lay[f] || 0));
+    for (const f of items) col[f] = seed ? seed[f] : Math.round((1 - (lay[f] || 0) / maxL) * (k - 1));
+    if (seed) return col;
+    const pairScore = (a, b) => { const d = col[b] - col[a]; return d === 1 ? 1 : d > 1 ? 0.2 : d < 0 ? 0.12 * d : 0; };
+    const score = () => {
+      let s = 0;
+      for (const a of items) { for (const b of items) { const x = w(a, b); if (x) s += x * pairScore(a, b); }
+        if (col[a] === 0) s += leftW(a); if (col[a] === k - 1) s += rightW(a); }
+      return s;
+    };
+    const height = (c) => items.reduce((s, f) => s + (col[f] === c ? hOf(f) + G : 0), 0);
+    const over = () => { let o = 0; for (let c = 0; c < k; c++) o += Math.max(0, height(c) - cap); return o; };
+    const val = () => score() - over() * 1000;
+    let best = val();
+    for (let round = 0; round < 40; round++) {
+      let moved = false;
+      for (const f of items) {                       // move one item to its best column
+        const was = col[f]; let bc = was;
+        for (let c = 0; c < k; c++) { col[f] = c; const v = val(); if (v > best + 1e-9) { best = v; bc = c; } }
+        col[f] = bc; if (bc !== was) moved = true;
+      }
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {   // swap two items
+        const a = items[i], b = items[j]; if (col[a] === col[b]) continue;
+        [col[a], col[b]] = [col[b], col[a]]; const v = val();
+        if (v > best + 1e-9) { best = v; moved = true; } else [col[a], col[b]] = [col[b], col[a]];
+      }
+      if (!moved) break;
+    }
+    return col;
+  }
+
+  // ---- build the whole schematic for the current set of opened units ----
+  function build(openSet, reuse) {
+    const cut = SG.cut(openSet);
+    const shown = new Set([...cut.nodes, ...cut.containers]);
+    const links = cut.links.filter((l) => !l.nested);
+    const nestedN = cut.links.filter((l) => l.nested).length;
+    const ins = {}, outs = {}; for (const f of shown) { ins[f] = []; outs[f] = []; }
+    for (const l of links) { outs[l.a].push(l); ins[l.b].push(l); }
+    const isFrame = (f) => cut.containers.includes(f);
+    const rows = (f) => Math.max(ins[f].length, outs[f].length);
+    const chipH = (f) => HEAD + rows(f) * G + G / 2;
+    const estH = (f) => (isFrame(f) ? SG.kids(f).reduce((s, c) => s + estH(c) + G, FR_HEAD) : snap(chipH(f)));
+    const leavesIn = (f) => (isFrame(f) ? SG.kids(f).flatMap(leavesIn) : [f]);
+    const wBetween = (A, B) => { let s = 0; for (const l of links) if (SG.within(l.a, A) && SG.within(l.b, B)) s += l.n + l.declared; return s; };   // a declared reference counts double
+
+    // Layout tree. A level is the inside of the root or of an opened unit: columns of items.
+    const item = {};
+    function level(f, leftNb, rightNb) {
+      const kids = SG.kids(f), root = f === SG.root;
+      const total = kids.reduce((s, c) => s + estH(c) + G, 0);
+      // How many columns: as many as the longest chain of references needs or the height forces,
+      // but no more than fit across the window (an opened unit gets one fewer than the window holds).
+      const seed = root && reuse ? reuse.col : null;
+      const lay = SG.layers(kids, SG.linksAmong(kids)); const chain = 1 + Math.max(0, ...kids.map((c) => lay[c] || 0));
+      const fit = Math.max(1, Math.floor(stage.clientWidth / COL_W) - (root ? 0 : 1));
+      const room = Math.max(10 * G, stage.clientHeight - 3 * G - 4);
+      let k = seed ? 1 + Math.max(0, ...kids.map((c) => seed[c] || 0)) : Math.max(1, Math.min(kids.length, fit, Math.max(chain, Math.ceil(total / room))));
+      const cap = root ? room : Math.max(1.3 * total / k, ...kids.map(estH));
+      const memo = new Map(); const w = (a, b) => { const key = a + "|" + b; if (!memo.has(key)) memo.set(key, wBetween(a, b)); return memo.get(key); };
+      const lw = (a) => leftNb.reduce((s, n) => s + wBetween(n, a), 0), rw = (a) => rightNb.reduce((s, n) => s + wBetween(a, n), 0);
+      const col = assignColumns(kids, k, w, estH, cap, lw, rw, seed);
+      if (!seed) {
+        // A unit with no connection at this level has no reason to be anywhere: put it under the shortest column.
+        const linked = (c) => kids.some((d) => d !== c && (w(c, d) || w(d, c))) || lw(c) || rw(c);
+        const hh = Array(k).fill(0); const lone = kids.filter((c) => !linked(c));
+        for (const c of kids) if (linked(c)) hh[col[c]] += estH(c) + G;
+        if (lone.length < kids.length) for (const c of lone) { let b = -1; for (let j = 0; j < k; j++) if (hh[j] && (b < 0 || hh[j] < hh[b])) b = j; col[c] = b; hh[b] += estH(c) + G; }
+        else lone.forEach((c, i) => (col[c] = Math.min(k - 1, Math.floor(i * k / lone.length))));
+        // No empty columns: close the gaps.
+        const used = [...new Set(kids.map((c) => col[c]))].sort((a, b) => a - b); for (const c of kids) col[c] = used.indexOf(col[c]); k = Math.max(1, used.length);
+      }
+      const cols = Array.from({ length: k }, () => []);
+      const sorted = root && reuse ? [...kids].sort((a, b) => reuse.pos[a] - reuse.pos[b]) : kids;
+      for (const c of sorted) cols[col[c]].push(c);
+      const me = (item[f] = { f, frame: true, root, cols, k });
+      kids.forEach((c) => {
+        if (isFrame(c)) {
+          const j = col[c];
+          level(c, j > 0 ? cols[j - 1].flatMap(leavesIn) : leftNb, j < k - 1 ? cols[j + 1].flatMap(leavesIn) : rightNb);
+        } else item[c] = { f: c, frame: false };
+        item[c].parent = f; item[c].col = col[c];
+      });
+      return me;
+    }
+    const rootItem = level(SG.root, [], []);
+    // Channels: the gap to the left / right of every item. Two chips can be wired when the
+    // right-hand gap of the source is the left-hand gap of the target (it sits in the next column).
+    (function chan(it, L, R) {
+      it.L = L; it.R = R; if (!it.frame) return;
+      it.cols.forEach((c, j) => c.forEach((f) => chan(item[f], j === 0 ? L : it.f + "#" + j, j === it.k - 1 ? R : it.f + "#" + (j + 1))));
+    })(rootItem, null, null);
+
+    const wires = links.filter((l) => !item[l.a].frame && !item[l.b].frame && item[l.a].R && item[l.a].R === item[l.b].L);
+    const wired = new Set(wires);
+    const wiresOf = {}; for (const l of wires) { (wiresOf[l.a] ||= []).push([l, l.b]); (wiresOf[l.b] ||= []).push([l, l.a]); }
+
+    // ---- vertical pass: heights bottom-up, y top-down (x does not matter for y) ----
+    const ownRows = (f) => rows(f);                       // a frame's own pins sit in a band under its title
+    function sizeH(it) {
+      if (!it.frame) return (it.h = chipH(it.f));
+      it.colH = it.cols.map((c) => c.reduce((s, f) => s + snap(sizeH(item[f])) + G, -G));
+      it.inner = Math.max(G, ...it.colH);
+      it.top = it.root ? G : FR_HEAD + (ownRows(it.f) ? ownRows(it.f) * G + G / 2 : 0) + G / 2;
+      return (it.h = snap(it.top) + it.inner + (it.root ? G : G));
+    }
+    function placeY(it, y) {
+      it.y = y; if (!it.frame) return;
+      it.cols.forEach((c, j) => {
+        let yy = y + snap(it.top) + snap((it.inner - it.colH[j]) / 2) - (it.inner === it.colH[j] ? 0 : 0);
+        for (const f of c) { placeY(item[f], yy); yy += snap(item[f].h) + G; }
+      });
+    }
+    const vertical = () => { sizeH(rootItem); placeY(rootItem, 0); };
+    vertical();
+    // Order inside columns: sweep a few times, sorting by the mean height of wired partners.
+    const centre = (f) => item[f].y + item[f].h / 2;
+    const frames = Object.values(item).filter((it) => it.frame);
+    for (let sweep = 0; sweep < 10; sweep++) {
+      for (const it of frames) {
+        if (it.root && reuse) continue;
+        const order = sweep % 2 ? [...it.cols.keys()].reverse() : [...it.cols.keys()];
+        for (const j of order) {
+          const key = {};
+          for (const f of it.cols[j]) { const ps = leavesIn(f).flatMap((x) => (wiresOf[x] || []).filter(([, p]) => !SG.within(p, f)).map(([l, p]) => ({ y: centre(p), n: l.n }))); const n = ps.reduce((s, p) => s + p.n, 0); key[f] = n ? ps.reduce((s, p) => s + p.y * p.n, 0) / n : centre(f); }
+          it.cols[j].sort((a, b) => key[a] - key[b]);
+          vertical();
+        }
+      }
+    }
+    // Pin order on each side: wired pins first, in the order of what they reach; then off-page pins in tree order.
+    const pinY = new Map();   // link -> {ya, yb}
+    for (const f of shown) {
+      const it = item[f];
+      const rank = (l, other) => (wired.has(l) ? centre(other) : 1e6 + SG.index[other]);
+      ins[f].sort((p, q) => rank(p, p.a) - rank(q, q.a)); outs[f].sort((p, q) => rank(p, p.b) - rank(q, q.b));
+      const y0 = it.y + (it.frame ? FR_HEAD : HEAD) + G / 2;
+      ins[f].forEach((l, i) => { (pinY.get(l) || pinY.set(l, {}).get(l)).yb = y0 + i * G; });
+      outs[f].forEach((l, i) => { (pinY.get(l) || pinY.set(l, {}).get(l)).ya = y0 + i * G; });
+    }
+    // ---- tracks: each bent wire gets its own vertical lane in its channel, ordered to cross least ----
+    const chans = {};
+    for (const l of wires) { const p = pinY.get(l); (chans[item[l.a].R] ||= []).push({ l, y1: p.ya, y2: p.yb }); }
+    const inside = (y, a, b) => y > Math.min(a, b) + 0.5 && y < Math.max(a, b) - 0.5;
+    const cost = (i, j) => (inside(j.y1, i.y1, i.y2) ? 1 : 0) + (inside(i.y2, j.y1, j.y2) ? 1 : 0) + (Math.abs(i.y2 - j.y1) < 1 ? 6 : 0);   // i left of j
+    const lanes = {};
+    for (const id in chans) {
+      const bent = chans[id].filter((x) => Math.abs(x.y1 - x.y2) > 0.5);
+      bent.sort((p, q) => (p.y2 > p.y1 ? -p.y1 : p.y1 - 1e5) - (q.y2 > q.y1 ? -q.y1 : q.y1 - 1e5));
+      const total = (o) => { let t = 0; for (let i = 0; i < o.length; i++) for (let j = i + 1; j < o.length; j++) t += cost(o[i], o[j]); return t; };
+      let bestT = total(bent);
+      for (let pass = 0; pass < 12 && bestT > 0; pass++) {     // take one wire out, try it in every lane
+        let ch = false;
+        for (let i = 0; i < bent.length; i++) for (let j = 0; j < bent.length; j++) {
+          if (i === j) continue; const o = bent.slice(); const [x] = o.splice(i, 1); o.splice(j, 0, x);
+          const t = total(o); if (t < bestT) { bestT = t; bent.splice(0, bent.length, ...o); ch = true; }
+        }
+        if (!ch) break;
+      }
+      bent.forEach((x, i) => (x.lane = i)); lanes[id] = bent.length;
+    }
+    const chanW = (id) => (lanes[id] ? 2 * CH_PAD + (lanes[id] - 1) * STEP : 2 * CH_PAD - 8);
+
+    // ---- horizontal pass: widths bottom-up, x top-down ----
+    const pinLabel = (l, other) => SG.name(other);
+    const labelW = (l, other) => tw(pinLabel(l, other), "10.5px") + tw(" " + l.n, "10px") + 2;
+    const sideW = (f) => { let m = 0; const r = rows(f); for (let i = 0; i < r; i++) m = Math.max(m, (ins[f][i] ? labelW(ins[f][i], ins[f][i].a) : 0) + (outs[f][i] ? labelW(outs[f][i], outs[f][i].b) : 0)); return m; };
+    const headW = (f) => tw(SG.name(f), "650 12.5px") + (SG.kids(f).length ? tw("open · " + SG.kids(f).length, "10.5px") + 14 : SG.isExternal(f) ? tw("external", "10px") + 14 : SG.isActor(f) ? tw("actor", "10px") + 14 : 0);
+    function sizeW(it) {
+      if (!it.frame) return (it.w = Math.ceil(Math.max(96, sideW(it.f) + 14 + 22, headW(it.f) + 22)));
+      it.colW = it.cols.map((c) => { const ws = c.map((f) => sizeW(item[f])); const chipW = Math.max(0, ...c.filter((f) => !item[f].frame).map((f) => item[f].w)); c.forEach((f) => { if (!item[f].frame) item[f].w = chipW; }); return Math.max(0, ...ws); });
+      it.gap = it.cols.map((_, j) => (j ? chanW(it.f + "#" + j) : 0));
+      const pad = it.root ? 20 : FR_PAD;
+      return (it.w = Math.ceil(Math.max(pad * 2 + it.colW.reduce((s, x) => s + x, 0) + it.gap.reduce((s, x) => s + x, 0), it.root ? 0 : sideW(it.f) + 60, it.root ? 0 : tw(SG.name(it.f), "650 13px") + 120)));
+    }
+    const chanX = {};
+    function placeX(it, x) {
+      it.x = x; if (!it.frame) return;
+      let xx = x + (it.root ? 20 : FR_PAD);
+      it.cols.forEach((c, j) => {
+        if (j) { chanX[it.f + "#" + j] = xx; xx += it.gap[j]; }
+        for (const f of c) placeX(item[f], xx);
+        xx += it.colW[j];
+      });
+    }
+    sizeW(rootItem); placeX(rootItem, 0);
+    return { cut, shown, links, wires, wired, ins, outs, item, rootItem, pinY, chans, chanX, nestedN, isFrame };
+  }
+
+  // ---- draw ----
+  let again = false;
+  let S = null, zoom = 1;        // current schematic, and how much it is enlarged
+  const keyOf = new Map();
+  function draw() {
+    if (!base) { const b = build(new Set()); const pos = {}; b.rootItem.cols.forEach((c) => c.forEach((f, i) => (pos[f] = i))); const col = {}; for (const f of SG.kids(SG.root)) col[f] = b.item[f].col; base = { col, pos }; }
+    S = build(open, base);
+    const { item, ins, outs, pinY, wired } = S;
+    keyOf.clear(); S.links.forEach((l, i) => keyOf.set(l, i));
+    const out = [];
+    const tog = (f, x, y, isOpen) => `<text class="tog" data-open="${esc(f)}" x="${x}" y="${y}" text-anchor="end">${isOpen ? "close ×" : "open · " + SG.kids(f).length}</text>`;
+    const pins = (f, it) => {
+      let s = "";
+      const side = (list, isIn) => list.forEach((l) => {
+        const other = isIn ? l.a : l.b, y = isIn ? pinY.get(l).yb : pinY.get(l).ya;
+        const edge = isIn ? it.x : it.x + it.w, dir = isIn ? -1 : 1, tip = edge + dir * PIN;
+        const men = !l.declared, w = wired.has(l), c = SD.color(other);
+        let g = `<line class="lead" x1="${edge}" y1="${y}" x2="${tip}" y2="${y}"/>`;
+        if (!w) {   // off-page connector: a flag that points the way the reference goes, in the other unit's color
+          const a = isIn ? tip - FLAG : tip, b = a + FLAG, m = b - 4;
+          g += `<path d="M${a} ${y - 4}H${m}L${b} ${y}L${m} ${y + 4}H${a}Z" fill="${men ? "#fff" : c}" stroke="${c}" stroke-width="1.2"/>`;
+        }
+        const lw = tw(SG.name(other), "10.5px") + tw(" " + l.n, "10px") + 10;
+        g += `<rect class="hit" x="${isIn ? tip - (w ? 0 : FLAG) : edge - lw}" y="${y - G / 2}" width="${lw + PIN + (w ? 0 : FLAG)}" height="${G}"/>`;
+        g += `<text x="${isIn ? edge + 7 : edge - 7}" y="${y + 3.6}" text-anchor="${isIn ? "start" : "end"}">${esc(SG.name(other))}<tspan class="c"> ${l.n}</tspan></text>`;
+        s += `<g class="pin${men ? " men" : ""}" data-k="${keyOf.get(l)}">${g}</g>`;
+      });
+      side(ins[f], true); side(outs[f], false); return s;
+    };
+    (function walk(it) {
+      if (it.frame) {
+        if (!it.root) {
+          const f = it.f;
+          out.push(`<g class="frame" data-f="${esc(f)}"><rect class="body" x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="5" fill="${SG.tint(f, 0.07)}"/><rect class="head" x="${it.x + 0.6}" y="${it.y + 0.6}" width="${it.w - 1.2}" height="${FR_HEAD - 3}" rx="4" fill="${SG.tint(f, 0.22)}"/><text class="nm" data-src="${esc(f)}" x="${it.x + 10}" y="${it.y + 16}">${esc(SG.name(f))}</text>${tog(f, it.x + it.w - 10, it.y + 15.5, true)}${pins(f, it)}</g>`);
+        }
+        it.cols.forEach((c) => c.forEach((f) => walk(item[f])));
+      } else {
+        const f = it.f, kids = SG.kids(f).length, ext = SG.isExternal(f), act = SG.isActor(f);
+        out.push(`<g class="chip${ext ? " ext" : ""}" data-f="${esc(f)}"><rect class="body" x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="${act ? 11 : 3}"/><path d="M${it.x + 0.6} ${it.y + 3}a3 3 0 0 1 3 -2.4H${it.x + it.w - 3.6}a3 3 0 0 1 3 2.4V${it.y + 5}H${it.x + 0.6}Z" fill="${SD.color(f)}" ${act ? 'opacity="0"' : ""}/>${act ? `<circle cx="${it.x + 11}" cy="${it.y + 13.5}" r="3.5" fill="${SD.color(f)}"/>` : ""}<text class="nm" data-src="${esc(f)}" x="${it.x + (act ? 19 : 8)}" y="${it.y + 17.5}">${esc(SG.name(f))}</text>${kids ? tog(f, it.x + it.w - 8, it.y + 17, false) : ext || act ? `<text class="tag" x="${it.x + it.w - 8}" y="${it.y + 17}" text-anchor="end">${ext ? "external" : "actor"}</text>` : ""}<line class="hline" x1="${it.x + 1}" x2="${it.x + it.w - 1}" y1="${it.y + HEAD - 2}" y2="${it.y + HEAD - 2}"/>${pins(f, it)}</g>`);
+      }
+    })(S.rootItem);
+    // wires
+    const wsvg = [];
+    for (const id in S.chans) for (const x of S.chans[id]) {
+      const l = x.l, A = item[l.a], B = item[l.b], x1 = A.x + A.w + PIN, x2 = B.x - PIN, y1 = x.y1, y2 = x.y2;
+      let d;
+      if (x.lane == null) d = `M${x1} ${y1}H${x2}`;
+      else { const t = S.chanX[id] + CH_PAD + x.lane * STEP, r = Math.min(4, Math.abs(y2 - y1) / 2), s = y2 > y1 ? 1 : -1; d = `M${x1} ${y1}H${t - r}Q${t} ${y1} ${t} ${y1 + s * r}V${y2 - s * r}Q${t} ${y2} ${t + r} ${y2}H${x2}`; }
+      const sw = (1.1 + Math.min(2.6, Math.sqrt(l.n) * 0.62)).toFixed(2);
+      wsvg.push(`<g class="wire${l.declared ? "" : " men"}" data-k="${keyOf.get(l)}"><path class="w" d="${d}" stroke="${SD.color(l.a)}" stroke-width="${sw}" stroke-opacity="0.85"/><path class="hit" d="${d}"/></g>`);
+    }
+    // A small schematic is drawn larger (up to 1.7x) and centred instead of sitting in a corner of an empty page.
+    const cw = stage.clientWidth - 2, ch = stage.clientHeight - 4;
+    zoom = Math.max(1, Math.min(1.7, cw / S.rootItem.w, ch / S.rootItem.h));
+    const W = Math.max(S.rootItem.w, cw / zoom), H = Math.max(S.rootItem.h, ch / zoom);
+    const ox = Math.max(0, Math.floor((W - S.rootItem.w) / 2)), oy = Math.max(0, Math.floor((H - S.rootItem.h) / 3));
+    const none = !S.cut.nodes.length ? `${esc(SG.name(SG.root))} has no units in this layer, so there is nothing to draw.` : !S.links.length ? "This layer states no connections between these units, so there are no pins or wires to draw." : "";
+    legend();
+    // The legend can wrap to another line; if that changed the room left for the drawing, lay it out again.
+    const before = stage.clientHeight; fitStage(); if (stage.clientHeight !== before && !again) { again = true; base = null; draw(); again = false; return; }
+    stage.innerHTML = `<svg id="svg" width="${W * zoom}" height="${H * zoom}" viewBox="${-ox} ${-oy} ${W} ${H}">${wsvg.join("")}${out.join("")}${none ? `<text x="${S.rootItem.w / 2}" y="${S.rootItem.h + 14}" text-anchor="middle" font-size="12" fill="#6b6b70">${none}</text>` : ""}</svg>`;
+  }
+
+  function legend() {
+    const nW = S.wires.length, nS = S.links.length - nW, men = S.links.filter((l) => !l.declared).length;
+    const flag = (fill) => `<svg width="22" height="10"><line x1="0" y1="5" x2="10" y2="5" stroke="#33343a" stroke-width="1.2" ${fill ? "" : 'stroke-dasharray="2 2"'}/><path d="M10 1H15L19 5L15 9H10Z" fill="${fill ? "#7b7b84" : "#fff"}" stroke="#7b7b84" stroke-width="1.2"/></svg>`;
+    const line = (dash) => `<svg width="26" height="10"><line x1="0" y1="5" x2="26" y2="5" stroke="#7b7b84" stroke-width="2.2" ${dash ? 'stroke-dasharray="4 3"' : ""}/></svg>`;
+    const refsOn = S.wires.reduce((t, l) => t + l.n, 0), refsAll = S.links.reduce((t, l) => t + l.n, 0);
+    const shown = S.cut.nodes, hasExt = shown.some(SG.isExternal), hasAct = shown.some(SG.isActor), dec = S.links.length - men;
+    const sp = (x) => `<span>${x}</span>`;
+    const row1 = [`${SD.label("source")} <b>chip</b> = unit`];
+    if (S.links.length) row1.push("<b>left pins</b> = who refers to it", "<b>right pins</b> = what it refers to", "pin label = the other unit + its references");
+    if (nW) row1.push(`${line(false)} <b>wire</b> = the other end is in the next column`);
+    if (nS) row1.push(`${flag(true)} <b>off-page connector</b> = it is further away (hover finds it)`);
+    const row2 = [`${SD.label("computed")} ` + (S.links.length ? `<b>${S.links.length}</b> connection${S.links.length > 1 ? "s" : ""}: <b>${nW}</b> as wires (${Math.round(100 * refsOn / refsAll)}% of references), <b>${nS}</b> off-page` : `<b>${shown.length}</b> unit${shown.length === 1 ? "" : "s"}, no connections between them in this layer`)];
+    if (dec) row2.push(`${line(false)}${nS ? flag(true) : ""} declared in <code>connects_to</code> (${dec})`);
+    if (men) row2.push(`${line(true)}${nS ? flag(false) : ""} mentioned in prose only (${men})`);
+    row2.push("color = top-level unit");
+    if (hasExt) row2.push("dashed chip = external system"); if (hasAct) row2.push("rounded chip = actor");
+    if (S.links.length) row2.push(`<span title="Columns are chosen by local search so that the most references run from one column to the next (a declared reference counts double).">column: a unit sits left of what it mostly uses</span>`);
+    if (S.nestedN) row2.push(`<span title="A reference between an opened unit and one of its own children has no pin.">${S.nestedN} parent–child not drawn</span>`);
+    if (open.size) row2.push(`<a id="closeall">close all</a>`);
+    document.getElementById("legend").innerHTML = `<div class="row">${row1.map(sp).join("")}</div><div class="row">${row2.map(sp).join("")}</div>`;
+  }
+
+  // ---- interaction ----
+  const tip = document.getElementById("tip");
+  const showTip = (html, ev) => { tip.innerHTML = html; tip.style.display = "block"; const r = tip.getBoundingClientRect(); tip.style.left = Math.min(ev.clientX + 14, innerWidth - r.width - 8) + "px"; tip.style.top = Math.min(ev.clientY + 16, innerHeight - r.height - 8) + "px"; };
+  const clearHl = () => { const svg = document.getElementById("svg"); if (!svg) return; svg.classList.remove("hl"); svg.querySelectorAll(".on,.me").forEach((n) => n.classList.remove("on", "me")); tip.style.display = "none"; };
+  const mark = (ks, chips, me) => {
+    const svg = document.getElementById("svg"); svg.classList.add("hl");
+    for (const k of ks) svg.querySelectorAll(`[data-k="${k}"]`).forEach((n) => n.classList.add("on"));
+    for (const f of chips) svg.querySelectorAll(`[data-f="${CSS.escape(f)}"]`).forEach((n) => n.classList.add("on"));
+    if (me) svg.querySelectorAll(`[data-f="${CSS.escape(me)}"]`).forEach((n) => n.classList.add("me"));
+  };
+  let last = null;
+  stage.addEventListener("mousemove", (ev) => {
+    const k = ev.target.closest("[data-k]"), nm = ev.target.closest(".nm,.body,.head,.hline,.tag"), g = ev.target.closest("[data-f]");
+    const id = k ? "k" + k.dataset.k : nm && g ? "f" + g.dataset.f : null;
+    if (id === last) { if (id && k) { tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = Math.min(ev.clientY + 16, innerHeight - tip.offsetHeight - 8) + "px"; } return; }
+    last = id; clearHl(); if (!id) return;
+    if (k) {
+      const l = S.links[+k.dataset.k]; mark([k.dataset.k], [l.a, l.b]);
+      showTip(`<div class="fq">${esc(SD.short(l.a))} → ${esc(SD.short(l.b))}</div><div class="m">${l.n} reference${l.n > 1 ? "s" : ""}: ${l.declared} declared, ${l.mentioned} mentioned · ${S.wired.has(l) ? "wire" : "off-page connector"}</div><div class="m">click for the sentences</div>`, ev);
+    } else {
+      const f = g.dataset.f; const mine = S.links.filter((l) => l.a === f || l.b === f);
+      mark(mine.map((l) => keyOf.get(l)), [f, ...mine.map((l) => (l.a === f ? l.b : l.a))], f);
+      showTip(`<div class="fq">${esc(SD.short(f))}</div><div class="txt">${esc(SG.summary(f))}</div><div class="m">${S.ins[f].length} units refer to it · it refers to ${S.outs[f].length} · click the name for its source</div>`, ev);
+      // keep the chip's pins visible: put the note above the chip, else below it, else beside it
+      const r = g.querySelector("rect.body").getBoundingClientRect(), t = tip.getBoundingClientRect(), top0 = stage.getBoundingClientRect().top;
+      const x = Math.max(8, Math.min(r.left, innerWidth - t.width - 8));
+      if (r.top - t.height - 6 >= top0) { tip.style.left = x + "px"; tip.style.top = r.top - t.height - 6 + "px"; }
+      else if (r.bottom + 6 + t.height <= innerHeight) { tip.style.left = x + "px"; tip.style.top = r.bottom + 6 + "px"; }
+      else { tip.style.left = (r.right + 30 + t.width <= innerWidth ? r.right + 30 : Math.max(8, r.left - t.width - 30)) + "px"; tip.style.top = Math.max(top0, Math.min(ev.clientY, innerHeight - t.height - 8)) + "px"; }
+    }
+  });
+  stage.addEventListener("mouseleave", () => { last = null; clearHl(); });
+  const setUrl = () => { const u = new URLSearchParams(location.search); open.size ? u.set("open", [...open].join(",")) : u.delete("open"); const q = u.toString().replace(/%2C/g, ","); history.replaceState(null, "", q ? "?" + q : location.pathname); };
+  const setOpen = (f) => {
+    if (open.has(f)) { for (const x of [...open]) if (SG.within(x, f)) open.delete(x); } else open.add(f);
+    setUrl();
+    last = null; draw(); reveal(f);
+  };
+  const reveal = (f) => {
+    const it = S.item[f]; if (it) { const [ox, oy] = document.getElementById("svg").getAttribute("viewBox").split(" ").map(Number); stage.scrollTo({ left: Math.max(0, (it.x - ox) * zoom - 220), top: Math.max(0, (it.y - oy) * zoom - 40) }); }
+  };
+  stage.addEventListener("click", (ev) => {
+    const t = ev.target.closest("[data-open]"); if (t) return setOpen(t.dataset.open);
+    const k = ev.target.closest("[data-k]"); if (k) { const l = S.links[+k.dataset.k]; SD.panel.close?.(); return SG.showLink(l.a, l.b); }
+    const n = ev.target.closest("[data-src]"); if (n) { SG.hideLink(); return SD.panel.open(n.dataset.src); }
+    SG.hideLink();
+  });
+  document.getElementById("legend").addEventListener("click", (ev) => { if (ev.target.id === "closeall") { open.clear(); setUrl(); draw(); } });
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { fitStage(); base = null; draw(); }, 150); });
+
+  fitStage(); draw(); if (open.size) reveal([...open][0]);
+  window.M05 = { S: () => S };   // for checking in the console
+})();
+</script>
+</body>
+</html>

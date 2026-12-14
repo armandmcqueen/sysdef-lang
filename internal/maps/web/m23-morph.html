@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M23 · Morphing layouts</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  body { overflow: hidden; }
+  .bar { height: 44px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; flex: none; }
+  .seg button { border: 0; border-right: 1px solid var(--line); background: var(--panel); padding: 5px 13px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; transition: background 150ms, color 150ms; }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { background: var(--line-soft); }
+  .seg button.on { background: var(--ink); color: #fff; font-weight: 600; }
+  .seg button kbd { font-family: var(--mono); font-size: 10px; opacity: 0.55; margin-right: 5px; }
+  #read { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #read b { color: var(--ink); }
+  #read .sum { font-family: var(--serif); font-size: 14px; color: var(--ink); }
+  #read .cnt { color: var(--muted); margin-left: 6px; }
+  #read .pin { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 5px; margin-right: 6px; cursor: pointer; }
+  #stage { position: relative; height: calc(100vh - 43px - 45px); overflow: auto; }
+  svg { display: block; width: 100%; user-select: none; }
+  svg.moving { pointer-events: none; }
+
+  .tm { stroke-width: 1.3; cursor: pointer; transition: opacity 150ms; }
+  .km { cursor: pointer; transition: opacity 150ms; }
+  .lab text { font-size: 12px; font-weight: 600; fill: var(--ink); pointer-events: none; }
+  .lab, .klab { transition: opacity 150ms; }
+  .klab { font-size: 10.5px; fill: #2a2a2e; pointer-events: none; }
+  .lk { fill: none; transition: opacity 150ms; pointer-events: none; }
+  .hit { fill: none; stroke: transparent; cursor: pointer; pointer-events: stroke; }
+  .chrome { pointer-events: none; }
+  .chrome text { fill: var(--muted); font-size: 11px; }
+  .chrome .cap { font-size: 11.5px; }
+  .chrome .col { font-size: 11px; fill: var(--ink); transition: opacity 150ms; }
+  .chrome .rail { fill: none; stroke: #d9d5cb; stroke-width: 1; }
+  .chrome .band { fill: #f1eee6; }
+  .chrome .depth { font-family: var(--mono); font-size: 10.5px; fill: var(--faint); }
+  .chrome .grid { stroke: #ebe7de; stroke-width: 1; }
+  .chrome .diag { fill: #f6f3ec; }
+
+  svg.focus .lk { opacity: 0.05; }
+  svg.focus .lk.lit { opacity: 1; }
+  svg.focus:not(.v-matrix) .lk.lit { stroke-opacity: 0.85; }
+  svg.focus .dim { opacity: 0.16; }
+  svg.focus .col.dim { opacity: 0.3; }
+  .tm.pinned { stroke-width: 2.6; }
+
+  .key23 { position: fixed; right: 22px; bottom: 14px; width: 318px; background: rgba(255,255,255,0.93); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px 10px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+  .key23 .h { margin-bottom: 4px; cursor: pointer; display: flex; justify-content: space-between; color: var(--ink); font-weight: 600; }
+  .key23 .h .tg { color: var(--faint); font-weight: 400; }
+  .chrome .sum { font-family: var(--serif); font-size: 13px; fill: var(--muted); }
+  .key23.shut p { display: none; }
+  .key23.shut .h { margin-bottom: 0; }
+  .note { padding: 40px; color: var(--muted); font-size: 14px; }
+  .key23 p { margin: 3px 0 0; }
+  .key23 b { color: var(--ink); font-weight: 600; }
+  .key23 .sw { display: inline-block; vertical-align: -1px; width: 22px; height: 0; border-top: 2px solid #777; margin-right: 3px; }
+  .key23 .sw.dash { border-top-style: dashed; }
+  .key23 .bx { display: inline-block; vertical-align: -2px; width: 11px; height: 11px; border: 1.3px solid #8a8a8f; border-radius: 2px; margin-right: 3px; background: rgba(138,138,143,0.15); }
+  .key23 .bx.ext { border-style: dashed; }
+  .key23 .bx.act { border-radius: 6px; }
+  .tip { position: fixed; z-index: 40; pointer-events: none; background: var(--ink); color: #fff; font-size: 11.5px; padding: 3px 7px; border-radius: 4px; white-space: nowrap; display: none; }
+</style>
+</head>
+<body>
+<div class="bar"><div class="seg" id="seg"></div><div id="read"></div></div>
+<div id="stage"><svg id="svg"></svg><div class="key23" id="legend"></div></div>
+<div class="tip" id="tip"></div>
+<script src="vendor/d3.min.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M23 · Morphing layouts", "One set of marks, four arrangements: watching a unit travel from tree to cake to matrix to circle ties the four readings together.", ["source", "computed"]);
+  SD.wire();
+
+  const VIEWS = [["tree", "Ownership tree"], ["cake", "Layer cake"], ["matrix", "Matrix"], ["circle", "Circle"]];
+  const qs = new URLSearchParams(location.search);
+  const state = { view: VIEWS.some((v) => v[0] === qs.get("view")) ? qs.get("view") : "tree", pin: null, hover: null };
+
+  // ---- the marks: the root's direct parts ("tops"), the units each owns ("kids"),
+  // ---- and one mark per directed connection between two tops.
+  const cut = SG.cut(new Set());
+  const tops = cut.nodes;                                    // tree order
+  const kids = tops.flatMap((t) => SG.kids(t));
+  const links = cut.links.filter((l) => !l.nested);
+  const ROOT = SG.name(SG.root);
+  if (!tops.length) { document.getElementById("stage").innerHTML = `<div class="note">${SD.esc(ROOT)} owns no units in this layer, so there is nothing to arrange.</div>`; document.getElementById("seg").remove(); return; }
+  const maxN = Math.max(1, ...links.map((l) => l.n));
+  const maxKids = Math.max(0, ...tops.map((t) => SG.kids(t).length));
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const deeper = SG.nodes.length - tops.length - kids.length;
+  const depth = SG.layers(tops, links);                      // 0 = uses nothing else shown
+  const maxDepth = Math.max(...tops.map((t) => depth[t]));
+  // Cake order (also the matrix order): deepest users at the top, depth 0 at the bottom.
+  const cakeOrder = [...tops].sort((a, b) => depth[b] - depth[a] || SG.index[a] - SG.index[b]);
+  const cakeIdx = Object.fromEntries(cakeOrder.map((f, i) => [f, i]));
+  const isDown = (l) => depth[l.a] > depth[l.b];
+  const nDown = links.filter(isDown).length, nUp = links.length - nDown;
+  if (qs.get("focus") && (tops.includes(qs.get("focus")) || kids.includes(qs.get("focus")))) state.pin = qs.get("focus");
+
+  const svg = d3.select("#svg");
+  const gChrome = svg.append("g");
+  const gLinks = svg.append("g");
+  const gHits = svg.append("g");
+  const gKids = svg.append("g");
+  const gTops = svg.append("g");
+  const gLabs = svg.append("g");
+  const chrome = Object.fromEntries(VIEWS.map(([v]) => [v, gChrome.append("g").attr("class", "chrome").style("opacity", 0)]));
+
+  const lk = gLinks.selectAll("path").data(links).join("path").attr("class", "lk")
+    .attr("stroke", (l) => SD.color(l.a)).attr("stroke-dasharray", (l) => (l.declared ? null : "4 3"));
+  const hit = gHits.selectAll("path").data(links).join("path").attr("class", "hit");
+  const km = gKids.selectAll("rect").data(kids).join("rect").attr("class", "km").attr("stroke", (f) => SD.color(f));
+  const tm = gTops.selectAll("rect").data(tops).join("rect").attr("class", "tm")
+    .attr("fill", (f) => SG.tint(f, 0.16)).attr("stroke", (f) => SD.color(f)).attr("stroke-dasharray", (f) => (SG.isExternal(f) && !SG.isActor(f) ? "3 2" : null));
+  const klab = gLabs.selectAll("text.klab").data(kids).join("text").attr("class", "klab").attr("dy", "0.35em").attr("text-anchor", "middle").text((f) => SG.name(f));
+  const lab = gLabs.selectAll("g.lab").data(tops).join("g").attr("class", "lab");
+  lab.append("text").attr("dy", "0.35em").attr("text-anchor", "middle").text((f) => SG.name(f));
+  // Measured once: labels are always centre-anchored and placed by their real width,
+  // so a label can slide between "inside the box", "left of the row" and "outside the ring".
+  const tw = {}; lab.each(function (f) { tw[f] = this.firstChild.getComputedTextLength(); });
+  const widest = Math.max(...tops.map((f) => tw[f]));
+  const kw = {}; klab.each(function (f) { kw[f] = this.getComputedTextLength(); });
+
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const curve = (x0, y0, ax, ay, bx, by, x1, y1) => `M${r1(x0)},${r1(y0)}C${r1(ax)},${r1(ay)} ${r1(bx)},${r1(by)} ${r1(x1)},${r1(y1)}`;
+  // Line width grows with the square root of the count; the busiest connection in view is capped.
+  const thickK = Math.min(0.9, 4 / Math.sqrt(maxN));
+  const thick = (l) => 0.8 + thickK * Math.sqrt(l.n);
+  const quiet = links.length > 60 ? 0.22 : links.length > 20 ? 0.34 : 0.5;   // fewer lines can afford to be darker
+  let need = {};
+
+  // ---- the four arrangements. Each returns where every mark sits:
+  //   top[f]  {x, y, w, h, rx, lx, ly, la}   (lx, ly = label centre, la = label rotation)
+  //   kid[f]  {x, y, w, h, rx, chip}
+  //   link(l) {d, sw, so}                    (path, stroke width, stroke opacity)
+  let W, H, geo, cell;
+  function layout() {
+    const box = document.getElementById("stage").getBoundingClientRect();
+    W = box.width; H = box.height;
+    geo = { tree: tree(), cake: cake(), matrix: matrix(), circle: circle() };
+  }
+
+  function tree() {
+    const X0 = 172, MW = Math.max(110, Math.ceil(widest) + 26), MH = 22, CX0 = X0 + MW + 24, maxX = W - 28, top = {}, kid = {}, rails = [];
+    let line = 0; const place = [];
+    for (const f of tops) {
+      const first = line; let x = CX0;
+      for (const k of SG.kids(f)) { const w = kw[k] + 14; if (x + w > maxX) { line++; x = CX0 + 16; } place.push({ k, line, x, w }); x += w + 6; }
+      top[f] = { line: first, last: line }; line++;
+    }
+    // Rows fill the window when they can; past that the page scrolls rather than squeezing text.
+    const lineH = Math.max(24, Math.min(34, (H - 40) / line)), y0 = Math.max(26, Math.min(70, (H - line * lineH) / 2)) + lineH / 2 - 4;
+    need.tree = y0 + line * lineH;
+    const Y = (i) => y0 + i * lineH;
+    for (const f of tops) {
+      const y = Y(top[f].line), actor = SG.isActor(f);
+      Object.assign(top[f], { x: X0, y: y - MH / 2, w: MW, h: MH, rx: actor ? MH / 2 : 4, lx: X0 + 11 + tw[f] / 2, ly: y, la: 0, cy: y });
+    }
+    for (const p of place) kid[p.k] = { x: p.x, y: Y(p.line) - 9, w: p.w, h: 18, rx: 3, chip: true, line: p.line };
+    // Ownership rails: a line from each part through the chips it owns.
+    for (const f of tops) {
+      const ks = SG.kids(f); if (!ks.length) continue;
+      const t = top[f]; let d = "";
+      for (let ln = t.line; ln <= t.last; ln++) {
+        const on = ks.filter((k) => kid[k].line === ln); if (!on.length) continue;
+        const end = kid[on[on.length - 1]].x;
+        d += ln === t.line ? `M${X0 + MW},${r1(Y(ln))}H${r1(end)}` : `M${CX0 - 12},${r1(Y(t.line))}V${r1(Y(ln))}H${r1(end)}`;
+      }
+      rails.push(d);
+    }
+    const link = (l) => {
+      const ya = top[l.a].cy, yb = top[l.b].cy, b = Math.min(18 + 0.2 * Math.abs(ya - yb), (X0 - 16) / 0.75);
+      return { d: curve(X0, ya, X0 - b, ya, X0 - b, yb, X0, yb), sw: thick(l), so: quiet };
+    };
+    return { top, kid, link, rails, X0, CX0, y0, lineH };
+  }
+
+  function cake() {
+    const BW = Math.max(150, Math.ceil(widest) + 34 + maxKids * 10), MH = 22, cx = W / 2, top = {}, kid = {}, bands = [];
+    const gap = 4, rowH = Math.max(25, Math.min(38, (H - 60 - gap * maxDepth) / tops.length));
+    const total = rowH * tops.length + gap * maxDepth, yTop = Math.max(40, Math.min(90, (H - total) / 2 + 8));
+    need.cake = yTop + total + 14;
+    const xl = cx - BW / 2 - 40, xr = cx + BW / 2 + 12;      // band edges: where arcs attach
+    let y = yTop, prev = null;
+    for (const f of cakeOrder) {
+      if (prev !== null && depth[f] !== prev) y += gap;
+      if (depth[f] !== prev) bands.push({ d: depth[f], y0: y, y1: y }); prev = depth[f];
+      const cy = y + rowH / 2; bands[bands.length - 1].y1 = y + rowH;
+      top[f] = { x: cx - BW / 2, y: cy - MH / 2, w: BW, h: MH, rx: SG.isActor(f) ? MH / 2 : 4, lx: cx - BW / 2 + 11 + tw[f] / 2, ly: cy, la: 0, cy };
+      const ks = SG.kids(f); ks.forEach((k, i) => { kid[k] = { x: cx + BW / 2 - 10 - (ks.length - i) * 10 + 3, y: cy - 3.5, w: 7, h: 7, rx: 3.5 }; });
+      y += rowH;
+    }
+    const link = (l) => {
+      const ya = top[l.a].cy, yb = top[l.b].cy, b = Math.min(22 + 0.5 * Math.abs(ya - yb), (xl - 16) / 0.75), down = isDown(l), x = down ? xr : xl, s = down ? 1 : -1;
+      return { d: curve(x, ya, x + s * b, ya, x + s * b, yb, x, yb), sw: thick(l), so: quiet + 0.02 };
+    };
+    return { top, kid, link, bands, xl, xr, cx, yTop };
+  }
+
+  function matrix() {
+    const n = tops.length, head = Math.ceil(widest * 0.79) + 22;              // room for the slanted column names
+    const c = Math.max(20, Math.min(44, Math.floor((H - head - 24) / n))); cell = c;
+    const ox = Math.max(Math.ceil(widest) + 24, Math.round((W - n * c) / 2) - 40), oy = Math.max(head, Math.min(head + 50, Math.round((H - n * c) / 2 + head / 2))), top = {}, kid = {};
+    need.matrix = oy + n * c + 16;
+    for (const f of tops) {
+      const i = cakeIdx[f], x = ox + i * c, y = oy + i * c;
+      top[f] = { x: x + 1, y: y + 1, w: c - 2, h: c - 2, rx: 3, lx: ox - 9 - tw[f] / 2, ly: y + c / 2, la: 0 };
+      const ks = SG.kids(f), per = Math.max(2, Math.ceil(Math.sqrt(maxKids))), s = (c - 8) / per;
+      ks.forEach((k, j) => { kid[k] = { x: x + 4 + (j % per) * s + 0.4, y: y + 4 + Math.floor(j / per) * s + 0.4, w: s - 0.8, h: s - 0.8, rx: 1 }; });
+    }
+    // A connection becomes a cell: the same path, now a short fat horizontal stroke.
+    const link = (l) => {
+      const i = cakeIdx[l.a], j = cakeIdx[l.b], x0 = ox + j * c + 2, x1 = ox + (j + 1) * c - 2, y = oy + i * c + c / 2, t = (x1 - x0) / 3;
+      return { d: curve(x0, y, x0 + t, y, x1 - t, y, x1, y), sw: c - 4, so: 0.22 + 0.78 * Math.sqrt(l.n / maxN) };
+    };
+    return { top, kid, link, ox, oy, c };
+  }
+
+  function circle() {
+    const cx = W / 2, cy = H / 2, R = Math.max(80, Math.min(H / 2 - (widest + 26), 290, 110 + tops.length * 12)), top = {}, kid = {};
+    const wt = (f) => 2 + SG.kids(f).length, total = d3.sum(tops, wt);
+    // Tree order, clockwise. The turn is offset so the parts outside the system (last in tree
+    // order, with the longest names) land on the left, where there is room for them.
+    const outside = tops.filter((f) => SG.isExternal(f) || SG.isActor(f)), outW = d3.sum(outside, wt);
+    let acc = Math.PI + (outW / total) * Math.PI;             // start angle (radians, 0 = right, clockwise)
+    const ang = {};
+    for (const f of tops) {
+      const span = (wt(f) / total) * 2 * Math.PI, a = acc + span / 2; ang[f] = a; acc += span;
+      const px = cx + R * Math.cos(a), py = cy + R * Math.sin(a), flip = Math.cos(a) < 0, lr = R + 13 + tw[f] / 2;
+      top[f] = { x: px - 7, y: py - 7, w: 14, h: 14, rx: 7, lx: cx + lr * Math.cos(a), ly: cy + lr * Math.sin(a), la: (a * 180) / Math.PI + (flip ? 180 : 0) };
+      const ks = SG.kids(f), rk = R - 19, step = Math.min(9.5 / rk, (span * 0.86) / Math.max(1, ks.length));
+      ks.forEach((k, i) => { const ka = a + (i - (ks.length - 1) / 2) * step; kid[k] = { x: cx + rk * Math.cos(ka) - 3.5, y: cy + rk * Math.sin(ka) - 3.5, w: 7, h: 7, rx: 3.5 }; });
+    }
+    // Names lie flat when neighbours leave room for that; on a crowded ring they turn to point outward.
+    const flat = tops.map((f) => { const a = ang[f]; return { f, x: cx + (R + 19 + tw[f] / 2) * Math.cos(a), y: cy + (R + 20) * Math.sin(a) }; });
+    const fits = flat.every((p, i) => flat.every((q, j) => j <= i || Math.abs(p.y - q.y) >= 16 || Math.abs(p.x - q.x) >= (tw[p.f] + tw[q.f]) / 2 + 10));
+    if (fits) for (const p of flat) Object.assign(top[p.f], { lx: p.x, ly: p.y, la: 0 });
+    const r0 = R - 31, rc = r0 * 0.3;
+    const link = (l) => {
+      const a = ang[l.a], b = ang[l.b];
+      return { d: curve(cx + r0 * Math.cos(a), cy + r0 * Math.sin(a), cx + rc * Math.cos(a), cy + rc * Math.sin(a), cx + rc * Math.cos(b), cy + rc * Math.sin(b), cx + r0 * Math.cos(b), cy + r0 * Math.sin(b)), sw: thick(l), so: quiet + 0.08 };
+    };
+    return { top, kid, link, cx, cy, R };
+  }
+
+  // ---- per-arrangement furniture (rails, bands, grid, captions). It fades; marks move.
+  function drawChrome() {
+    for (const v in chrome) chrome[v].selectAll("*").remove();
+    const t = geo.tree, c = geo.cake, m = geo.matrix, o = geo.circle;
+    chrome.tree.selectAll("path").data(t.rails).join("path").attr("class", "rail").attr("d", (d) => d);
+    chrome.tree.append("text").attr("class", "cap").attr("x", t.X0).attr("y", t.y0 - t.lineH / 2 - 5).text(ROOT + " owns");
+    const room = Math.floor((W - t.CX0 - 370) / 6.3);
+    if (room > 30) chrome.tree.selectAll("text.sum").data(tops.filter((f) => !SG.kids(f).length && SG.summary(f))).join("text").attr("class", "sum").attr("x", t.CX0).attr("y", (f) => t.top[f].cy).attr("dy", "0.35em")
+      .text((f) => { const x = SG.summary(f); return x.length > room ? x.slice(0, room - 1).replace(/\s+\S*$/, "") + "…" : x; });
+    if (kids.length) chrome.tree.append("text").attr("class", "cap").attr("x", t.CX0).attr("y", t.y0 - t.lineH / 2 - 5).text("which own");
+    if (links.length) chrome.tree.append("text").attr("class", "cap").attr("x", t.X0 - 12).attr("y", t.y0 - t.lineH / 2 - 5).attr("text-anchor", "end").text("connections");
+
+    chrome.cake.selectAll("rect").data(c.bands).join("rect").attr("class", "band").attr("x", c.xl).attr("width", c.xr - c.xl).attr("y", (b) => b.y0).attr("height", (b) => b.y1 - b.y0).attr("rx", 4);
+    chrome.cake.selectAll("text.depth").data(c.bands).join("text").attr("class", "depth").attr("x", c.xl + 20).attr("text-anchor", "middle").attr("y", (b) => (b.y0 + b.y1) / 2).attr("dy", "0.35em").text((b) => b.d);
+    chrome.cake.append("text").attr("class", "cap").attr("x", c.xl + 20).attr("text-anchor", "middle").attr("y", c.yTop - 9).text("depth");
+    if (links.length) chrome.cake.append("text").attr("class", "cap").attr("x", c.xr + 26).attr("y", c.yTop - 9).text(`${plural(nDown, "connection")} point${nDown === 1 ? "s" : ""} down the cake →`);
+    if (nUp) chrome.cake.append("text").attr("class", "cap").attr("x", c.xl - 26).attr("text-anchor", "end").attr("y", c.yTop - 9).text(`← ${nUp} point${nUp === 1 ? "s" : ""} back up`);
+
+    const n = tops.length, end = m.c * n;
+    chrome.matrix.append("path").attr("class", "grid").attr("d", d3.range(n + 1).map((i) => `M${m.ox},${m.oy + i * m.c}h${end}M${m.ox + i * m.c},${m.oy}v${end}`).join(""));
+    chrome.matrix.selectAll("text.col").data(cakeOrder).join("text").attr("class", "col").attr("transform", (f, i) => `translate(${m.ox + i * m.c + m.c / 2 + 3},${m.oy - 7}) rotate(-52)`).text((f) => SG.name(f));
+    chrome.matrix.append("text").attr("class", "cap").attr("x", m.ox + end + 16).attr("y", m.oy + 14).text("a cell: the row's unit uses the column's unit");
+    chrome.matrix.append("text").attr("class", "cap").attr("x", m.ox + end + 16).attr("y", m.oy + 32).text(links.length ? `right of the diagonal: ${nDown} that point down the cake` : "no connections between these parts are stated in this layer");
+    if (links.length) chrome.matrix.append("text").attr("class", "cap").attr("x", m.ox + end + 16).attr("y", m.oy + 50).text(`left of the diagonal: ${nUp} that point back up`);
+    chrome.matrix.append("text").attr("class", "cap").attr("x", m.ox + end + 16).attr("y", m.oy + 68).text(kids.length ? "on the diagonal: the unit itself, holding the units it owns" : "on the diagonal: the unit itself");
+
+    chrome.circle.append("circle").attr("cx", o.cx).attr("cy", o.cy).attr("r", o.R - 31).attr("fill", "none").attr("stroke", "#ece8df");
+  }
+
+  // ---- move the marks
+  function apply(animate) {
+    const g = geo[state.view], dur = animate ? 700 : 0, ease = d3.easeCubicInOut;
+    svg.attr("class", "v-" + state.view + (animate ? " moving" : "")).attr("height", Math.max(H, need[state.view] || 0));
+    const T = (sel) => (animate ? sel.interrupt().transition().duration(dur).ease(ease) : sel.interrupt());
+    T(tm).attr("x", (f) => g.top[f].x).attr("y", (f) => g.top[f].y).attr("width", (f) => g.top[f].w).attr("height", (f) => g.top[f].h).attr("rx", (f) => g.top[f].rx);
+    T(lab).attr("transform", (f) => `translate(${r1(g.top[f].lx)},${r1(g.top[f].ly)}) rotate(${r1(g.top[f].la)})`);
+    T(km).attr("x", (f) => g.kid[f].x).attr("y", (f) => g.kid[f].y).attr("width", (f) => g.kid[f].w).attr("height", (f) => g.kid[f].h).attr("rx", (f) => g.kid[f].rx)
+      .attr("fill", (f) => (g.kid[f].chip ? SG.tint(f, 0.13) : SD.color(f))).attr("stroke-opacity", (f) => (g.kid[f].chip ? 0.55 : 0));
+    T(lk).attr("d", (l) => g.link(l).d).attr("stroke-width", (l) => g.link(l).sw).attr("stroke-opacity", (l) => g.link(l).so);
+    // Chip names exist only in the tree: they fade rather than travel.
+    const chips = state.view === "tree";
+    klab.attr("x", (f) => geo.tree.kid[f].x + geo.tree.kid[f].w / 2).attr("y", (f) => geo.tree.kid[f].y + 9);
+    (animate ? klab.interrupt().transition().duration(chips ? 260 : 160).delay(chips ? 520 : 0) : klab.interrupt()).attr("fill-opacity", chips ? 1 : 0);
+    for (const v in chrome) {
+      const on = v === state.view;
+      (animate ? chrome[v].interrupt().transition().duration(on ? 300 : 180).delay(on ? 480 : 0) : chrome[v].interrupt()).style("opacity", on ? 1 : 0);
+    }
+    hit.attr("d", (l) => g.link(l).d).attr("stroke-width", (l) => Math.max(9, g.link(l).sw));
+    clearTimeout(apply.t);
+    if (animate) apply.t = setTimeout(() => svg.classed("moving", false), dur + 40);
+    document.querySelectorAll("#seg button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.view));
+    drawLegend(); focus();
+  }
+
+  function setView(v, animate = true) {
+    if (v === state.view && animate) return;
+    state.view = v; url(); apply(animate);
+  }
+  function url() {
+    const p = new URLSearchParams(location.search); p.delete("view"); p.delete("focus");
+    if (state.view !== "tree") p.set("view", state.view); if (state.pin) p.set("focus", state.pin);
+    history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p : ""));
+  }
+
+  // ---- hover / pin: the same in every arrangement
+  const topOf = (f) => (tops.includes(f) ? f : SG.parent(f));
+  const touches = (x, f) => SG.within(x.a, f) || SG.within(x.b, f);
+  function focus() {
+    const h = state.hover || (state.pin ? { unit: state.pin } : null);
+    svg.classed("focus", !!h);
+    tm.classed("pinned", (f) => f === state.pin);
+    const read = document.getElementById("read");
+    if (!h) { read.innerHTML = caption(); return; }
+    let litLinks, litNodes = new Set();
+    if (h.link) {
+      litLinks = new Set([h.link]); litNodes.add(h.link.a).add(h.link.b);
+      for (const x of h.link.refs) { litNodes.add(SG.rep(x.a, kids) || x.a); litNodes.add(SG.rep(x.b, kids) || x.b); }
+      const l = h.link;
+      read.innerHTML = `<b>${SD.esc(SG.name(l.a))} → ${SD.esc(SG.name(l.b))}</b><span class="cnt">${l.n} reference${l.n > 1 ? "s" : ""} · ${l.declared} declared, ${l.mentioned} mentioned in prose · click to read the sentences</span>`;
+    } else {
+      const f = h.unit, t = topOf(f), isTop = f === t;
+      litLinks = new Set(links.filter((l) => (isTop ? l.a === f || l.b === f : l.refs.some((x) => touches(x, f)))));
+      litNodes.add(f).add(t);
+      for (const l of litLinks) {
+        litNodes.add(l.a).add(l.b);
+        for (const x of l.refs) if (isTop || touches(x, f)) { const ka = SG.rep(x.a, kids), kb = SG.rep(x.b, kids); if (ka) litNodes.add(ka); if (kb) litNodes.add(kb); }
+      }
+      if (isTop) for (const k of SG.kids(f)) litNodes.add(k);
+      const out = [...litLinks].filter((l) => l.a === t).length, inn = litLinks.size - out, inside = SG.descendants(f).length;
+      read.innerHTML = `${f === state.pin ? '<span class="pin" id="unpin" title="click to unpin">pinned ×</span>' : ""}${SD.refChip(f, SD.short(f))} <span class="sum">${SD.esc(SG.summary(f))}</span><span class="cnt">· ${isTop ? "" : "takes part in "}${out} outgoing, ${inn} incoming${inside ? ` · ${inside} unit${inside > 1 ? "s" : ""} inside` : ""}</span>`;
+    }
+    lk.classed("lit", (l) => litLinks.has(l));
+    tm.classed("dim", (f) => !litNodes.has(f)); lab.classed("dim", (f) => !litNodes.has(f));
+    km.classed("dim", (f) => !litNodes.has(f)); klab.classed("dim", (f) => !litNodes.has(f));
+    chrome.matrix.selectAll("text.col").classed("dim", (f) => !litNodes.has(f));
+  }
+  const caption = () => {
+    const parts = `${SD.esc(ROOT)}'s ${plural(tops.length, "direct part")}`;
+    if (!links.length) return `<b>${VIEWS.find((v) => v[0] === state.view)[1]}.</b> ${parts}${kids.length ? ` and the ${plural(kids.length, "unit")} they own` : ""}. This layer states no connections between the parts, so the arrangements differ only in where the parts sit.`;
+    const split = nUp ? `${nDown} down (right), ${nUp} back up (left): not a clean stack.` : `All ${links.length} point down: a clean stack.`;
+    return {
+      tree: `<b>Ownership tree.</b> ${parts} in the order the sysdef lists them${kids.length ? `, with the ${plural(kids.length, "unit")} they own` : ""}. Arcs: the ${plural(links.length, "connection")} between the parts.`,
+      cake: `<b>Layer cake.</b> The same parts re-sorted by how deep their dependencies run. ${links.length === 1 ? "The one connection points down." : split}`,
+      matrix: `<b>Matrix.</b> Same order as the cake. Each part is now a diagonal square; each connection is the cell in its row, under the unit it uses.`,
+      circle: `<b>Circle.</b> Tree order again, bent round. Connections cross the middle, so the busiest parts show as the thickest sheaves.`,
+    }[state.view];
+  };
+
+  const tip = document.getElementById("tip");
+  const showTip = (ev, text) => { tip.textContent = text; tip.style.display = "block"; tip.style.left = Math.min(ev.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = ev.clientY + 14 + "px"; };
+  const hideTip = () => { tip.style.display = "none"; };
+  const over = (h) => { state.hover = h; focus(); };
+  tm.on("mouseenter", (ev, f) => over({ unit: f })).on("mousemove", (ev, f) => (state.view === "tree" || state.view === "cake" ? hideTip() : showTip(ev, SG.name(f)))).on("mouseleave", () => { hideTip(); over(null); })
+    .on("click", (ev, f) => { ev.stopPropagation(); state.pin = state.pin === f ? null : f; url(); focus(); });
+  km.on("mouseenter", (ev, f) => over({ unit: f })).on("mousemove", (ev, f) => (state.view === "tree" ? hideTip() : showTip(ev, SG.name(SG.parent(f)) + " › " + SG.name(f)))).on("mouseleave", () => { hideTip(); over(null); })
+    .on("click", (ev, f) => { ev.stopPropagation(); state.pin = state.pin === f ? null : f; url(); focus(); });
+  hit.on("mouseenter", (ev, l) => over({ link: l })).on("mousemove", (ev, l) => showTip(ev, `${SG.name(l.a)} → ${SG.name(l.b)} · ${l.n}`)).on("mouseleave", () => { hideTip(); over(null); })
+    .on("click", (ev, l) => { ev.stopPropagation(); SG.showLink(l.a, l.b); });
+  svg.on("click", () => { if (state.pin) { state.pin = null; url(); focus(); } SG.hideLink(); });
+  document.getElementById("read").addEventListener("click", (ev) => { if (ev.target.id === "unpin") { state.pin = null; url(); focus(); } });
+
+  // ---- legend: what position, size and colour mean in this arrangement
+  let legendShut = false;
+  function drawLegend() {
+    const own = kids.length ? "" : " (no part owns further units in this layer)";
+    const pos = {
+      tree: `<b>Position</b>: rows are ${SD.esc(ROOT)}'s direct parts in sysdef order${kids.length ? "; the chips on a row are the units that part owns" : own}. Arc height = how far apart the two rows are.`,
+      cake: `<b>Position</b>: rows sorted by dependency depth (0 uses nothing else here; in a two-way pair only the stronger direction counts). Arcs on the right run from a unit to something below it; on the left, to something above.`,
+      matrix: `<b>Position</b>: cake order on both axes. A cell in row A, column B means A uses B.${kids.length ? " Small squares on the diagonal are the units that part owns." : ""}`,
+      circle: `<b>Position</b>: tree order, clockwise; each part's share of the ring = 2 + the units it owns${kids.length ? " (the small dots inside the ring)" : ""}.`,
+    }[state.view];
+    const hasDecl = links.some((l) => l.declared), hasMent = links.some((l) => !l.declared);
+    const kinds = state.view === "matrix"
+      ? (hasMent ? (hasDecl ? " Striped = only mentioned in prose, never declared." : " Striped = mentioned in prose; none here is declared.") : " All are declared.")
+      : (hasDecl ? ` <span class="sw"></span>declared` : "") + (hasMent ? ` <span class="sw dash"></span>only mentioned in prose` : "") + ".";
+    const weight = !links.length ? "" : `<p><b>${state.view === "matrix" ? "Darkness" : "Thickness"}</b> = number of references.${kinds}</p>`;
+    const hasExt = tops.some((f) => SG.isExternal(f) && !SG.isActor(f)), hasAct = tops.some((f) => SG.isActor(f));
+    const outside = (hasExt ? ` <span class="bx ext"></span>external system` : "") + (hasAct ? ` <span class="bx act"></span>actor` : "") + (hasExt || hasAct ? "." : "");
+    const el = document.getElementById("legend"); el.classList.toggle("shut", legendShut);
+    el.innerHTML =
+      `<div class="h" id="legend-h" title="Show or hide the legend"><span>How to read this</span><span class="tg">${legendShut ? "show" : "hide"}</span></div>
+       <p>The tree is the sysdef's own; order, depth and grouped connections are computed.</p>
+       <p>${pos}</p>
+       <p><b>Colour</b> = one per direct part${links.length ? "; a connection wears the colour of the unit that states it" : ""}.${outside}</p>
+       ${weight}
+       ${deeper ? `<p>${plural(deeper, "deeper unit")} ${deeper === 1 ? "is" : "are"} counted inside ${deeper === 1 ? "its owner" : "their owners"}, not drawn.</p>` : ""}
+       <p><b>Hover</b> anything. <b>Click</b> a unit to pin it, then switch arrangement${links.length ? "; click a line or cell to read its sentences" : ""}.</p>`;
+  }
+  document.getElementById("legend").addEventListener("click", (ev) => { if (ev.target.closest("#legend-h")) { legendShut = !legendShut; drawLegend(); } });
+
+  // ---- controls
+  document.getElementById("seg").innerHTML = VIEWS.map(([v, name], i) => `<button data-v="${v}"><kbd>${i + 1}</kbd>${name}</button>`).join("");
+  document.getElementById("seg").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) setView(b.dataset.v); });
+  document.addEventListener("keydown", (ev) => { if (ev.target.tagName === "INPUT") return; const i = "1234".indexOf(ev.key); if (i >= 0) setView(VIEWS[i][0]); });
+  window.addEventListener("resize", () => { layout(); drawChrome(); apply(false); });
+  window.M23 = { setView, state };   // for scripted screenshots
+
+  layout(); drawChrome(); apply(false);
+})();
+</script>
+</body>
+</html>

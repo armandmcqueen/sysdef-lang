@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M08 · Outline with arcs</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  :root { --rh: 23px; --ow: 664px; --out: #2f5bd7; --in: #c2570c; --both: #1d1d1f; }
+  html, body { height: 100%; overflow: hidden; }
+  .m8 { display: grid; grid-template-columns: minmax(0, 1fr) 296px; height: calc(100vh - 43px); }
+  main { overflow: auto; position: relative; }
+
+  /* Column headers: say what each position means */
+  .heads { position: sticky; top: 0; z-index: 5; display: flex; height: 24px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); align-items: center; }
+  .heads .o { width: var(--ow); display: grid; grid-template-columns: 232px 1fr 70px; flex: none; }
+  .heads .o span:first-child { padding-left: 30px; }
+  .heads .o span:last-child { text-align: right; padding-right: 12px; }
+  .heads .a { padding-left: 10px; white-space: nowrap; }
+
+  .stage { position: relative; }
+  .row { height: var(--rh); width: var(--ow); display: grid; grid-template-columns: 232px 1fr 70px; align-items: center; cursor: default; border-bottom: 1px solid transparent; }
+  .row:hover { background: var(--line-soft); }
+  .row .nm { display: flex; align-items: center; white-space: nowrap; overflow: hidden; font-size: 13px; padding-left: calc(10px + var(--d) * 17px); }
+  .row .tw { width: 16px; flex: none; color: #444; font-size: 13px; cursor: pointer; text-align: center; user-select: none; }
+  .row .tw:hover { color: var(--ink); }
+  .row .dot { flex: none; margin-right: 6px; }
+  .row .name { font-weight: 550; cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+  .row .name:hover { text-decoration: underline; }
+  .row.d1 .name { font-weight: 650; }
+  .row .tag { flex: none; margin-left: 6px; font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; line-height: 14px; }
+  .row .tag.fold { border: 0; padding: 0; color: var(--faint); }
+  .row .sum { font-family: var(--serif); font-size: 13px; color: #55555a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+  .row .ends { text-align: right; padding-right: 12px; font-family: var(--mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .row .ends b { font-weight: 600; margin-left: 5px; }
+  .row .ends .o { color: var(--out); } .row .ends .i { color: var(--in); }
+  .row.open { background: linear-gradient(to right, var(--tint), transparent 70%); }
+
+  /* Focus state: one row's arcs and their other ends stay, everything else steps back */
+  .stage.focused .row { opacity: 0.32; }
+  .stage.focused .row.end, .stage.focused .row.me { opacity: 1; }
+  .row.me { background: var(--accent-soft) !important; box-shadow: inset 3px 0 0 var(--ink); }
+  .row.pinned .name::after { content: " ●"; font-size: 8px; color: var(--ink); vertical-align: middle; }
+
+  svg.arcs { position: absolute; top: 0; left: var(--ow); overflow: visible; }
+  .arc { fill: none; opacity: 0.38; }
+  .arc.m { stroke-dasharray: 3 3; }
+  .hit { fill: none; stroke: transparent; stroke-width: 9; cursor: pointer; pointer-events: stroke; }
+  .stage.focused .arc { opacity: 0.05; }
+  .stage.focused .arc.on { opacity: 0.95; }
+  .stage.focused g.off .hit { pointer-events: none; }
+  g.hot .arc { opacity: 1 !important; stroke: var(--ink) !important; }
+  .anchor { opacity: 0.8; }
+  .stage.focused .anchor { opacity: 0.12; } .stage.focused .anchor.on { opacity: 1; }
+  .rail { stroke: var(--line); stroke-width: 1; }
+
+  /* Side panel */
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px 40px; font-size: 12.5px; }
+  aside h4 { font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); margin: 14px 0 6px; }
+  aside h4:first-child { margin-top: 0; }
+  .ctl { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ctl button { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 2px 8px; font-size: 12px; color: var(--ink); }
+  .ctl button:hover { border-color: var(--muted); }
+  .ctl button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .leg { display: grid; grid-template-columns: 44px 1fr; gap: 3px 8px; align-items: center; color: var(--muted); line-height: 1.35; }
+  .leg svg { display: block; }
+  .f-name { font-size: 15px; font-weight: 650; display: flex; align-items: center; }
+  .f-path { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin: 1px 0 5px; }
+  .f-sum { font-family: var(--serif); font-size: 13.5px; line-height: 1.45; color: #3c3c40; }
+  .it { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 3px 5px; margin: 0 -5px; border-radius: 4px; cursor: pointer; align-items: baseline; }
+  .it:hover { background: var(--line-soft); }
+  .it .w { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .it .w .p { color: var(--faint); }
+  .it .c { font-family: var(--mono); font-size: 11px; white-space: nowrap; color: var(--muted); }
+  .it .c .o { color: var(--out); font-weight: 600; } .it .c .i { color: var(--in); font-weight: 600; }
+  .it .c .mk { color: var(--faint); margin-left: 4px; }
+  .note { color: var(--muted); line-height: 1.45; }
+  .none { color: var(--faint); font-style: italic; }
+  #tip { position: fixed; z-index: 40; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 5px; white-space: nowrap; display: none; }
+  #tip span { opacity: 0.7; }
+</style>
+</head>
+<body>
+<div class="m8">
+  <main id="main">
+    <div class="heads"><div class="o"><span>Ownership outline</span><span>First sentence of its description</span><span id="h-ends">Joins</span></div><div class="a" id="h-arcs"></div></div>
+    <div class="stage" id="stage"><div id="rows"></div><svg class="arcs" id="arcs"></svg></div>
+  </main>
+  <aside id="side"></aside>
+</div>
+<div id="tip"></div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M08 · Outline with arcs", "The ownership tree as an outline; every connection is an arc between two rows, and the further apart the rows, the further the arc reaches.", ["source", "computed"]);
+  SD.wire();
+  const RH = 23, esc = SD.esc, $ = (id) => document.getElementById(id);
+
+  // ---- state (kept in the URL) ----
+  const q = new URLSearchParams(location.search);
+  const top = SG.kids(SG.root);
+  // Default view, computed from the sysdef in view: if the whole tree fits the window, open
+  // everything; otherwise the top level plus the busiest top-level unit whose children still
+  // fit; otherwise just the top level.
+  const topH = document.querySelector('.sd-top')?.offsetHeight || 43;
+  document.querySelector('.m8').style.height = `calc(100vh - ${topH}px)`;
+  const fitRows = Math.max(8, Math.floor((innerHeight - topH - 24) / RH));
+  const allOpen = () => SG.units.filter((f) => SG.kids(f).length && f !== SG.root);
+  const pickDefault = () => {
+    // The unit whose opening puts the most arcs on screen (ties: sysdef order).
+    const arcsWith = (f) => new Set(SG.cut(new Set([f])).links.filter((l) => !l.nested).map((l) => [l.a, l.b].sort().join("\u0000"))).size;
+    const cands = top.filter((f) => SG.kids(f).length && top.length + SG.kids(f).length <= fitRows).map((f) => [f, arcsWith(f)]);
+    return cands.sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  };
+  const wholeFits = SG.nodes.length - 1 <= fitRows;
+  const defaultOpen = wholeFits ? null : pickDefault();
+  const defaultSet = () => new Set(wholeFits ? allOpen() : defaultOpen ? [defaultOpen] : []);
+  const hasFolds = allOpen().length > 0;
+  let open = new Set(q.has("open") ? q.get("open").split(",").filter((f) => SD.E[f]) : defaultSet());
+  let declaredOnly = q.get("declared") === "1";
+  let pin = SD.E[q.get("focus")] ? q.get("focus") : null;
+  let hov = null;
+  const saveUrl = () => {
+    const p = new URLSearchParams(location.search); p.set("open", [...open].join(","));   // keeps ?layer=
+    declaredOnly ? p.set("declared", "1") : p.delete("declared"); pin ? p.set("focus", pin) : p.delete("focus");
+    history.replaceState(null, "", "?" + p.toString().replace(/%2C/g, ","));
+  };
+
+  // ---- what is on screen: rows (tree order) and one arc per connected pair of rows ----
+  let rows = [], rowIx = {}, pairs = [], adj = {}, nestedSkipped = 0;
+  function compute() {
+    const cut = SG.cut(open);
+    rows = [...cut.nodes, ...cut.containers].sort((a, b) => SG.index[a] - SG.index[b]);
+    rowIx = Object.fromEntries(rows.map((f, i) => [f, i]));
+    const m = new Map(); nestedSkipped = 0;
+    for (const l of cut.links) {
+      const n = declaredOnly ? l.declared : l.n; if (!n) continue;
+      if (l.nested) { nestedSkipped += n; continue; }   // an opened unit and its own children: not drawn
+      const fwd = rowIx[l.a] < rowIx[l.b], a = fwd ? l.a : l.b, b = fwd ? l.b : l.a, k = a + "\u0000" + b;
+      let p = m.get(k); if (!p) m.set(k, (p = { a, b, down: 0, up: 0, declared: 0 }));
+      fwd ? (p.down += n) : (p.up += n); p.declared += l.declared;
+    }
+    pairs = [...m.values()];
+    adj = {}; for (const f of rows) adj[f] = [];
+    pairs.forEach((p, i) => {
+      p.i = i; p.n = p.down + p.up; p.d = rowIx[p.b] - rowIx[p.a];
+      p.user = p.down >= p.up ? p.a : p.b;               // the end that does most of the referring
+      adj[p.a].push({ other: p.b, out: p.down, in: p.up, p }); adj[p.b].push({ other: p.a, out: p.up, in: p.down, p });
+    });
+  }
+
+  // ---- drawing ----
+  const rowHtml = (f) => {
+    const d = SG.depth(f) - 1, kids = SG.kids(f), isOpen = open.has(f) && kids.length, sum = SG.summary(f);
+    const hidden = kids.length && !isOpen ? SG.descendants(f).length : 0;
+    return `<div class="row d${d + 1} ${isOpen ? "open" : ""}" data-f="${esc(f)}" style="--d:${d};--tint:${SG.tint(f, 0.13)}">
+      <div class="nm"><span class="tw" data-tw="${esc(f)}" title="${kids.length ? (isOpen ? "Fold" : "Open") : ""}">${kids.length ? (isOpen ? "▾" : "▸") : ""}</span><span class="dot" style="--sub:${SD.color(f)}"></span><span class="name" data-name="${esc(f)}" title="Open the source for ${esc(SD.short(f))}">${esc(SG.name(f))}</span>${
+        SG.isActor(f) ? '<span class="tag">actor</span>' : SG.isExternal(f) ? '<span class="tag">external</span>' : ""}${
+        hidden ? `<span class="tag fold" title="Folded: this row stands for ${hidden} unit${hidden > 1 ? "s" : ""} inside it and carries their connections">+${hidden} inside</span>` : ""}</div>
+      <div class="sum" title="${esc(sum)}">${esc(sum) || '<span class="none">no description</span>'}</div>
+      <div class="ends" data-ends="${esc(f)}"></div></div>`;
+  };
+
+  let arcW = 400;
+  // Reach grows with distance, scaled to the rows on screen; capped so a short outline does not get wide flat arcs.
+  const reach = (d) => Math.min(14 + (arcW - 14) * Math.pow(d / Math.max(1, rows.length - 1), 0.72), 12 + d * RH * 2);
+  const cy = (i) => i * RH + RH / 2;
+  function draw() {
+    compute();
+    $("rows").innerHTML = rows.map(rowHtml).join("");
+    const main = $("main"), ow = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ow"));
+    arcW = Math.max(220, main.clientWidth - ow - 26);
+    const H = rows.length * RH, svg = $("arcs");
+    svg.setAttribute("width", arcW + 20); svg.setAttribute("height", H);
+    const X = 7;
+    // Long arcs first, so short ones sit on top and stay clickable.
+    const order = [...pairs].sort((p, r) => r.d - p.d);
+    const w = (n) => Math.min(4.5, 0.9 + 0.55 * Math.sqrt(n));
+    let s = `<line class="rail" x1="${X}" x2="${X}" y1="0" y2="${H}"/>`;
+    for (const p of order) {
+      const y1 = cy(rowIx[p.a]), y2 = cy(rowIx[p.b]), path = `M${X} ${y1}A${reach(p.d).toFixed(1)} ${(y2 - y1) / 2} 0 0 1 ${X} ${y2}`;
+      s += `<g data-p="${p.i}"><path class="arc ${p.declared ? "" : "m"}" d="${path}" stroke="${SD.color(p.user)}" stroke-width="${w(p.n).toFixed(2)}"/><path class="hit" d="${path}"/></g>`;
+    }
+    for (const f of rows) if (adj[f].length) s += `<circle class="anchor" data-an="${esc(f)}" cx="${X}" cy="${cy(rowIx[f])}" r="2.6" fill="${SD.color(f)}"/>`;
+    svg.innerHTML = s;
+    $("h-arcs").textContent = pairs.length ? `${pairs.length} arc${pairs.length > 1 ? "s" : ""} · reach grows with the rows between its ends` : rows.length ? `No connections between these rows${declaredOnly ? " are declared" : ""} in this layer` : "This layer has no units";
+    if (pin && !(pin in rowIx)) pin = SG.rep(pin, rows) || null;
+    hov = null; applyFocus(); saveUrl();
+  }
+
+  const arrows = (o, i) => (o ? `<b class="o" title="it refers to that row">→${o}</b>` : "") + (i ? `<b class="i" title="that row refers to it">←${i}</b>` : "");
+  function applyFocus() {
+    const f = hov || pin, stage = $("stage");
+    stage.classList.toggle("focused", !!f);
+    const ends = f ? Object.fromEntries(adj[f].map((x) => [x.other, x])) : {};
+    for (const el of $("rows").children) {
+      const r = el.dataset.f, x = ends[r];
+      el.classList.toggle("me", r === f); el.classList.toggle("end", !!x); el.classList.toggle("pinned", r === pin);
+      el.lastElementChild.innerHTML = f ? (x ? arrows(x.out, x.in) : r === f ? `${adj[r].length} row${adj[r].length === 1 ? "" : "s"}` : "") : (adj[r].length ? adj[r].length : "·");
+    }
+    for (const g of $("arcs").querySelectorAll("g")) {
+      const p = pairs[g.dataset.p], on = f && (p.a === f || p.b === f), a = g.firstElementChild;
+      g.classList.toggle("off", !!f && !on); a.classList.toggle("on", !!on);
+      const out = on && (p.a === f ? p.down : p.up), inn = on && (p.a === f ? p.up : p.down);
+      a.setAttribute("stroke", on ? (out && inn ? "var(--both)" : out ? "var(--out)" : "var(--in)") : SD.color(p.user));
+    }
+    for (const c of $("arcs").querySelectorAll(".anchor")) c.classList.toggle("on", !!f && (c.dataset.an === f || !!ends[c.dataset.an]));
+    $("h-ends").textContent = f ? "Its arcs" : "Joins";
+    drawSide(f);
+  }
+
+  // ---- side panel: legend, and the other ends of the focused row ----
+  const lineSvg = (st) => `<svg width="44" height="10"><line x1="2" x2="42" y1="5" y2="5" ${st}/></svg>`;
+  const item = (f, x) => `<div class="it" data-link="${esc(f)}|${esc(x.other)}" title="Show the sentences behind this connection"><span class="w"><span class="dot" style="--sub:${SD.color(x.other)}"></span>${
+    SG.depth(x.other) > 1 ? `<span class="p">${esc(SG.path(x.other).slice(1, -1).map(SG.name).join(" › "))} › </span>` : ""}${esc(SG.name(x.other))}</span><span class="c">${
+    x.out ? `<span class="o">→${x.out}</span> ` : ""}${x.in ? `<span class="i">←${x.in}</span>` : ""}<span class="mk">${x.p.declared ? "declared" : "mentioned"}</span></span></div>`;
+  function drawSide(f) {
+    const btn = (id, label, on) => `<button id="${id}" class="${on ? "on" : ""}">${label}</button>`;
+    let h = `<h4>Outline</h4><div class="ctl">${hasFolds ? btn("b-top", "Top level") + (defaultOpen ? btn("b-def", "Top + " + esc(SG.name(defaultOpen))) : "") + btn("b-all", "Open all") : ""}${btn("b-dec", "Declared only", declaredOnly)}</div>`;
+    if (f) {
+      const list = [...adj[f]].sort((a, b) => b.out + b.in - (a.out + a.in) || rowIx[a.other] - rowIx[b.other]);
+      const uses = list.filter((x) => x.out), used = list.filter((x) => x.in);
+      const folded = SG.kids(f).length && !open.has(f);
+      h += `<h4>${f === pin && !hov ? "Pinned row" : "Row under the pointer"} ${SD.label("source")}</h4>
+        <div class="f-name"><span class="dot" style="--sub:${SD.color(f)}"></span>${SD.refChip(f, SG.name(f))}</div>
+        <div class="f-path">${esc(SD.short(f))}${folded ? ` · folded, speaks for ${SG.descendants(f).length} unit${SG.descendants(f).length > 1 ? "s" : ""} inside it` : open.has(f) && SG.kids(f).length ? " · opened: only what it states itself" : ""}</div>
+        <div class="f-sum">${esc(SG.summary(f))}</div>
+        <h4>It refers to <span class="o" style="color:var(--out)">→</span> ${uses.length} ${SD.label("computed")}</h4>${uses.map((x) => item(f, x)).join("") || '<div class="none">nothing on screen</div>'}
+        <h4>Referred to by <span style="color:var(--in)">←</span> ${used.length} ${SD.label("computed")}</h4>${used.map((x) => item(f, x)).join("") || '<div class="none">nothing on screen</div>'}
+        <div class="note" style="margin-top:10px">Numbers count references. Click a line here, or an arc, for the sentences. ${f === pin ? "Click the row again to unpin." : "Click the row to pin it."}</div>`;
+    } else {
+      const refs = pairs.reduce((s, p) => s + p.n, 0), heavy = [...pairs].sort((a, b) => b.n - a.n).slice(0, 7);
+      const anyDecl = pairs.some((p) => p.declared), anyMent = pairs.some((p) => !p.declared), thick = pairs.some((p) => p.n > 1);
+      const folded = rows.some((f) => SG.kids(f).length && !open.has(f));
+      if (pairs.length) h += `<h4>How to read it</h4><div class="leg">
+          ${anyDecl ? lineSvg('stroke="#777" stroke-width="1.2"') + "<span>declared in a <code>connects_to</code> list</span>" : ""}
+          ${anyMent ? lineSvg('stroke="#777" stroke-width="1.2" stroke-dasharray="3 3"') + "<span>only mentioned in prose</span>" : ""}
+          ${thick ? lineSvg('stroke="#777" stroke-width="4"') + "<span>thicker = more references</span>" : ""}
+          <svg width="44" height="10"><rect x="17" y="0" width="10" height="10" rx="2" fill="${SD.color(pairs[0].user)}"/></svg><span>color = top-level unit; an arc takes the color of the end that does most of the referring</span>
+        </div>`;
+      h += `<div class="note" style="margin-top:8px">Rows are in the order the sysdef lists them. ${folded ? "A folded row (▸) carries the connections of everything inside it. " : ""}${pairs.length ? "Hover a row to see only its arcs; click to pin; click a name for its source; click an arc for its sentences." : "Click a name for its source."}</div>
+        <h4>On screen ${SD.label("computed")}</h4>
+        <div class="note">${rows.length} of ${SG.nodes.length - 1} rows · ${pairs.length ? `${pairs.length} arc${pairs.length > 1 ? "s" : ""} carrying ${refs} ${declaredOnly ? "declared " : ""}reference${refs > 1 ? "s" : ""}` : `no connections between these rows${declaredOnly ? " are declared" : ""} in this layer`}${nestedSkipped ? ` · ${nestedSkipped} between an opened unit and its own children ${nestedSkipped > 1 ? "are" : "is"} not drawn` : ""}.</div>
+        ${heavy.length > 1 ? `<h4>Heaviest arcs ${SD.label("computed")}</h4>` + heavy.map((p) => `<div class="it" data-link="${esc(p.a)}|${esc(p.b)}" data-hot="${p.i}"><span class="w"><span class="dot" style="--sub:${SD.color(p.a)}"></span>${esc(SG.name(p.a))} <span class="p">↔</span> ${esc(SG.name(p.b))}</span><span class="c">${p.n}</span></div>`).join("") : ""}`;
+    }
+    $("side").innerHTML = h;
+  }
+
+  // ---- interaction ----
+  const setHov = (f) => { if (f !== hov) { hov = f; applyFocus(); } };
+  $("rows").addEventListener("mouseover", (ev) => { const r = ev.target.closest(".row"); if (r) setHov(r.dataset.f); });
+  $("main").addEventListener("mouseleave", () => setHov(null));
+  $("arcs").addEventListener("mouseenter", () => setHov(null));
+  $("rows").addEventListener("click", (ev) => {
+    const tw = ev.target.closest("[data-tw]");
+    if (tw && SG.kids(tw.dataset.tw).length) { const f = tw.dataset.tw; open.has(f) ? open.delete(f) : open.add(f); draw(); return; }
+    const nm = ev.target.closest("[data-name]"); if (nm) { SD.panel.open(nm.dataset.name); return; }
+    const r = ev.target.closest(".row"); if (r) { pin = pin === r.dataset.f ? null : r.dataset.f; hov = null; applyFocus(); saveUrl(); }
+  });
+  const tip = $("tip");
+  const hot = (g, on) => { g.classList.toggle("hot", on); const p = pairs[g.dataset.p]; for (const f of [p.a, p.b]) $("rows").children[rowIx[f]].style.background = on ? "var(--accent-soft)" : ""; };
+  $("arcs").addEventListener("mouseover", (ev) => {
+    const g = ev.target.closest("g[data-p]"); if (!g) return; hot(g, true); const p = pairs[g.dataset.p];
+    tip.innerHTML = `${esc(SG.name(p.a))} ${p.down ? "→" + p.down : ""} ${p.up ? "←" + p.up : ""} ${esc(SG.name(p.b))} <span>· ${p.declared ? "declared" : "mentioned only"} · click for the sentences</span>`;
+    tip.style.display = "block";
+  });
+  $("arcs").addEventListener("mousemove", (ev) => { tip.style.left = Math.min(ev.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = ev.clientY + 14 + "px"; });
+  $("arcs").addEventListener("mouseout", (ev) => { const g = ev.target.closest("g[data-p]"); if (g) { hot(g, false); tip.style.display = "none"; } });
+  $("arcs").addEventListener("click", (ev) => { const g = ev.target.closest("g[data-p]"); if (g) { const p = pairs[g.dataset.p]; SG.showLink(p.a, p.b); } });
+  $("side").addEventListener("click", (ev) => {
+    const id = ev.target.id;
+    if (id === "b-top") { open = new Set(); draw(); }
+    else if (id === "b-def" && defaultOpen) { open = new Set([defaultOpen]); draw(); }
+    else if (id === "b-all") { open = new Set(allOpen()); draw(); }
+    else if (id === "b-dec") { declaredOnly = !declaredOnly; draw(); }
+    else { const it = ev.target.closest("[data-link]"); if (it && !ev.target.closest("a.ref")) { const [a, b] = it.dataset.link.split("|"); SG.showLink(a, b); } }
+  });
+  $("side").addEventListener("mouseover", (ev) => { const it = ev.target.closest("[data-hot]"); if (it) $("arcs").querySelector(`g[data-p="${it.dataset.hot}"]`)?.classList.add("hot"); });
+  $("side").addEventListener("mouseout", (ev) => { const it = ev.target.closest("[data-hot]"); if (it) $("arcs").querySelector(`g[data-p="${it.dataset.hot}"]`)?.classList.remove("hot"); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { SG.hideLink(); if (pin) { pin = null; applyFocus(); saveUrl(); } } });
+  window.addEventListener("resize", draw);
+  draw();
+})();
+</script>
+</body>
+</html>

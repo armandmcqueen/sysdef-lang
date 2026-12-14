@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M17 · Route finder</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .layout { display: grid; grid-template-columns: 264px minmax(0, 1fr) 508px; height: calc(100vh - 43px); }
+  .col { overflow: auto; min-height: 0; }
+
+  /* Left: the two ends, then the tree to pick them from */
+  .pick { border-right: 1px solid var(--line); background: var(--panel); padding: 12px 10px 40px 12px; font-size: 13px; }
+  .slot { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; align-items: center; border: 1.5px solid var(--line); border-radius: 8px; padding: 6px 8px; cursor: pointer; background: var(--bg); }
+  .slot.armed { border-color: var(--accent); background: var(--accent-soft); }
+  .slot .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .pa { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; background: var(--ink); flex: none; }
+  .badge.b { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+  .swaprow { display: flex; align-items: center; gap: 8px; margin: 3px 0; padding-left: 12px; color: var(--faint); font-size: 11px; }
+  .swaprow button, .seg button, .mini { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; padding: 1px 8px; font-size: 11.5px; color: var(--ink); }
+  .swaprow button:hover, .mini:hover { background: var(--line-soft); }
+  .hint { font-size: 11.5px; color: var(--muted); margin: 10px 0 6px; }
+  .hint b { color: var(--accent); }
+  .tn { display: flex; align-items: center; gap: 4px; padding: 1.5px 4px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .tn:hover { background: var(--line-soft); }
+  .tn .tw { width: 14px; color: var(--muted); font-size: 12px; text-align: center; flex: none; }
+  .tn .x { color: var(--faint); font-size: 10.5px; }
+  .tn .dot, .tn .badge, .tn .hopn { flex: none; }
+  .tn .lab { overflow: hidden; text-overflow: ellipsis; min-width: 2.5em; }
+  .tn.onroute { font-weight: 650; }
+  .tn.avoided .lab { text-decoration: line-through; color: var(--faint); }
+  .tn .badge { width: 16px; height: 16px; font-size: 9.5px; margin-left: 3px; }
+  .tn .hopn { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; margin-left: 3px; font-weight: 500; }
+  .kids { margin-left: 13px; border-left: 1px solid var(--line-soft); padding-left: 3px; }
+
+  /* Middle: the routes */
+  .routes { padding: 16px 26px 80px; }
+  .q { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 19px; font-weight: 650; }
+  .q .arrow { color: var(--faint); font-weight: 400; }
+  .q .ch { display: inline-flex; align-items: center; gap: 7px; }
+  .opts { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0 4px; font-size: 12.5px; color: var(--muted); }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; padding: 3px 10px; font-size: 12.5px; margin-left: -1px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .opts label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+  .sum { font-size: 13px; color: var(--muted); margin: 10px 0 4px; line-height: 1.55; }
+  .sum b { color: var(--ink); }
+  .via { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); margin: 6px 0 14px; }
+  .vchip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 1px 4px 1px 8px; font-size: 12px; color: var(--ink); }
+  .vchip .c { color: var(--faint); font-size: 11px; }
+  .vchip button { border: 0; background: var(--line-soft); border-radius: 9px; font-size: 10.5px; padding: 0 6px; color: var(--muted); }
+  .vchip button:hover { background: var(--no-soft); color: var(--no); }
+  .vchip.av { background: var(--no-soft); border-color: #f3c9c5; text-decoration: line-through; text-decoration-color: #d99; }
+  .vchip.av button { text-decoration: none; background: #fff; }
+
+  .rlist { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+  .rhead { display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 9px; cursor: pointer; border-left: 4px solid transparent; }
+  .rhead + .rhead { border-top: 1px solid var(--line-soft); }
+  .rhead:hover { background: var(--line-soft); }
+  .rhead.sel { border-left-color: var(--ink); background: #f6f4ee; }
+  .rnum { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); font-size: 11px; font-weight: 700; color: var(--muted); flex: none; display: flex; align-items: center; justify-content: center; background: #fff; }
+  .rhead.sel .rnum { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .dhead { font-size: 13px; font-weight: 650; margin: 18px 0 6px; display: flex; gap: 8px; align-items: baseline; }
+  .dhead span { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .detail { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .chain { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex: 1; min-width: 0; font-size: 13px; }
+  .chain .u { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .chain .u.end { font-weight: 650; }
+  .chain .ar { color: var(--faint); font-size: 12px; }
+  .chain .ar.dash { letter-spacing: -1px; }
+  .rmeta { font-size: 11.5px; color: var(--muted); white-space: nowrap; flex: none; }
+  .rbody { padding: 2px 14px 12px 14px; }
+  .stop { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding-top: 8px; }
+  .stop .mk { width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--sub); background: #fff; margin-left: 6px; }
+  .stop .mk.end { background: var(--sub); }
+  .stop .t { min-width: 0; }
+  .stop .t .l1 { display: flex; align-items: baseline; gap: 8px; }
+  .stop .t .l1 a.ref { font-size: 14.5px; font-weight: 650; }
+  .stop .t .pa { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .stop .t .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hop { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; }
+  .hop .rail { position: relative; }
+  .hop .rail::before { content: ""; position: absolute; left: 12px; top: 0; bottom: 0; border-left: 2px solid #8d8a82; }
+  .hop.mentioned .rail::before { border-left-style: dashed; }
+  .hop.own .rail::before { border-left: 2px dotted #b9b5aa; }
+  .hop .rail .n { position: absolute; left: 4px; top: 50%; margin-top: -9px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .hop.own .rail .n { background: #b9b5aa; }
+  .hop .say { padding: 7px 0 7px; }
+  .hop .how { font-size: 11.5px; color: var(--muted); display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-bottom: 2px; }
+  .hop .how .dir { color: var(--ink); font-weight: 600; }
+  .hop .how .back { color: var(--warn); font-weight: 600; }
+  .hop .how a.more { cursor: pointer; font-size: 11.5px; }
+  .hop .prose { font-size: 14px; line-height: 1.45; border-left: 3px solid var(--line); padding-left: 10px; }
+  .nothing { border: 1px dashed var(--line); border-radius: 10px; padding: 18px 20px; color: var(--muted); font-size: 14px; background: var(--panel); }
+  .nothing b { color: var(--ink); }
+  .nothing .mini { font-size: 12.5px; padding: 3px 10px; margin-top: 10px; }
+
+  /* Right: the small map */
+  .mapcol { border-left: 1px solid var(--line); background: var(--panel); padding: 14px 16px 30px; }
+  .mapcol h4 { font-size: 13px; display: flex; gap: 8px; align-items: center; }
+  .mapcol .cap { font-size: 11.5px; color: var(--muted); margin: 2px 0 8px; }
+  svg text { font-family: var(--sans); }
+  .mb { cursor: pointer; }
+  .mb rect.bx { fill: #fff; stroke: #d9d5cb; stroke-width: 1; }
+  .mb text.nm { font-size: 11.2px; font-weight: 600; fill: #9a9aa0; }
+  .mb text.sub { font-size: 10px; fill: #b4b2ac; }
+  .mb.on text.nm { fill: var(--ink); }
+  .mb.on text.sub { fill: var(--muted); }
+  .mb:hover rect.bx { stroke: var(--ink); }
+  .band { font-size: 10px; fill: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .seg-other { stroke: #cfcbc0; stroke-width: 1.2; fill: none; }
+  .seg-sel { stroke: var(--ink); stroke-width: 2.4; fill: none; cursor: pointer; }
+  .seg-sel.mentioned { stroke-dasharray: 6 4; }
+  .seg-sel.own { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+  .seg-hit { stroke: transparent; stroke-width: 14; fill: none; cursor: pointer; }
+  .hn circle { fill: var(--ink); stroke: #fff; stroke-width: 1.5; }
+  .hn text { fill: #fff; font-size: 10px; font-weight: 700; text-anchor: middle; }
+  .legend { font-size: 11.5px; color: var(--muted); line-height: 1.6; margin-top: 8px; }
+  .legend .row { display: flex; gap: 8px; align-items: center; }
+  .legend svg { flex: none; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="col pick">
+    <div class="slot" id="slot-from"></div>
+    <div class="swaprow"><button id="swap" title="Swap start and end">⇅ swap</button></div>
+    <div class="slot" id="slot-to"></div>
+    <div class="hint" id="hint"></div>
+    <input class="search" id="q" placeholder="Find a unit…  ( / )">
+    <div id="tree" style="margin-top:8px"></div>
+  </div>
+  <div class="col routes" id="routes"></div>
+  <div class="col mapcol" id="mapcol"></div>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M17 · Route finder", "Pick two units; see the shortest chains of connections that join them, each hop with the sentence that makes it.", ["source", "computed"]);
+  const esc = SD.esc;
+  const MAX = 5;
+  const deg = (f) => (SG.out[f] || []).length + (SG.in[f] || []).length;
+  const sub = (f) => [f, ...SG.descendants(f)];
+  const crumbs = (f) => SG.path(f).slice(1, -1).map(SG.name).join(" › ");
+  const top = (f) => SG.path(f)[1] || f;   // the top-level node a unit sits in
+
+  // ---------- state, kept in the URL ----------
+  const st = { from: null, to: null, dir: "uses", own: false, avoid: [], r: 0, armed: "from" };
+  const readUrl = () => {
+    const p = new URLSearchParams(location.search);
+    const ok = (f) => f && SG.index[f] !== undefined && f !== SG.root;
+    if (ok(p.get("from"))) st.from = p.get("from");
+    if (ok(p.get("to"))) st.to = p.get("to");
+    st.dir = p.get("dir") === "either" ? "either" : "uses";
+    st.own = p.get("own") === "1";
+    st.avoid = (p.get("avoid") || "").split(",").filter(ok);
+    st.r = +p.get("r") || 0;
+  };
+  const writeUrl = (push) => {
+    const p = new URLSearchParams(st.from && st.to ? { from: st.from, to: st.to } : {});
+    if (st.dir !== "uses") p.set("dir", st.dir);
+    if (st.own) p.set("own", "1");
+    if (st.avoid.length) p.set("avoid", st.avoid.join(","));
+    if (st.r) p.set("r", st.r);
+    history[push ? "pushState" : "replaceState"](null, "", "?" + p.toString().replace(/%2C/g, ","));
+  };
+
+  // ---------- route search ----------
+  // The graph: one node per unit or actor; one edge per link (all references from one
+  // node to another). The start and the end each stand for themselves plus everything
+  // inside them. With "either", a link can also be walked against its direction. With
+  // "own", a route may step between a unit and its direct sub-units (no sentence).
+  // What there is to route over: every node but the root, and the links whose two ends
+  // are separate (neither is the root, neither is inside the other).
+  const others = SG.nodes.filter((f) => f !== SG.root);
+  const usable = SG.links.filter((l) => l.a !== SG.root && l.b !== SG.root && !SG.within(l.a, l.b) && !SG.within(l.b, l.a));
+  function search(opts = st) {
+    if (!opts.from || !opts.to) return { routes: [], none: true, reach: 0 };
+    // The root (the system itself) is never a stop: every unit is inside it, so a hop through it says nothing.
+    const avoid = new Set([SG.root, ...opts.avoid.flatMap(sub)]);
+    const S = new Set(sub(opts.from).filter((f) => !avoid.has(f)));
+    const T = new Set(sub(opts.to).filter((f) => !avoid.has(f)));
+    if ([...S].some((f) => T.has(f))) return { overlap: true, routes: [] };
+    const adj = {};
+    const add = (a, b, e) => { if (avoid.has(a) || avoid.has(b)) return; const m = (adj[a] ||= new Map()); const old = m.get(b); if (!old || e.rank < old.rank) m.set(b, e); };
+    for (const l of SG.links) {
+      add(l.a, l.b, { to: l.b, link: l, rank: 0 });
+      if (opts.dir === "either") add(l.b, l.a, { to: l.a, link: l, back: true, rank: 1 });
+    }
+    if (opts.own) for (const n of SG.nodes) { const p = SG.parent(n); if (p && p !== SG.root) { add(p, n, { to: n, own: "down", rank: 2 }); add(n, p, { to: p, own: "up", rank: 2 }); } }
+    // Distance to the end, walking edges backwards from every node of T.
+    const rev = {}; for (const a in adj) for (const b of adj[a].keys()) (rev[b] ||= []).push(a);
+    const dist = {}; const queue = [...T]; for (const t of T) dist[t] = 0;
+    while (queue.length) { const n = queue.shift(); for (const p of rev[n] || []) if (!(p in dist)) { dist[p] = dist[n] + 1; queue.push(p); } }
+    const best = Math.min(...[...S].map((s) => (s in dist ? dist[s] : Infinity)));
+    const reach = () => { const seen = new Set(S); const q = [...S]; while (q.length) { const n = q.shift(); for (const b of (adj[n] || new Map()).keys()) if (!seen.has(b)) { seen.add(b); q.push(b); } } return seen.size - S.size; };
+    if (!isFinite(best)) return { routes: [], none: true, reach: reach() };
+    // Every simple path of at most `limit` hops; widen by one hop until there are enough.
+    let found = [], capped = false, limit = best;
+    for (; limit <= best + 2; limit++) {
+      found = []; capped = false;
+      const walk = (n, nodes, edges) => {
+        if (found.length >= 3000) { capped = true; return; }
+        for (const e of (adj[n] || new Map()).values()) {
+          const t = e.to;
+          if (S.has(t) || nodes.includes(t) || !(t in dist) || edges.length + 1 + dist[t] > limit) continue;
+          if (T.has(t)) { found.push({ nodes: [...nodes, t], edges: [...edges, e] }); continue; }
+          walk(t, [...nodes, t], [...edges, e]);
+        }
+      };
+      for (const s of S) if (s in dist) walk(s, [s], []);
+      if (found.length >= MAX) break;
+    }
+    limit = Math.min(limit, best + 2);
+    // Order: fewest hops, then the "narrowest" (units in between have the fewest other
+    // connections, so hubs come last), then more declared hops, then tree order.
+    for (const r of found) {
+      r.hops = r.edges.length;
+      r.mid = r.nodes.slice(1, -1);
+      r.wide = r.mid.reduce((s, f) => s + deg(f), 0);
+      r.decl = r.edges.filter((e) => e.link && e.link.declared).length;
+      r.key = r.nodes.join(">");
+    }
+    found.sort((x, y) => x.hops - y.hops || x.wide - y.wide || y.decl - x.decl || (x.key < y.key ? -1 : 1));
+    const byLen = {}; for (const r of found) byLen[r.hops] = (byLen[r.hops] || 0) + 1;
+    return { routes: found.slice(0, MAX), total: found.length, capped, best, limit, byLen };
+  }
+
+  // ---------- left: the two ends and the tree ----------
+  const open = new Set();
+  const slotHtml = (which) => {
+    const f = st[which];
+    if (!f) return `<span class="badge ${which === "to" ? "b" : ""}">${which === "from" ? "A" : "B"}</span><div class="pa">no unit to pick</div>`;
+    return `<span class="badge ${which === "to" ? "b" : ""}">${which === "from" ? "A" : "B"}</span><div style="min-width:0"><div class="nm"><span class="dot" style="--sub:${SD.color(f)}"></span> ${esc(SG.name(f))}</div><div class="pa">${which === "from" ? "start" : "end"}${crumbs(f) ? " · in " + esc(crumbs(f)) : ""}${SG.kids(f).length ? ` · and its ${SG.descendants(f).length} sub-units` : ""}</div></div>`;
+  };
+  let routeIdx = {};
+  const treeNode = (f) => {
+    const kids = SG.kids(f), isOpen = open.has(f);
+    const cls = ["tn", f in routeIdx ? "onroute" : "", st.avoid.includes(f) ? "avoided" : ""].join(" ");
+    const tag = SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external" : "";
+    return `<div><div class="${cls}" data-t="${esc(f)}" title="${esc(SG.summary(f))}"><span class="tw" data-tw="${esc(f)}">${kids.length ? (isOpen ? "▾" : "▸") : ""}</span><span class="dot" style="--sub:${SD.color(f)}"></span><span class="lab">${esc(SG.name(f))}</span>${tag ? ` <span class="x">${tag}</span>` : ""}${f === st.from ? '<span class="badge">A</span>' : ""}${f === st.to ? '<span class="badge b">B</span>' : ""}${routeIdx[f] > 0 && f !== st.to ? `<span class="hopn" title="stop ${routeIdx[f]} on the selected route">stop ${routeIdx[f]}</span>` : ""}</div>${kids.length && isOpen ? `<div class="kids">${kids.map(treeNode).join("")}</div>` : ""}</div>`;
+  };
+  const drawPick = () => {
+    for (const w of ["from", "to"]) { const el = document.getElementById("slot-" + w); el.innerHTML = slotHtml(w); el.classList.toggle("armed", st.armed === w); }
+    document.getElementById("hint").innerHTML = `Click a unit below, or a box on the map, to set <b>${st.armed === "from" ? "A, the start" : "B, the end"}</b>.`;
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const el = document.getElementById("tree");
+    if (q) {
+      const hits = SG.nodes.filter((f) => f !== SG.root && SD.short(f).toLowerCase().includes(q)).sort((a, b) => SG.name(a).toLowerCase().indexOf(q) - SG.name(b).toLowerCase().indexOf(q) || a.length - b.length).slice(0, 60);
+      el.innerHTML = hits.map((f) => `<div class="tn" data-t="${esc(f)}" title="${esc(SG.summary(f))}"><span class="dot" style="--sub:${SD.color(f)}"></span><span class="lab">${esc(SG.name(f))}</span> <span class="x">${esc(crumbs(f))}</span></div>`).join("") || '<div class="empty">No unit matches.</div>';
+    } else el.innerHTML = SG.kids(SG.root).map(treeNode).join("");
+  };
+  const pick = (f) => {
+    if (!f || f === SG.root) return;
+    st[st.armed] = f; st.armed = st.armed === "from" ? "to" : "from"; st.r = 0;
+    document.getElementById("q").value = "";
+    update(true);
+  };
+
+  // ---------- middle: the routes ----------
+  let res = null;
+  const unitChip = (f, end) => `<span class="u ${end ? "end" : ""}"><span class="dot" style="--sub:${SD.color(f)}"></span>${esc(SG.name(f))}</span>`;
+  const arrow = (e) => (e.own ? '<span class="ar dash" title="ownership step">⋯</span>' : e.back ? '<span class="ar" title="walked against its direction">←</span>' : '<span class="ar">→</span>');
+  const bestRef = (l) => l.refs.find((x) => x.declared) || l.refs[0];
+  const hopHtml = (e, a, b, i) => {
+    if (e.own) return `<div class="hop own"><div class="rail"><span class="n">${i}</span></div><div class="say"><div class="how"><span class="dir">${e.own === "down" ? "contains" : "is part of"}</span> ownership step, from the tree. No sentence connects these two.</div></div></div>`;
+    const l = e.link, x = bestRef(l), kind = x.declared ? "declared" : "mentioned";
+    const where = x.ref.src !== l.a ? ` in ${SD.refChip(x.ref.src, SD.short(x.ref.src).split(".").slice(-2).join("."))}${x.ref.step ? " step " + esc(x.ref.step) : ""}` : "";
+    return `<div class="hop ${kind}"><div class="rail"><span class="n">${i}</span></div><div class="say">
+      <div class="how">${e.back ? `<span class="back">← used by</span> <span>${esc(SG.name(b))} says this about ${esc(SG.name(a))}</span>` : `<span class="dir">${kind === "declared" ? "connects to" : "mentions"}</span>`}
+        <span class="kind">${kind}</span><span>${where}</span>
+        ${l.n > 1 ? `<a class="more" data-link="${esc(l.a)}|${esc(l.b)}">all ${l.n} sentences (${l.declared} declared, ${l.mentioned} mentioned)</a>` : `<a class="more" data-link="${esc(l.a)}|${esc(l.b)}">open</a>`}</div>
+      <div class="prose">${SD.inline(x.ref.sentence || "")}</div></div></div>`;
+  };
+  const stopHtml = (f, r, i) => {
+    const end = i === 0 || i === r.nodes.length - 1;
+    const tag = i === 0 ? '<span class="badge">A</span>' : i === r.nodes.length - 1 ? '<span class="badge b">B</span>' : "";
+    return `<div class="stop" style="--sub:${SD.color(f)}"><span class="mk ${end ? "end" : ""}"></span><div class="t"><div class="l1">${SD.refChip(f, SG.name(f))}${tag}<span class="pa">${esc(crumbs(f))}</span></div><div class="s" title="${esc(SG.summary(f))}">${esc(SG.summary(f))}</div></div>${end ? "<span></span>" : `<button class="mini" data-avoid="${esc(f)}" title="Find routes that do not pass through ${esc(SG.name(f))} (or anything inside it)">avoid</button>`}</div>`;
+  };
+  const routeHtml = (r, i) => {
+    const sel = i === st.r;
+    const chain = r.nodes.map((f, k) => (k ? arrow(r.edges[k - 1]) : "") + unitChip(f, k === 0 || k === r.nodes.length - 1)).join("");
+    const dcl = r.edges.filter((e) => e.link && bestRef(e.link).declared).length, own = r.edges.filter((e) => e.own).length, men = r.hops - dcl - own;
+    const meta = [`${r.hops} hop${r.hops > 1 ? "s" : ""}`, dcl ? `${dcl} declared` : "", men ? `${men} mentioned` : "", own ? `${own} ownership` : ""].filter(Boolean).join(" · ");
+    return `<div class="rhead ${sel ? "sel" : ""}" data-r="${i}" title="Show route ${i + 1} hop by hop"><span class="rnum">${i + 1}</span><div class="chain">${chain}</div><span class="rmeta">${meta}</span></div>`;
+  };
+  const detailHtml = (r) => `<div class="dhead">Route ${st.r + 1}, hop by hop <span>${SD.label("source")} each hop shows the sentence that makes it</span></div><div class="detail"><div class="rbody">` + r.nodes.map((f, k) => stopHtml(f, r, k) + (k < r.edges.length ? hopHtml(r.edges[k], f, r.nodes[k + 1], k + 1) : "")).join("") + `</div></div>`;
+  const drawRoutes = () => {
+    const el = document.getElementById("routes");
+    const seg = (k, v, label) => `<button class="${st[k] === v ? "on" : ""}" data-set="${k}=${v}">${label}</button>`;
+    let h = `<div class="q"><span class="ch"><span class="badge">A</span>${st.from ? SD.refChip(st.from, SG.name(st.from)) : "none"}</span><span class="arrow">→</span><span class="ch"><span class="badge b">B</span>${st.to ? SD.refChip(st.to, SG.name(st.to)) : "none"}</span></div>
+      <div class="opts"><span class="seg">${seg("dir", "uses", "follow “uses” only")}${seg("dir", "either", "either direction")}</span>
+      <label title="Let a route step from a unit to one of its direct sub-units, or back up. These steps come from the tree, not from a sentence."><input type="checkbox" id="own" ${st.own ? "checked" : ""}> allow ownership steps</label></div>`;
+    if (st.avoid.length) h += `<div class="via">avoiding ${st.avoid.map((f) => `<span class="vchip av"><span class="dot" style="--sub:${SD.color(f)}"></span>${esc(SG.name(f))}<button data-unavoid="${esc(f)}" title="Allow it again">allow</button></span>`).join("")}</div>`;
+    if (!usable.length) h += `<div class="nothing">${SD.label("computed")} ${others.length < 2 ? `This layer of ${esc(SG.name(SG.root))} has ${others.length === 1 ? "only one unit" : "no units"} under the root, so there are no two units to route between.` : `In this layer of ${esc(SG.name(SG.root))} no unit states a connection to a unit outside itself (${others.length} units, ${SG.links.length} connections between them), so there are no routes to find. The tree on the left and the map on the right show what there is.`}</div>`;
+    else if (res.overlap) h += `<div class="nothing"><b>${esc(SG.name(st.from))}</b> and <b>${esc(SG.name(st.to))}</b> overlap: one is inside the other (or they are the same unit). Pick two units in different parts of the tree.</div>`;
+    else if (res.none) {
+      const alt = st.dir === "uses" ? search({ ...st, dir: "either" }) : null;
+      const alt2 = !st.own ? search({ ...st, own: true }) : null;
+      h += `<div class="nothing">${SD.label("computed")} There is no chain of connections from ${esc(SG.name(st.from))} to ${esc(SG.name(st.to))}. Following ${st.dir === "uses" ? "connections in their stated direction" : "connections in either direction"}, ${res.reach ? `${res.reach} other units can be reached from ${esc(SG.name(st.from))}, but ${esc(SG.name(st.to))} is not one of them` : `${esc(SG.name(st.from))} states no connection to any other unit`}${st.avoid.length ? " (with the avoided units left out)" : ""}.
+        <div>${alt && alt.routes.length ? `<button class="mini" data-set="dir=either">Try either direction (${alt.best} hop${alt.best > 1 ? "s" : ""})</button> ` : ""}${alt2 && alt2.routes.length ? `<button class="mini" data-set="own=1">Allow ownership steps (${alt2.best} hop${alt2.best > 1 ? "s" : ""})</button>` : ""}</div>
+        <div style="margin-top:10px;font-size:12.5px">This layer has ${usable.length} connection${usable.length > 1 ? "s" : ""} between separate units in all; the first is ${esc(SG.name(usable[0].a))} → ${esc(SG.name(usable[0].b))}. <button class="mini" data-go="${esc(usable[0].a)}|${esc(usable[0].b)}">Show it</button></div></div>`;
+    } else {
+      const lens = Object.keys(res.byLen).map(Number).sort((a, b) => a - b);
+      const counts = lens.map((n) => `${res.byLen[n]}${res.capped && n === lens[lens.length - 1] ? "+" : ""} of ${n} hop${n > 1 ? "s" : ""}`).join(", ");
+      h += `<div class="sum">${SD.label("computed")} The shortest route is <b>${res.best} hop${res.best > 1 ? "s" : ""}</b>. Routes found: ${counts}. ${res.total <= res.routes.length && !res.capped ? (res.total === 1 ? "That is the only one." : `All ${res.total} are listed`) : `Showing the first ${res.routes.length}`}${res.total > 1 ? ": fewest hops first, then the ones whose in-between units have the fewest other connections (so hubs come last)." : ""}</div>`;
+      const via = {}; for (const r of res.routes) for (const f of r.mid) via[f] = (via[f] || 0) + 1;
+      const vs = Object.keys(via).sort((a, b) => via[b] - via[a] || SG.index[a] - SG.index[b]);
+      const more = vs.length > 7 ? vs.length - 7 : 0;
+      if (vs.length) h += `<div class="via">these routes pass through ${vs.slice(0, 7).map((f) => `<span class="vchip" title="${esc(SG.summary(f))}"><span class="dot" style="--sub:${SD.color(f)}"></span>${esc(SG.name(f))} <span class="c">${via[f]} of ${res.routes.length}</span><button data-avoid="${esc(f)}" title="Find routes that do not pass through it">avoid</button></span>`).join("")}${more ? `<span>and ${more} more (each stop below has its own avoid button)</span>` : ""}</div>`;
+      else h += `<div class="via">these are direct connections, with no unit in between</div>`;
+      h += `<div class="rlist">${res.routes.map(routeHtml).join("")}</div>` + detailHtml(res.routes[st.r]);
+    }
+    el.innerHTML = h;
+  };
+
+  // ---------- right: the map ----------
+  // Fixed positions, computed once from the tree: actors on top, the system's own
+  // top-level units in the sysdef's order, external systems at the bottom. Box width in
+  // each band follows its longest name; the number of columns follows from that.
+  const W = 476, pos = {};
+  const tops = SG.kids(SG.root);
+  const actors = tops.filter(SG.isActor), exts = tops.filter((f) => !SG.isActor(f) && SG.isExternal(f)), inner = tops.filter((f) => !SG.isActor(f) && !SG.isExternal(f));
+  const BH = 46, GY = 24, PADX = 12, GAP = 20;
+  const band = (list, y0) => {
+    const longest = Math.max(...list.map((f) => SG.name(f).length));
+    const w = Math.max(90, Math.min(150, Math.round(longest * 6.3 + 14)));
+    const cols = Math.max(1, Math.min(list.length, Math.floor((W - 2 * PADX + GAP) / (w + GAP))));
+    const oneRow = list.length <= cols;
+    const gap = oneRow || cols === 1 ? Math.min(44, (W - 2 * PADX - list.length * w) / Math.max(1, list.length - 1)) : (W - 2 * PADX - cols * w) / (cols - 1);
+    const x0 = oneRow ? (W - cols * w - (cols - 1) * gap) / 2 : PADX;
+    list.forEach((f, i) => { pos[f] = { x: x0 + (i % cols) * (w + gap), y: y0 + Math.floor(i / cols) * (BH + GY), w, h: BH }; });
+    return y0 + Math.ceil(list.length / cols) * (BH + GY) - GY;
+  };
+  let y = 0;
+  const yA0 = y + 22; if (actors.length) y = band(actors, yA0) + 12;
+  const yC0 = y + 22; if (inner.length) y = band(inner, yC0 + 12) + 24;
+  const yE0 = y + 22; if (exts.length) y = band(exts, yE0) + 12;
+  const H = Math.max(y, 40);
+  const ctr = (f) => ({ x: pos[f].x + pos[f].w / 2, y: pos[f].y + pos[f].h / 2 });
+  // Where the line from box a's center to box b's center leaves box a.
+  const edgePt = (a, b) => { const c = ctr(a), d = ctr(b), dx = d.x - c.x, dy = d.y - c.y; const k = Math.min((pos[a].w / 2 + 3) / Math.abs(dx || 1e-9), (pos[a].h / 2 + 3) / Math.abs(dy || 1e-9)); return { x: c.x + dx * k, y: c.y + dy * k }; };
+  const curve = (a, b) => { const p = edgePt(a, b), q = edgePt(b, a), dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1, bend = Math.min(22, len * 0.16); const cx = (p.x + q.x) / 2 - (dy / len) * bend, cy = (p.y + q.y) / 2 + (dx / len) * bend; return { d: `M${p.x},${p.y} Q${cx},${cy} ${q.x},${q.y}`, mx: (p.x + 2 * cx + q.x) / 4, my: (p.y + 2 * cy + q.y) / 4 }; };
+  const fit = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+
+  const drawMap = () => {
+    const el = document.getElementById("mapcol");
+    const sel = res.routes[st.r];
+    const has = { declared: SG.links.some((l) => l.declared), mentioned: SG.links.some((l) => l.mentioned) };
+    const onSel = {}; const inside = {};
+    if (sel) sel.nodes.forEach((f) => { const t = top(f); (onSel[t] ||= []); if (f !== t && !onSel[t].includes(f)) onSel[t].push(f); });
+    let segs = "", others = "", nums = "";
+    const seen = new Set();
+    res.routes.forEach((r, ri) => { if (ri === st.r) return; r.edges.forEach((e, k) => { const a = top(r.nodes[k]), b = top(r.nodes[k + 1]); const key = [a, b].sort().join("|"); if (a === b || seen.has(key)) return; seen.add(key); others += `<path class="seg-other" d="${curve(a, b).d}"/>`; }); });
+    if (sel) sel.edges.forEach((e, k) => {
+      const a = top(sel.nodes[k]), b = top(sel.nodes[k + 1]);
+      if (a === b) { (inside[a] ||= []).push(k + 1); return; }
+      const c = curve(a, b), cls = e.own ? "own" : bestRef(e.link).declared ? "declared" : "mentioned";
+      const rev = e.back;   // the arrowhead follows the stated direction of the connection
+      segs += `<path class="seg-sel ${cls}" d="${c.d}" marker-${rev ? "start" : "end"}="url(#ah${rev ? "r" : ""})"/><path class="seg-hit" d="${c.d}" data-link="${esc(a)}|${esc(b)}"><title>Hop ${k + 1}: ${esc(SG.name(sel.nodes[k]))} ${rev ? "←" : "→"} ${esc(SG.name(sel.nodes[k + 1]))}. Click for every sentence between ${esc(SG.name(a))} and ${esc(SG.name(b))}.</title></path>`;
+      nums += `<g class="hn" transform="translate(${c.mx},${c.my})"><circle r="8"/><text dy="3.5">${k + 1}</text></g>`;
+    });
+    const box = (f) => {
+      const p = pos[f], on = f in onSel, deep = (onSel[f] || []).map(SG.name);
+      const isA = sel && top(sel.nodes[0]) === f, isB = sel && top(sel.nodes[sel.nodes.length - 1]) === f;
+      const kids = SG.descendants(f).length;
+      const subline = on && deep.length ? "› " + deep.join(", ") : kids ? `${kids} unit${kids > 1 ? "s" : ""} inside` : SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external" : "no sub-units";
+      const max = Math.floor((p.w - 12) / 5.2);
+      let g = `<g class="mb ${on ? "on" : ""}" data-t="${esc(f)}"><title>${esc(SG.name(f))}: ${esc(SG.summary(f))}${deep.length ? "\nOn this route: " + esc(deep.join(", ")) : ""}</title>
+        <rect class="bx" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="6" ${on ? `style="fill:${SG.tint(f, 0.16)};stroke:${SD.color(f)};stroke-width:2"` : ""}/>
+        <rect x="${p.x}" y="${p.y + 6}" width="3.5" height="${p.h - 12}" rx="1.5" fill="${SD.color(f)}" opacity="${on ? 1 : 0.45}"/>
+        <text class="nm" x="${p.x + 10}" y="${p.y + 19}">${esc(fit(SG.name(f), Math.ceil((p.w - 14) / 6.3)))}</text><text class="sub" x="${p.x + 10}" y="${p.y + 34}">${esc(fit(subline, max))}</text>`;
+      (inside[f] || []).forEach((n, i) => { g += `<g class="hn" transform="translate(${p.x + p.w - 9 - i * 17},${p.y + 1})"><circle r="8"/><text dy="3.5">${n}</text></g>`; });
+      if (isA) g += `<g transform="translate(${p.x + 1},${p.y + 1})"><circle r="9" fill="#1d1d1f" stroke="#fff" stroke-width="1.5"/><text text-anchor="middle" dy="3.8" fill="#fff" font-size="10.5" font-weight="700">A</text></g>`;
+      if (isB) g += `<g transform="translate(${p.x + 1},${p.y + p.h - 1})"><circle r="9" fill="#fff" stroke="#1d1d1f" stroke-width="2"/><text text-anchor="middle" dy="3.8" fill="#1d1d1f" font-size="10.5" font-weight="700">B</text></g>`;
+      return g + "</g>";
+    };
+    const offBoxes = tops.filter((f) => !(f in onSel)).map(box).join(""), onBoxes = tops.filter((f) => f in onSel).map(box).join("");
+    el.innerHTML = `<h4>The route on the top-level map ${SD.label("computed")}</h4>
+      <div class="cap">${sel ? `Route ${st.r + 1} of ${res.routes.length}, drawn between the top-level units its stops sit in.` : "No route is drawn."} Click a box to set ${st.armed === "from" ? "A" : "B"}.</div>
+      <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1d1d1f"/></marker>
+        <marker id="ahr" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#1d1d1f"/></marker></defs>
+        ${inner.length ? `<rect x="2" y="${yC0}" width="${W - 4}" height="${yE0 - 22 - 12 - yC0}" rx="10" fill="#faf8f3" stroke="#e6e3dc"/>` : ""}
+        ${offBoxes}${others}${segs}${onBoxes}
+        ${actors.length ? `<text class="band" x="12" y="${yA0 - 9}">actor${actors.length > 1 ? "s" : ""}</text>` : ""}
+        ${inner.length ? `<text class="band" x="12" y="${yC0 - 6}">${esc(SG.name(SG.root))} · its ${inner.length} top-level unit${inner.length > 1 ? "s" : ""}, in the ${SG.layer.toUpperCase()}'s order</text>` : ""}
+        ${exts.length ? `<text class="band" x="12" y="${yE0 - 8}">external system${exts.length > 1 ? "s" : ""}</text>` : ""}
+        ${nums}
+      </svg>
+      <div class="legend">
+        ${has.declared ? `<div class="row"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#1d1d1f" stroke-width="2.4"/></svg> declared hop (a <code>connects_to</code> entry)</div>` : ""}
+        ${has.mentioned ? `<div class="row"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#1d1d1f" stroke-width="2.4" stroke-dasharray="6 4"/></svg> mentioned hop (a [Name] in prose)</div>` : ""}
+        ${res.routes.length > 1 ? `<div class="row"><svg width="34" height="10"><line x1="1" y1="5" x2="33" y2="5" stroke="#cfcbc0" stroke-width="1.4"/></svg> where the other listed routes run</div>` : ""}
+        ${sel ? `<div class="row"><svg width="34" height="18"><circle cx="17" cy="9" r="8" fill="#1d1d1f"/><text x="17" y="12.5" text-anchor="middle" fill="#fff" font-size="10" font-weight="700">2</text></svg> hop number: on a line between two boxes, or on a box's top edge when both ends are inside it</div>` : ""}
+        <div class="row">Color = top-level unit. Position is fixed (ownership, sysdef order); only the highlighting changes.${sel ? " Click a line for the sentences behind it." : ""}</div>
+      </div>`;
+  };
+
+  // ---------- wiring ----------
+  const update = (push) => {
+    res = search();
+    if (push) open.clear();
+    if (st.r >= res.routes.length) st.r = 0;
+    routeIdx = {};
+    const sel = res.routes[st.r];
+    if (sel) sel.nodes.forEach((f, i) => { routeIdx[f] = i; });
+    for (const f of [st.from, st.to, ...(sel ? sel.nodes : [])]) for (const a of SG.ancestors(f)) open.add(a);
+    writeUrl(push);
+    drawPick(); drawRoutes(); drawMap();
+    if (push) { document.querySelector("#tree .tn .badge")?.scrollIntoView({ block: "nearest" }); document.getElementById("routes").scrollTop = 0; }
+  };
+  const set = (k, v) => { if (k === "own") st.own = v === "1"; else st[k] = v; st.r = 0; update(false); };
+  SD.wire();
+  document.addEventListener("click", (ev) => {
+    const g = (sel) => ev.target.closest(sel);
+    let t;
+    if ((t = g("[data-avoid]"))) { ev.stopPropagation(); if (!st.avoid.includes(t.dataset.avoid)) st.avoid.push(t.dataset.avoid); st.r = 0; return update(false); }
+    if ((t = g("[data-unavoid]"))) { st.avoid = st.avoid.filter((f) => f !== t.dataset.unavoid); st.r = 0; return update(false); }
+    if ((t = g("[data-link]"))) { const [a, b] = t.dataset.link.split("|"); return SG.showLink(a, b); }
+    if ((t = g("[data-go]"))) { [st.from, st.to] = t.dataset.go.split("|"); st.r = 0; return update(true); }
+    if ((t = g("[data-set]"))) { const [k, v] = t.dataset.set.split("="); return set(k, v); }
+    if (g("#swap")) { [st.from, st.to] = [st.to, st.from]; st.r = 0; return update(true); }
+    if ((t = g(".slot"))) { st.armed = t.id === "slot-from" ? "from" : "to"; drawPick(); drawMap(); return; }
+    if ((t = g("[data-tw]")) && SG.kids(t.dataset.tw).length) { const f = t.dataset.tw; open.has(f) ? open.delete(f) : open.add(f); return drawPick(); }
+    if ((t = g("[data-t]"))) return pick(t.dataset.t);
+    if (g("a.ref")) return;
+    if ((t = g(".rhead"))) { st.r = +t.dataset.r; return update(false); }
+  });
+  document.addEventListener("change", (ev) => { if (ev.target.id === "own") set("own", ev.target.checked ? "1" : "0"); });
+  const q = document.getElementById("q");
+  q.addEventListener("input", drawPick);
+  q.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { const first = document.querySelector("#tree [data-t]"); if (first && q.value.trim()) pick(first.dataset.t); } });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== q) { ev.preventDefault(); q.focus(); } });
+  window.addEventListener("popstate", () => { readUrl(); update(false); });
+  // Default ends, chosen from the current layer: start at an actor (or a top-level unit
+  // nothing refers to), end at an external system; of the pairs that have a route, take
+  // the one whose shortest route is longest (it crosses the most of the system).
+  const pickDefault = () => {
+    const tl = SG.kids(SG.root);
+    const ext = tl.filter((f) => !SG.isActor(f) && SG.isExternal(f));
+    const tries = [
+      [tl.filter(SG.isActor), ext],
+      [tl.filter((f) => !SG.isExternal(f) && !SG.descendants(f).concat(f).some((d) => (SG.in[d] || []).length)), ext],
+      [tl, tl],
+    ];
+    for (const [A, B] of tries) {
+      if (A.length * B.length > 900) continue;   // keep the first paint quick on a very wide sysdef
+      let best = null;
+      for (const a of A) for (const b of B) { if (a === b) continue; const r = search({ from: a, to: b, dir: "uses", own: false, avoid: [] }); if (r.routes.length && (!best || r.best > best.n)) best = { a, b, n: r.best }; }
+      if (best) return best;
+    }
+    // No top-level pair has a route: open on any stated connection, which is a one-hop route.
+    if (usable.length) return { a: usable[0].a, b: usable[0].b };
+    return { a: others[0] || null, b: others[1] || others[0] || null };
+  };
+  const d0 = pickDefault(); st.from = d0.a; st.to = d0.b;
+  readUrl();
+  update(false);
+  window.M17 = { st, search };
+})();
+</script>
+</body>
+</html>

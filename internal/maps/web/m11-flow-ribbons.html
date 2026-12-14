@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M11 · Flow ribbons</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .page { display: grid; grid-template-columns: minmax(0, 1fr) 272px; grid-template-rows: auto minmax(0, 1fr); height: calc(100vh - 43px); }
+  .strip { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; background: var(--panel); }
+  .strip b { color: var(--ink); font-weight: 600; }
+  .strip .sw { display: inline-block; width: 22px; height: 9px; vertical-align: -1px; margin-right: 4px; background: #1e63d6; }
+  .strip .grow { flex: 1; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--bg); padding: 2px 9px; font-size: 12px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .chart { grid-column: 1; position: relative; overflow: auto; }
+  .chart svg { display: block; }
+  .note { position: sticky; left: 0; bottom: 0; margin-top: -34px; height: 34px; padding: 8px 16px; font-size: 12.5px; color: var(--muted); pointer-events: none; }
+  aside.side { grid-column: 2; grid-row: 1 / span 2; border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px 40px; font-size: 12.5px; }
+  aside h3 { font-size: 13px; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  aside h4 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 4px; display: flex; gap: 6px; align-items: baseline; }
+  aside h4 .n { color: var(--faint); font-weight: 500; text-transform: none; letter-spacing: 0; }
+  aside p { margin: 0 0 8px; color: var(--muted); line-height: 1.45; }
+  aside p b { color: var(--ink); }
+  aside .prose { font-family: var(--serif); font-size: 13.5px; color: var(--ink); line-height: 1.45; margin-bottom: 4px; }
+  aside label.chk { display: flex; gap: 6px; align-items: center; margin: 4px 0 8px; color: var(--ink); cursor: pointer; }
+  .row { display: flex; align-items: center; gap: 5px; padding: 2px 4px; margin: 0 -4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  .row:hover { background: var(--line-soft); }
+  .row .dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .row .nm { overflow: hidden; text-overflow: ellipsis; }
+  .row .ar { color: var(--faint); }
+  .row .grow { flex: 1; }
+  .row .why { color: var(--faint); font-size: 10.5px; }
+  .row .ct { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 18px; text-align: right; }
+  .row .dm { color: var(--faint); font-size: 10.5px; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+  aside .clear { margin-left: auto; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 0 7px; font-size: 11.5px; color: var(--muted); }
+  aside .none { color: var(--faint); padding: 2px 0; }
+
+  /* the picture */
+  .rib path { fill: none; }
+  .rib .d { stroke-opacity: 0.72; }
+  .rib .m { stroke-opacity: 0.30; }
+  .rib.weak .d { stroke-opacity: 0.42; }
+  .rib.weak .m { stroke-opacity: 0.17; }
+  svg.dim .rib.on .d { stroke-opacity: 0.78; }
+  .rib .hit { stroke: transparent; cursor: pointer; }
+  .rib { transition: opacity 150ms; }
+  .nd { transition: opacity 150ms; }
+  .nd rect.bar { cursor: pointer; }
+  .nd text { font-size: 12px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #fbfaf7; stroke-width: 3.5px; stroke-linejoin: round; cursor: pointer; }
+  .nd text .sub { font-size: 10px; font-weight: 500; fill: #6b6b70; }
+  .nd text:hover { text-decoration: underline; }
+  svg.dim .rib { opacity: 0.06; }
+  svg.dim .rib.on { opacity: 1; }
+  svg.dim .rib.on .m { stroke-opacity: 0.42; }
+  svg.dim .nd { opacity: 0.3; }
+  svg.dim .nd.on { opacity: 1; }
+  .nd.sel rect.bar { stroke: var(--ink); stroke-width: 2px; }
+  .colhead { font-size: 10px; fill: #9a9aa0; text-anchor: middle; }
+  .colrule { stroke: #eeebe4; stroke-width: 1; }
+  .arc { fill: none; stroke: #1d1d1f; stroke-dasharray: 5 3; stroke-opacity: 0.8; cursor: pointer; }
+  .arc.all { stroke-opacity: 0.38; }
+  .arcn { font-size: 10px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #fbfaf7; stroke-width: 3px; pointer-events: none; }
+  #tip { position: fixed; z-index: 40; pointer-events: none; background: #1d1d1f; color: #fff; font-size: 12px; padding: 5px 8px; border-radius: 5px; max-width: 340px; line-height: 1.35; display: none; }
+  #tip .f { color: #c9c9cf; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="strip" id="strip"></div>
+  <div class="chart" id="chart"><svg id="svg"></svg><div class="note" id="note"></div></div>
+  <aside class="side" id="side"></aside>
+</div>
+<div id="tip"></div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  const SYS = SG.name(SG.root);
+  SD.header("M11 · Flow ribbons", `Left to right through ${SYS}: each ribbon is one unit referring to another, as wide as the number of references.`, ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc;
+  const GREY = "#8a8a8f";
+  const BW = 12;                 // width of a unit's bar
+  const chartBox = () => document.getElementById("chart").getBoundingClientRect();
+
+  // ---- how deep to open the tree ------------------------------------------------
+  // Depth 1 is the top level. Depth d opens every unit above depth d; an opened unit that
+  // states links of its own stays as a bar marked "itself".
+  const maxDepth = Math.max(1, ...SG.nodes.filter((f) => f !== SG.root).map((f) => SG.depth(f)));
+  const cutAt = (d) => {
+    const open = new Set(SG.units.filter((f) => f !== SG.root && SG.depth(f) < d && SG.kids(f).length));
+    const c = SG.cut(open), links = c.links.filter((l) => !l.nested);
+    const used = new Set(); for (const l of links) { used.add(l.a); used.add(l.b); }
+    const self = new Set(c.containers.filter((f) => used.has(f)));
+    const nodes = [...c.nodes, ...self].sort((a, b) => SG.index[a] - SG.index[b]);
+    return { nodes, links, self };
+  };
+  // Default: the deepest level whose bars still fit the window's height.
+  const defaultDepth = () => { const fit = Math.max(4, Math.floor((chartBox().height - 44) / 27)); let d = 1; for (let k = 2; k <= maxDepth; k++) if (cutAt(k).nodes.length <= fit) d = k; return d; };
+
+  // ---- state, kept in the URL -------------------------------------------------
+  const q = new URLSearchParams(location.search);
+  const autoDepth = defaultDepth();
+  const state = { cols: q.get("cols") === "hops" ? "hops" : "chain", focus: q.get("focus"), arcs: q.get("arcs") === "1", depth: Math.min(maxDepth, Math.max(1, +q.get("depth") || autoDepth)) };
+  let hover = null, hoverLink = null;
+  const pushUrl = () => { const p = new URLSearchParams(); if (state.cols !== "chain") p.set("cols", state.cols); if (state.depth !== autoDepth) p.set("depth", state.depth); if (state.focus) p.set("focus", state.focus); if (state.arcs) p.set("arcs", "1"); history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p : "")); };
+
+  // ---- what is drawn: the units at the chosen depth and the links between them ----
+  let NODES = [], LINKS = [], SELF = new Set(), byPair = new Map(), hasOut = new Set(), totalRefs = 0;
+  function build() {
+    const c = cutAt(state.depth);
+    NODES = c.nodes; LINKS = c.links; SELF = c.self;
+    LINKS.forEach((l, i) => (l.i = i));
+    byPair = new Map(LINKS.map((l) => [l.a + "\u0000" + l.b, l]));
+    hasOut = new Set(LINKS.map((l) => l.a));
+    totalRefs = LINKS.reduce((s, l) => s + l.n, 0);
+    if (!NODES.includes(state.focus)) state.focus = null;
+    shade = {}; const groups = {};
+    for (const f of NODES) if (SG.depth(f) > 1 && /^#[0-9a-f]{6}$/i.test(SD.color(f))) (groups[SG.path(f)[1]] ||= []).push(f);
+    for (const g of Object.values(groups)) g.forEach((f, i) => (shade[f] = mix(SD.color(f), g.length > 1 ? 0.42 - (0.72 * i) / (g.length - 1) : 0)));
+  }
+  const isSink = (f) => SG.isExternal(f) && !hasOut.has(f);      // an external system that refers to nothing
+  // Color is the top-level unit's. Below the top level, the parts of one unit get lighter and
+  // darker shades of it, in tree order, so their ribbons can be told apart.
+  let shade = {};
+  const mix = (hex, t) => { const n = parseInt(hex.slice(1), 16), to = t > 0 ? 255 : 0, a = Math.abs(t); return "#" + [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (to - v) * a).toString(16).padStart(2, "0")).join(""); };
+  const color = (f) => (SG.isActor(f) || SG.isExternal(f) ? GREY : shade[f] || SD.color(f));
+  const nameLen = (list = NODES) => Math.max(4, ...list.map((f) => SG.name(f).length + (SELF.has(f) ? 5 : 0)));
+
+  // ---- columns ------------------------------------------------------------------
+  // "chain": keep strong links (at least `t` references, and only the stronger direction of
+  // a two-way pair; every link from an actor counts), cut any loop that is left at its
+  // weakest link, then a unit's column is the longest chain of kept links that reaches it.
+  // `t` is not fixed: every link weight that occurs is tried, and the one that makes the
+  // most references point right, with columns that still fit the window, is used.
+  // "hops": the fewest links from a starting unit (breadth-first), whatever their weight.
+  // Either way, external systems that refer to nothing go in the last column.
+  let col = {}, loopCut = [], STRONG = 1, tried = [], hopStarts = "", scrolls = false;
+  function chainColumns(t) {
+    const c = {}, cutLinks = [];
+    const stronger = (l) => { const r = byPair.get(l.b + "\u0000" + l.a); if (!r) return true; if (l.n !== r.n) return l.n > r.n; if (l.declared !== r.declared) return l.declared > r.declared; return SG.index[l.a] < SG.index[l.b]; };
+    let kept = LINKS.filter((l) => !SG.isActor(l.b) && (SG.isActor(l.a) || (l.n >= t && stronger(l))));
+    for (;;) {                                         // cut loops, weakest link first
+      const adj = {}; for (const l of kept) (adj[l.a] ||= []).push(l);
+      const st = {}, stack = []; let cyc = null;
+      const go = (n) => { st[n] = 1; for (const l of adj[n] || []) { if (cyc) return; if (st[l.b] === 1) { cyc = [...stack.slice(stack.findIndex((x) => x.a === l.b)), l]; return; } if (!st[l.b]) { stack.push(l); go(l.b); if (cyc) return; stack.pop(); } } st[n] = 2; };
+      for (const n of NODES) { if (!st[n]) { stack.length = 0; go(n); } if (cyc) break; }
+      if (!cyc) break;
+      cyc.sort((x, y) => x.n - y.n || x.declared - y.declared || SG.index[y.a] - SG.index[x.a]);
+      cutLinks.push(cyc[0]); kept = kept.filter((l) => l !== cyc[0]);
+    }
+    const into = {}; for (const l of kept) (into[l.b] ||= []).push(l);
+    const depth = (n) => { if (n in c) return c[n]; let m = 0; for (const l of into[n] || []) m = Math.max(m, depth(l.a) + 1); return (c[n] = m); };
+    NODES.forEach(depth);
+    return { c, cutLinks };
+  }
+  function hopColumns() {
+    const c = {}, hasIn = new Set(LINKS.map((l) => l.b));
+    let front = NODES.filter(SG.isActor); hopStarts = "an actor";
+    if (!front.length) { front = NODES.filter((f) => !hasIn.has(f)); hopStarts = "a unit nothing refers to"; }
+    for (;;) {
+      if (!front.length) { const rest = NODES.find((f) => !(f in c)); if (!rest) break; front = [rest]; }   // anything unreachable starts again at the left
+      const base = 0; front.forEach((f) => (c[f] = base));
+      for (let k = 1; front.length; k++) { const next = []; for (const f of front) for (const l of LINKS) if (l.a === f && !(l.b in c)) { c[l.b] = k; next.push(l.b); } front = next; }
+    }
+    return { c, cutLinks: [] };
+  }
+  const pinSinks = (c) => {
+    const rest = NODES.filter((f) => !isSink(f)), sinks = NODES.filter(isSink);
+    if (rest.length && sinks.length) { const last = Math.max(...rest.map((f) => c[f])) + 1; for (const f of sinks) c[f] = last; }
+    else if (sinks.length) for (const f of sinks) c[f] = 0;
+    return c;
+  };
+  const sinkCol = () => NODES.some(isSink) && NODES.some((f) => !isSink(f));
+  // Room for a name beside a bar. The longest name rarely sits in every column, so most of its width is asked for.
+  const minPitch = () => 0.85 * (6.4 * nameLen(NODES.filter((f) => !isSink(f))) + 16);
+  function computeColumns() {
+    tried = [];
+    if (state.cols === "hops") { const r = hopColumns(); col = pinSinks(r.c); loopCut = []; }
+    else {
+      const inner = NODES.filter((f) => !isSink(f));
+      const room = Math.max(1, Math.floor((chartBox().width - 2 - BW - Math.min(240, 6.8 * nameLen(inner) + 52) - Math.min(240, 6.8 * nameLen() + 22)) / minPitch() - (sinkCol() ? 0.45 : 0)));
+      const weights = [...new Set(LINKS.filter((l) => !SG.isActor(l.a) && !SG.isActor(l.b)).map((l) => l.n))].sort((a, b) => a - b);
+      for (const t of weights.length ? weights : [1]) {
+        const r = chainColumns(t); pinSinks(r.c);
+        const C = Math.max(0, ...NODES.map((f) => r.c[f]));
+        const fwd = LINKS.reduce((s, l) => s + (r.c[l.b] > r.c[l.a] ? l.n : 0), 0);
+        tried.push({ t, C, fwd, fits: C <= room ? 2 : C <= 2 * room ? 1 : 0, r });     // 2 = fits the window, 1 = fits with sideways scrolling
+      }
+      const best = [...tried].sort((p, r) => r.fits - p.fits || (p.fits ? r.fwd - p.fwd : p.C - r.C) || r.fwd - p.fwd || p.t - r.t)[0];
+      scrolls = best.fits < 2;
+      STRONG = best.t; col = best.r.c; loopCut = best.r.cutLinks;
+    }
+    for (const l of LINKS) l.fwd = col[l.b] > col[l.a];
+  }
+
+  // ---- layout: a layered ribbon diagram. A ribbon that skips columns gets a waypoint in
+  // each column it passes, so it is routed between the bars instead of across them. -------
+  let L = null;
+  function layout() {
+    const box = chartBox();
+    const first = NODES.filter((f) => col[f] === 0);
+    // names in the first column go to the left of their bars, where no ribbon runs
+    const top = 30, bottom = 40, mL = Math.min(240, 6.8 * nameLen(first) + (first.some((f) => SG.isActor(f) || SG.isExternal(f)) ? 52 : 14)), mR = Math.min(240, 6.8 * nameLen() + 22);
+    const C = Math.max(0, ...NODES.map((f) => col[f]));
+    const LASTGAP = 1.45;     // the gap before a column of external systems is wider, so names before it have room
+    const span = C === 0 ? 0 : sinkCol() ? C - 1 + LASTGAP : C;
+    const W = Math.max(box.width - 2, mL + mR + BW + span * minPitch());
+    const pitch = span ? Math.min(280, (W - mL - mR - BW) / span) : 0;
+    const x0 = mL + (W - mL - mR - BW - pitch * span) / 2;
+    const x = (c) => x0 + (c === C && C > 0 && sinkCol() ? C - 1 + LASTGAP : c) * pitch;
+    const cols = Array.from({ length: C + 1 }, () => []);
+    const item = {};
+    for (const f of NODES) cols[col[f]].push((item[f] = { node: f, col: col[f], ins: [], outs: [], v: 0 }));
+    for (const l of LINKS) {
+      l.chain = null; if (!l.fwd) continue;
+      const chain = [item[l.a]];
+      for (let c = col[l.a] + 1; c < col[l.b]; c++) { const d = { link: l, col: c, ins: [], outs: [], v: l.n }; cols[c].push(d); chain.push(d); }
+      chain.push(item[l.b]); l.chain = chain; l.segs = [];
+      for (let i = 0; i + 1 < chain.length; i++) { const s = { l, from: chain[i], to: chain[i + 1] }; chain[i].outs.push(s); chain[i + 1].ins.push(s); l.segs.push(s); }
+    }
+    const sum = (a) => a.reduce((s, x) => s + x.l.n, 0);
+    for (const f of NODES) item[f].v = Math.max(sum(item[f].ins), sum(item[f].outs));
+    const MINH = 16, KMAX = 9, KMIN = 1.5;
+    let NG = 11;                                           // gap between two bars
+    const gap = (a, b) => (a.node || b.node ? NG : a.link.a === b.link.a || a.link.b === b.link.b ? 1.5 : 3);
+    const hOf = (it, k) => (it.node ? Math.max(it.v * k, MINH) : it.v * k);
+    // the tallest column decides how many pixels one reference gets
+    const need = (k) => Math.max(0, ...cols.map((cc) => cc.reduce((s, it) => s + hOf(it, k), 0) + cc.filter((it) => it.node).length * NG + cc.filter((it) => !it.node).length * 3));
+    let H = Math.max(260, box.height - 2);
+    if (need(KMIN) > H - top - bottom) H = need(KMIN) + top + bottom;       // too much for the window: scroll instead of squeezing
+    let lo = KMIN, hi = KMAX; for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; need(mid) <= H - top - bottom ? (lo = mid) : (hi = mid); }
+    const k = need(KMAX) <= H - top - bottom ? KMAX : lo;
+    // a small picture gets more air between its bars rather than fatter ribbons
+    NG = Math.min(30, 11 + Math.max(0, H - top - bottom - need(k)) / Math.max(1, ...cols.map((cc) => cc.filter((it) => it.node).length)));
+    const all = cols.flat();
+    for (const it of all) it.h = hOf(it, k);
+    const mid = (it) => it.y + it.h / 2;
+    const stack = (cc) => { let y = 0; cc.forEach((it, i) => { if (i) y += gap(cc[i - 1], it); it.y = y; y += it.h; }); const off = top + (H - top - bottom - y) / 2; cc.forEach((it) => (it.y += off)); };
+    // Order within each column: start from tree order, then repeatedly sort each column by
+    // the average position of what its items connect to, keep the order with the fewest
+    // (reference-weighted) ribbon crossings, and finish by swapping neighbours while that helps.
+    cols.forEach((cc) => cc.sort((p, r) => SG.index[p.node || p.link.a] - SG.index[r.node || r.link.a] || (p.link && r.link ? SG.index[p.link.b] - SG.index[r.link.b] : 0)));
+    const number = () => cols.forEach((cc) => cc.forEach((it, i) => (it.o = i)));
+    const crossAt = (c) => { if (c < 0 || c >= C) return 0; const segs = cols[c].flatMap((it) => it.outs); let x = 0; for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) { const s = segs[i], t = segs[j]; if ((s.from.o - t.from.o) * (s.to.o - t.to.o) < 0) x += s.l.n * t.l.n; } return x; };
+    const crossAll = () => { let x = 0; for (let c = 0; c < C; c++) x += crossAt(c); return x; };
+    const sortBy = (cc, side) => { for (const it of cc) { const segs = it[side]; const w = sum(segs); it.key = w ? segs.reduce((s, x) => s + (side === "ins" ? x.from.o : x.to.o) * x.l.n, 0) / w : it.o; } cc.sort((p, r) => p.key - r.key || p.o - r.o); cc.forEach((it, i) => (it.o = i)); };
+    number();
+    let best = { x: crossAll(), order: cols.map((cc) => [...cc]) };
+    for (let i = 0; i < 24; i++) {
+      for (let c = 1; c <= C; c++) sortBy(cols[c], "ins");
+      for (let c = C - 1; c >= 0; c--) sortBy(cols[c], "outs");
+      const x = crossAll(); if (x < best.x) best = { x, order: cols.map((cc) => [...cc]) };
+    }
+    best.order.forEach((cc, c) => (cols[c] = cc)); number();
+    for (let round = 0, moved = true; moved && round < 12; round++) {
+      moved = false;
+      for (let c = 0; c <= C; c++) for (let i = 0; i + 1 < cols[c].length; i++) {
+        const cc = cols[c], before = crossAt(c - 1) + crossAt(c);
+        [cc[i], cc[i + 1]] = [cc[i + 1], cc[i]]; cc[i].o = i; cc[i + 1].o = i + 1;
+        if (crossAt(c - 1) + crossAt(c) < before) moved = true; else { [cc[i], cc[i + 1]] = [cc[i + 1], cc[i]]; cc[i].o = i; cc[i + 1].o = i + 1; }
+      }
+    }
+    cols.forEach(stack);
+    const settle = (cc) => {                               // keep the order, remove overlaps without drifting, stay inside
+      if (!cc.length) return;
+      const centre = () => cc.reduce((s, it) => s + mid(it), 0) / cc.length, want = centre();
+      let y = -Infinity; cc.forEach((it, i) => { if (i) y += gap(cc[i - 1], it); if (it.y < y) it.y = y; y = it.y + it.h; });
+      const shift = want - centre(); cc.forEach((it) => (it.y += shift));
+      y = top; cc.forEach((it, i) => { if (i) y += gap(cc[i - 1], it); if (it.y < y) it.y = y; y = it.y + it.h; });
+      y = H - bottom; for (let i = cc.length - 1; i >= 0; i--) { const it = cc[i]; if (i < cc.length - 1) y -= gap(it, cc[i + 1]); if (it.y + it.h > y) it.y = y - it.h; y = it.y; }
+    };
+    const pull = (it, side, alpha) => { const segs = it[side]; if (!segs.length) return; let w = 0, s = 0; for (const x of segs) { const o = side === "ins" ? x.from : x.to; w += x.l.n; s += mid(o) * x.l.n; } it.y += (s / w - mid(it)) * alpha; };
+    for (let i = 0; i < 80; i++) {
+      const alpha = Math.pow(0.97, i);
+      for (let c = C - 1; c >= 0; c--) { cols[c].forEach((it) => pull(it, "outs", alpha)); settle(cols[c]); }
+      for (let c = 1; c <= C; c++) { cols[c].forEach((it) => pull(it, "ins", alpha)); settle(cols[c]); }
+    }
+    if (all.length) {                                      // centre the whole picture in the window
+      const y0 = Math.min(...all.map((it) => it.y)), y1 = Math.max(...all.map((it) => it.y + it.h));
+      const sh = (top + H - bottom) / 2 - (y0 + y1) / 2; all.forEach((it) => (it.y += sh));
+    }
+    // where each ribbon leaves and enters a bar: sorted by where its other end is, so ribbons do not cross at the bar
+    for (const it of all) {
+      if (!it.node) { for (const s of it.ins) s.y1 = mid(it); for (const s of it.outs) s.y0 = mid(it); continue; }
+      const place = (segs, far, set) => { segs.sort((p, r) => mid(far(p)) - mid(far(r)) || p.l.i - r.l.i); let y = it.y + (it.h - sum(segs) * k) / 2; for (const s of segs) { set(s, y + (s.l.n * k) / 2); y += s.l.n * k; } };
+      place(it.outs, (s) => s.to, (s, y) => (s.y0 = y));
+      place(it.ins, (s) => s.from, (s, y) => (s.y1 = y));
+    }
+    L = { item, cols, k, x, W, H, C, top };
+  }
+
+  // ---- drawing ------------------------------------------------------------------------
+  const ribbonPath = (l) => {
+    const pts = l.chain.map((it, i) => (i === 0 ? [L.x(it.col) + BW, l.segs[0].y0] : i === l.chain.length - 1 ? [L.x(it.col), l.segs[i - 1].y1] : [L.x(it.col) + BW / 2, it.y + it.h / 2]));
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = (x0 + x1) / 2; d += `C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`; }
+    return d;
+  };
+  const asideOut = (f) => LINKS.filter((l) => !l.fwd && l.a === f).reduce((s, l) => s + l.n, 0);
+  const isWeak = (l) => state.cols === "chain" && l.n < STRONG;
+  function draw() {
+    const svg = document.getElementById("svg");
+    svg.setAttribute("viewBox", `0 0 ${L.W} ${L.H}`); svg.setAttribute("width", L.W); svg.setAttribute("height", L.H);
+    const k = L.k; let h = "";
+    h += `<defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0.5 L8,4 L0,7.5 z" fill="#1d1d1f"/></marker></defs>`;
+    for (let c = 0; c <= L.C; c++) {
+      const cx = L.x(c) + BW / 2;
+      h += `<line class="colrule" x1="${cx}" x2="${cx}" y1="22" y2="${L.H - 6}"/><text class="colhead" x="${cx}" y="14">${c === L.C && sinkCol() ? "external systems" : c === 0 ? "start" : c}</text>`;
+    }
+    // ribbons: thick ones underneath, so a thin ribbon is never buried
+    h += `<g id="ribs">`;
+    for (const l of [...LINKS].filter((l) => l.fwd).sort((p, r) => r.n - p.n)) {
+      const d = ribbonPath(l), w = l.n * k, wd = l.declared * k, wm = l.mentioned * k, c = color(l.a);
+      h += `<g class="rib${isWeak(l) ? " weak" : ""}" data-l="${l.i}">` +
+        (wd ? `<path class="d" d="${d}" stroke="${c}" stroke-width="${wd.toFixed(2)}" transform="translate(0,${(-w / 2 + wd / 2).toFixed(2)})"/>` : "") +
+        (wm ? `<path class="m" d="${d}" stroke="${c}" stroke-width="${wm.toFixed(2)}" transform="translate(0,${(-w / 2 + wd + wm / 2).toFixed(2)})"/>` : "") +
+        `<path class="hit" d="${d}" stroke-width="${Math.max(w, 7).toFixed(1)}"/></g>`;
+    }
+    h += `</g><g id="arcs"></g><g id="nodes">`;
+    for (const f of NODES) {
+      const it = L.item[f], x = L.x(it.col), c = color(f), ext = SG.isExternal(f), act = SG.isActor(f);
+      const back = asideOut(f), left = it.col === 0 && L.C > 0, tx = left ? x - 5 : x + BW + 5;
+      const sub = act ? " actor" : ext && !(it.col === L.C && sinkCol()) ? " external" : SELF.has(f) ? " itself" : "", ty = it.y + it.h / 2 + 4 - (back ? 5 : 0);
+      h += `<g class="nd" data-n="${esc(f)}"><rect class="bar" x="${x}" y="${it.y.toFixed(1)}" width="${BW}" height="${it.h.toFixed(1)}" rx="${act ? 6 : 2}" fill="${ext ? "#fff" : c}" stroke="${c}" stroke-width="${ext ? 1.5 : 0}"/>` +
+        `<text x="${tx}" y="${ty.toFixed(1)}"${left ? ' text-anchor="end"' : ""}>${esc(SG.name(f))}${sub ? `<tspan class="sub">${esc(sub)}</tspan>` : ""}${back ? `<tspan class="sub" x="${tx}" dy="11">↩ ${back}</tspan>` : ""}</text></g>`;
+    }
+    h += `</g>`;
+    svg.innerHTML = h;
+    // Say so when the sysdef has less structure than a ribbon diagram needs.
+    const fw = LINKS.filter((l) => l.fwd).length, units = NODES.length;
+    document.getElementById("note").textContent =
+      !units ? `${SYS} has no units below its root in this layer, so there is nothing to draw.`
+      : !LINKS.length ? `No unit refers to another at this depth of this layer, so there are no ribbons: the bars are all there is.`
+      : !fw ? `None of the ${LINKS.length} links points left to right, so there are no ribbons; they are listed on the right.`
+      : units <= 3 ? `Only ${units} units at this depth of this layer, so the picture is small.` : "";
+    paint();
+  }
+
+  // The links that are not ribbons, as dashed arcs. Shown for one unit, one row, or all.
+  function arcsFor(list, all) {
+    const ends = {}; for (const l of list) { (ends[l.a] ||= []).push(l); (ends[l.b] ||= []).push(l); }
+    const yAt = (f, l) => { const it = L.item[f], e = ends[f].sort((p, r) => L.item[p.a === f ? p.b : p.a].y - L.item[r.a === f ? r.b : r.a].y); return it.y + (it.h * (e.indexOf(l) + 1)) / (e.length + 1); };
+    let h = "";
+    for (const l of list) {
+      const ya = yAt(l.a, l), yb = yAt(l.b, l), xa = L.x(col[l.a]), same = col[l.a] === col[l.b];
+      const xb = same ? xa : L.x(col[l.b]) + BW, dx = same ? 46 + Math.abs(ya - yb) * 0.12 : (xa - xb) * 0.5;
+      const d = same ? `M${xa},${ya.toFixed(1)}C${xa - dx},${ya.toFixed(1)} ${xa - dx},${yb.toFixed(1)} ${xa - 1},${yb.toFixed(1)}` : `M${xa},${ya.toFixed(1)}C${xa - dx},${ya.toFixed(1)} ${xb + dx},${yb.toFixed(1)} ${xb + 1},${yb.toFixed(1)}`;
+      h += `<path class="arc${all ? " all" : ""}" data-l="${l.i}" d="${d}" stroke-width="${(0.9 + Math.min(l.n, 12) * 0.22).toFixed(2)}" marker-end="url(#ah)"/>`;
+      if (!all) h += `<text class="arcn" x="${xa - 9}" y="${(ya - 3).toFixed(1)}" text-anchor="end">${l.n}</text>`;
+    }
+    return h;
+  }
+
+  // Apply focus (a hovered or selected unit, or a hovered link) without redrawing the layout.
+  function paint() {
+    const svg = document.getElementById("svg");
+    const f = hover || state.focus, hl = hoverLink != null ? LINKS[hoverLink] : null;
+    const on = new Set(), nodesOn = new Set();
+    if (hl) { on.add(hl.i); nodesOn.add(hl.a); nodesOn.add(hl.b); }
+    else if (f) { nodesOn.add(f); for (const l of LINKS) if (l.a === f || l.b === f) { on.add(l.i); nodesOn.add(l.a); nodesOn.add(l.b); } }
+    svg.classList.toggle("dim", !!(hl || f));
+    svg.querySelectorAll(".rib").forEach((g) => g.classList.toggle("on", on.has(+g.dataset.l)));
+    svg.querySelectorAll(".nd").forEach((g) => { g.classList.toggle("on", nodesOn.has(g.dataset.n)); g.classList.toggle("sel", g.dataset.n === state.focus); });
+    const aside = LINKS.filter((l) => !l.fwd);
+    const list = hl ? (hl.fwd ? [] : [hl]) : f ? aside.filter((l) => l.a === f || l.b === f) : state.arcs ? aside : [];
+    svg.querySelector("#arcs").innerHTML = arcsFor(list, !hl && !f);
+  }
+
+  // ---- the legend strip and the side panel ---------------------------------------------
+  function strip() {
+    const fw = LINKS.filter((l) => l.fwd), n = fw.reduce((s, l) => s + l.n, 0);
+    const dec = fw.some((l) => l.declared), men = fw.some((l) => l.mentioned);
+    const seg = (key, cur, opts) => `<span class="seg">${opts.map(([v, label, title]) => `<button data-${key}="${v}" class="${String(cur) === String(v) ? "on" : ""}" title="${esc(title)}">${label}</button>`).join("")}</span>`;
+    const group = (label, html) => `<span style="display:inline-flex;align-items:center;gap:8px">${label} ${html}</span>`;
+    document.getElementById("strip").innerHTML =
+      (dec || men ? `<span>${dec ? `<span class="sw" style="opacity:.72"></span>declared` : ""}${men ? ` <span class="sw" style="opacity:.3;margin-left:${dec ? 6 : 0}px"></span>mentioned` : ""}</span>` : "") +
+      (fw.length ? `<span><b>width</b> = references · <b>color</b> = referring unit</span>` : "") +
+      `<span><b>${n}</b> of ${totalRefs} references drawn${totalRefs - n ? `, <b>${totalRefs - n}</b> set aside` : ""}</span>` +
+      `<span class="grow"></span>` +
+      (maxDepth > 1 ? group("depth =", seg("depth", state.depth, Array.from({ length: maxDepth }, (_, i) => [i + 1, i + 1, i ? `Open the tree ${i} level${i > 1 ? "s" : ""} below the top` : "Top-level units only"]))) : "") +
+      group("column =", seg("cols", state.cols, [["chain", "strong chain", "Longest chain of strong links from the left"], ["hops", "fewest hops", "Fewest links from a starting unit (breadth-first)"]]));
+  }
+  const row = (l, other, why) => {
+    const dir = other ? (other === l.b ? "→" : "←") : "→", o = other || null;
+    const names = o ? `<span class="ar">${dir}</span><span class="dot" style="background:${color(o)}"></span><span class="nm">${esc(SG.name(o))}</span>`
+      : `<span class="dot" style="background:${color(l.a)}"></span><span class="nm">${esc(SG.name(l.a))}</span><span class="ar">→</span><span class="nm">${esc(SG.name(l.b))}</span>`;
+    return `<div class="row" data-l="${l.i}" title="${esc(SD.short(l.a))} → ${esc(SD.short(l.b))}: ${l.n} reference${l.n > 1 ? "s" : ""} (${l.declared} declared, ${l.mentioned} mentioned). Click for the sentences.">${names}<span class="grow"></span>${why ? `<span class="why">${why}</span>` : ""}<span class="ct">${l.n}</span></div>`;
+  };
+  const whyAside = (l) => (col[l.a] === col[l.b] ? "same column" : `${col[l.a] - col[l.b]} back`);
+  function side() {
+    const el = document.getElementById("side"), f = state.focus;
+    const aside = LINKS.filter((l) => !l.fwd).sort((p, r) => r.n - p.n || p.i - r.i), fw = LINKS.filter((l) => l.fwd);
+    if (f) {
+      const out = fw.filter((l) => l.a === f).sort((p, r) => r.n - p.n), inn = fw.filter((l) => l.b === f).sort((p, r) => r.n - p.n), as = aside.filter((l) => l.a === f || l.b === f);
+      const tot = (a) => a.reduce((s, l) => s + l.n, 0);
+      const sum = SG.summary(f);
+      el.innerHTML = `<h3>${SD.refChip(f, SD.short(f))}<button class="clear" id="clear">clear</button></h3>` +
+        (sum ? `<div class="prose">${esc(sum)}</div><p>${SD.label("source")} first sentence of its description · column ${col[f]}</p>` : `<p>The sysdef gives it no description in this layer · column ${col[f]}</p>`) +
+        `<h4>refers to → <span class="n">${out.length} ribbons, ${tot(out)} references</span></h4>${out.map((l) => row(l, l.b)).join("") || '<div class="none">nothing to its right</div>'}` +
+        `<h4>referred to by ← <span class="n">${inn.length} ribbons, ${tot(inn)} references</span></h4>${inn.map((l) => row(l, l.a)).join("") || '<div class="none">nothing to its left</div>'}` +
+        `<h4>set aside <span class="n">${as.length} links, ${tot(as)} references, dashed</span></h4>${as.map((l) => row(l, l.a === f ? l.b : l.a, whyAside(l))).join("") || '<div class="none">none</div>'}`;
+      return;
+    }
+    const n = aside.reduce((s, l) => s + l.n, 0);
+    const hasActor = NODES.some(SG.isActor), last = sinkCol() ? " External systems that refer to nothing go last." : "";
+    const strong = STRONG > 1 ? `a <b>strong link</b>: ${STRONG} or more references, counting only the stronger direction when two units refer to each other${hasActor ? ", plus every link from an actor" : ""}` : `a link, counting only the stronger direction when two units refer to each other`;
+    const others = tried.filter((x) => x.t !== STRONG);
+    const why = others.length ? ` The cut-off of ${STRONG} was picked from the link weights that occur (${tried.map((x) => x.t).join(", ")}): it makes the most references point right with columns that fit ${scrolls ? "twice the width of this window (scroll sideways)" : "this window"}.` : "";
+    const rule = !LINKS.length ? "There are no links at this depth, so every unit is in the first column."
+      : state.cols === "chain"
+      ? `A unit sits one column right of any unit that points at it with ${strong}. Its column is the longest such chain.${STRONG > 1 && fw.some(isWeak) ? " Weaker links are drawn fainter." : ""}${why} ${loopCut.length ? `Links that would close a loop were cut, weakest first: ${loopCut.map((l) => `${esc(SG.name(l.a))} → ${esc(SG.name(l.b))} (${l.n})`).join(", ")}.` : ""}${last}`
+      : `A unit's column is the fewest links it takes to reach it from ${hopStarts} (breadth-first over every link, whatever its weight).${last}`;
+    const depthNote = maxDepth > 1 ? `<p>Depth ${state.depth} of ${maxDepth}: ${state.depth === 1 ? "top-level units only" : `units above depth ${state.depth} are opened into their parts`}${SELF.size ? "; a bar marked “itself” is an opened unit's own links" : ""}${Object.keys(shade).length ? ". Parts of one top-level unit share its color, in lighter and darker shades" : ""}.</p>` : "";
+    el.innerHTML = `<h3>Columns ${SD.label("computed")}</h3><p>${rule}</p>${depthNote}` +
+      `<h3 style="margin-top:14px">Set aside ${SD.label("computed")}</h3>` +
+      (!LINKS.length ? `<p>Nothing: there are no links to draw or set aside.</p>`
+        : !aside.length ? `<p>Nothing: all <b>${LINKS.length}</b> links point left to right and are drawn as ribbons.</p>`
+        : `<p>Ribbons only run left to right. <b>${fw.length}</b> of ${LINKS.length} links do. The other <b>${aside.length}</b> (${n} reference${n > 1 ? "s" : ""}) point back or stay inside a column. A unit's own show as dashed arcs when you hover it; <span style="white-space:nowrap">↩ n</span> under a name counts the references it sends that way.</p>` +
+          `<label class="chk"><input type="checkbox" id="arcs" ${state.arcs ? "checked" : ""}> draw ${aside.length > 1 ? `all ${aside.length}` : "it"} as dashed arc${aside.length > 1 ? "s" : ""}</label>` +
+          aside.map((l) => row(l, null, whyAside(l))).join("")) +
+      `<p style="margin-top:12px">Click a bar to pin a unit, a name to read its source${LINKS.length ? ", a ribbon or a row for the sentences behind it" : ""}.</p>`;
+  }
+
+  function render(relayout) { if (relayout) { build(); computeColumns(); strip(); layout(); draw(); } else paint(); side(); pushUrl(); }
+
+  // ---- interaction ------------------------------------------------------------------------
+  const svg = document.getElementById("svg"), tip = document.getElementById("tip");
+  const showTip = (ev, html) => { tip.innerHTML = html; tip.style.display = "block"; const r = tip.getBoundingClientRect(); tip.style.left = Math.min(ev.clientX + 14, innerWidth - r.width - 8) + "px"; tip.style.top = Math.min(ev.clientY + 16, innerHeight - r.height - 8) + "px"; };
+  const linkTip = (l) => `<b>${esc(SG.name(l.a))} → ${esc(SG.name(l.b))}</b><br>${l.n} reference${l.n > 1 ? "s" : ""}: ${l.declared} declared, ${l.mentioned} mentioned${l.fwd ? "" : `<br><span class="f">set aside (${whyAside(l)})</span>`}<br><span class="f">click for the sentences</span>`;
+  svg.addEventListener("mousemove", (ev) => {
+    const g = ev.target.closest("[data-l]"), n = ev.target.closest("[data-n]");
+    const nl = g ? +g.dataset.l : null, nn = n ? n.dataset.n : null;
+    if (g) showTip(ev, linkTip(LINKS[nl]));
+    else if (n) { const io = (side) => LINKS.filter((l) => l[side] === nn).reduce((s, l) => s + l.n, 0); const sum = SG.summary(nn); showTip(ev, `<b>${esc(SG.path(nn).slice(1).map(SG.name).join(" › "))}</b> · refers to others ${io("a")}×, referred to ${io("b")}×${sum ? `<br><span class="f">${esc(sum)}</span>` : ""}`); }
+    else tip.style.display = "none";
+    if (nl !== hoverLink || nn !== hover) { hoverLink = nl; hover = nn; paint(); }
+  });
+  svg.addEventListener("mouseleave", () => { tip.style.display = "none"; if (hover || hoverLink != null) { hover = null; hoverLink = null; paint(); } });
+  svg.addEventListener("click", (ev) => {
+    const g = ev.target.closest("[data-l]"), n = ev.target.closest("[data-n]");
+    if (g) { const l = LINKS[+g.dataset.l]; SG.showLink(l.a, l.b); return; }
+    if (n && ev.target.tagName !== "rect") { SD.panel.open(n.dataset.n); return; }
+    state.focus = n ? (state.focus === n.dataset.n ? null : n.dataset.n) : null; SG.hideLink(); render(false);
+  });
+  const sideEl = document.getElementById("side");
+  sideEl.addEventListener("click", (ev) => {
+    if (ev.target.id === "clear") { state.focus = null; render(false); return; }
+    const r = ev.target.closest(".row"); if (r) { const l = LINKS[+r.dataset.l]; SG.showLink(l.a, l.b); }
+  });
+  sideEl.addEventListener("change", (ev) => { if (ev.target.id === "arcs") { state.arcs = ev.target.checked; render(false); } });
+  sideEl.addEventListener("mouseover", (ev) => { const r = ev.target.closest(".row"); const nl = r ? +r.dataset.l : null; if (nl !== hoverLink) { hoverLink = nl; paint(); } });
+  sideEl.addEventListener("mouseleave", () => { if (hoverLink != null) { hoverLink = null; paint(); } });
+  document.getElementById("strip").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button"); if (!b) return;
+    if (b.dataset.cols && b.dataset.cols !== state.cols) { state.cols = b.dataset.cols; hover = hoverLink = null; render(true); }
+    if (b.dataset.depth && +b.dataset.depth !== state.depth) { state.depth = +b.dataset.depth; hover = hoverLink = null; render(true); }
+  });
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => render(true), 120); });
+
+  render(true);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M22 · Self-building map</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .sd-top { flex: none; }
+  .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 470px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+
+  /* Left: the current layer's text, one section per top-level unit. */
+  #text { overflow: auto; position: relative; border-right: 1px solid var(--line); background: var(--panel); padding: 0 26px 75vh 26px; scroll-behavior: auto; }
+  .sec { padding: 22px 0 26px; border-bottom: 1px solid var(--line-soft); opacity: 0.38; transition: opacity 200ms; }
+  .sec.past { opacity: 0.62; }
+  .sec.cur { opacity: 1; }
+  .sec .step { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); display: flex; gap: 8px; align-items: center; }
+  .sec h2 { font-size: 22px; margin: 2px 0 8px; display: flex; align-items: center; gap: 9px; cursor: pointer; }
+  .sec h2 .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .sec h2 .tag { font-size: 10.5px; font-weight: 500; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .sec .prose { font-size: 15px; }
+  .sec .m22conn { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
+  .sec .m22conn li { padding: 3px 0 3px 14px; position: relative; }
+  .sec .m22conn li::before { content: "→"; position: absolute; left: 0; color: var(--faint); }
+  .sec .m22conn .ct { font-family: var(--serif); font-size: 14.5px; }
+  .sec .cap { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--faint); margin: 12px 0 2px; }
+  .sec .parts { font-size: 13px; line-height: 1.9; }
+  /* A reference to a unit the reader has not reached yet: the text's own dangling end. */
+  .sec a.fwd { background: transparent; outline: 1px dashed #9aa6c9; outline-offset: -1px; }
+  .ledger { margin-top: 14px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); padding: 9px 12px 10px; font-size: 12.5px; }
+  .ledger .row { display: flex; gap: 8px; padding: 3px 0; align-items: baseline; }
+  .ledger .k { flex: none; width: 128px; color: var(--muted); }
+  .ledger .v { display: flex; flex-wrap: wrap; gap: 4px 5px; }
+  .ledger .none { color: var(--faint); }
+  .pc { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; background: var(--panel); cursor: pointer; white-space: nowrap; font-size: 12px; }
+  .pc:hover { border-color: var(--ink); }
+  .pc.dang { border-style: dashed; }
+  .pc .n { color: var(--faint); margin-left: 3px; }
+  .pc .w { color: var(--faint); margin-left: 4px; font-size: 10.5px; }
+  .intro .lead { font-size: 13px; color: var(--muted); margin-top: 12px; border-left: 3px solid var(--line); padding-left: 10px; }
+  kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; background: var(--bg); }
+
+  /* Right: the fixed map. */
+  #map { position: relative; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .mhead { flex: none; padding: 10px 18px 6px; display: flex; align-items: baseline; gap: 14px; }
+  .mhead .now { font-size: 17px; font-weight: 600; white-space: nowrap; }
+  .mhead .now small { font-weight: 500; color: var(--faint); font-size: 12px; margin-right: 6px; }
+  .mhead .stats { font-size: 12.5px; color: var(--muted); display: flex; gap: 14px; white-space: nowrap; overflow: hidden; min-width: 0; }
+  .mhead .stats b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .mhead .grow { flex: 1; }
+  .rail { flex: none; display: flex; gap: 3px; padding: 0 18px 6px; align-items: center; }
+  .rail .t { flex: 1; height: 14px; border-radius: 3px; background: var(--line-soft); cursor: pointer; border: 1px solid transparent; max-width: 40px; }
+  .rail .t.on { background: var(--c); }
+  .rail .t.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .rail .t.all { flex: none; width: auto; height: auto; background: none; font-size: 11.5px; color: var(--muted); padding: 0 6px; border: 1px solid var(--line); margin-right: 5px; max-width: none; }
+  .rail .t.all.cur { color: var(--ink); }
+  #stage { flex: 1; min-height: 0; position: relative; }
+  #stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .legend { flex: none; border-top: 1px solid var(--line); padding: 6px 18px 7px; font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 3px 16px; align-items: center; background: var(--panel); }
+  .legend svg { vertical-align: -3px; margin-right: 4px; }
+
+  .node { cursor: pointer; }
+  .node rect.box { fill: #fff; stroke-width: 1.4; transition: fill 250ms, stroke 250ms, opacity 250ms; }
+  .node rect.bar { transition: opacity 250ms; }
+  .node text { font-size: 11.5px; font-weight: 600; fill: var(--ink); pointer-events: none; transition: fill 250ms, opacity 250ms; }
+  .node text.wait { font-size: 10px; font-weight: 500; fill: var(--faint); }
+  .node.ghost { cursor: default; }
+  .node.ghost rect.box { fill: transparent; stroke: #ddd9cf !important; stroke-dasharray: 2 4 !important; stroke-width: 1.2; }
+  .node.ghost rect.bar { opacity: 0; }
+  .node.ghost text.nm { opacity: 0; }
+  .node.await rect.box { stroke: #a9a59b !important; stroke-dasharray: 5 4 !important; }
+  .node.await text.nm { opacity: 1; fill: #9a9aa0; font-weight: 500; font-style: italic; }
+  .node.cur rect.box { stroke-width: 2.6; filter: drop-shadow(0 3px 7px rgba(0,0,0,0.18)); }
+  .node.touch rect.box { stroke-width: 2.2; }
+
+  .edge path.ln { fill: none; stroke: #7d7a72; opacity: 0.5; stroke-linecap: round; transition: stroke-dasharray 550ms ease, opacity 250ms, stroke 250ms; }
+  .edge path.hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  .edge circle { fill: var(--bg); stroke: #8f8b82; stroke-width: 1.3; opacity: 0.6; transition: opacity 250ms; }
+  .edge.off path.hit { pointer-events: none; }
+  .edge path.ar { fill: #8f8b82; opacity: 0.5; transition: opacity 250ms 300ms; }
+  .edge.stub path.ar { opacity: 0 !important; transition: none; }
+  .edge.off path.ln, .edge.off circle, .edge.off path.ar { opacity: 0; transition: none; }
+  .edge.full circle { opacity: 0; }
+  .edge.new path.ln { opacity: 1; stroke: var(--c); }
+  .edge.new path.ar { opacity: 1; fill: var(--c); }
+  .edge.new circle { opacity: 1; stroke: var(--c); stroke-width: 1.8; }
+  svg.done .edge path.ln { opacity: var(--done, 0.38); }
+  svg.hov .edge:not(.hl) path.ln { opacity: 0.08; }
+  svg.hov .edge:not(.hl) path.ar, svg.hov .edge:not(.hl) circle { opacity: 0.08; }
+  svg.hov .edge.off path.ln, svg.hov .edge.off path.ar, svg.hov .edge.off circle { opacity: 0; }
+  svg.hov .edge.hl path.ln { opacity: 1; stroke: var(--ink); }
+  svg.hov .edge.hl path.ar { opacity: 1; fill: var(--ink); }
+  svg.hov .edge.hl.stub path.ar { opacity: 0; }
+  svg.hov .node:not(.hl) { opacity: 0.35; }
+  #tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; line-height: 1.4; padding: 6px 9px; border-radius: 6px; max-width: 300px; display: none; z-index: 5; }
+  #tip b { display: block; }
+  #tip span { opacity: 0.75; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div id="text"></div>
+  <div id="map">
+    <div class="mhead"><div class="now" id="now"></div><div class="grow"></div><div class="stats" id="stats"></div></div>
+    <div class="rail" id="rail"></div>
+    <div id="stage"><svg id="svg"></svg><div id="tip"></div></div>
+    <div class="legend" id="legend"></div>
+  </div>
+</div>
+<script src="vendor/elk.bundled.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M22 · Self-building map", `Read the ${SG.layer.toUpperCase()} in its own order: each unit lands on a fixed map with its connections, and references to units not yet read dangle until their section arrives.`, ["source", "computed"]);
+  const esc = SD.esc, $ = (id) => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const svgEl = (tag, attrs = {}, parent) => { const el = document.createElementNS(NS, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); if (parent) parent.appendChild(el); return el; };
+
+  // ---- The reading order and the connections (all computed once) ----
+  const seq = SG.kids(SG.root);                       // the order the current layer lists them; names it only borrows come last
+  const at = Object.fromEntries(seq.map((f, i) => [f, i]));
+  const N = seq.length;
+  if (!N) { document.querySelector(".layout").innerHTML = `<div class="empty" style="padding:40px">The ${SG.layer.toUpperCase()} of ${SD.esc(SG.name(SG.root))} lists nothing under its root, so there is no map to build.</div>`; SD.wire(); return; }
+  // One edge per connected pair, oriented from the unit read first (p) to the one read later (q).
+  //   fwd = p refers to q: while q is unread this is a dangling stub.   back = q refers to p.
+  const edges = SG.pairs(SG.cut(new Set()).links).map((pr, i) => {
+    const pFirst = at[pr.a] < at[pr.b];
+    const p = pFirst ? pr.a : pr.b, q = pFirst ? pr.b : pr.a;
+    const fwd = pFirst ? pr.ab : pr.ba, back = pFirst ? pr.ba : pr.ab;
+    const declared = (fwd?.declared || 0) + (back?.declared || 0);
+    return { id: "e" + i, p, q, fwd, back, n: pr.n, declared };
+  });
+  const edgesOf = {}; for (const f of seq) edgesOf[f] = [];
+  for (const e of edges) { edgesOf[e.p].push(e); edgesOf[e.q].push(e); }
+  // What one step adds: `joins` = lines completed when unit i arrives; `dangling` = stubs it leaves.
+  const stepInfo = seq.map((f, i) => ({
+    joins: edgesOf[f].filter((e) => e.q === f).sort((a, b) => at[a.p] - at[b.p]),
+    dangling: edgesOf[f].filter((e) => e.p === f && e.fwd).sort((a, b) => at[a.q] - at[b.q]),
+  }));
+  const countsAt = (k) => { let full = 0, stub = 0; for (const e of edges) { if (at[e.q] <= k) full++; else if (at[e.p] <= k && e.fwd) stub++; } return { full, stub }; };
+
+  // ---- Left column: the text of the current layer (SG.layer), never the other one ----
+  const L = SG.layer, LN = L.toUpperCase();
+  const recOf = (f) => SD.E[f]?.layers[L] || null;
+  const gap = (f) => `<div class="empty" style="padding:6px 0">The ${LN} names ${esc(SG.name(f))} but does not define it, so there is no ${LN} text to read here.</div>`;
+  const tagOf = (f) => [SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external system" : "", SG.isBorrowed(f) ? "named, not defined in this layer" : ""].filter(Boolean);
+  const chipFor = (e, other, dang) => `<span class="pc ${dang ? "dang" : ""}" data-link="${esc(e.p)}|${esc(e.q)}" title="Show the sentences behind this connection"><span class="dot" style="--sub:${SD.color(other)}"></span> ${esc(SG.name(other))}<span class="n">${e.n}</span>${dang ? `<span class="w">section ${at[other] + 1}</span>` : ""}</span>`;
+  const section = (f, i) => {
+    const r = recOf(f), info = stepInfo[i];
+    const conns = r?.connects_to || [], parts = SG.kids(f);
+    const resolved = info.joins.filter((e) => e.fwd), fresh = info.joins.filter((e) => !e.fwd);
+    const row = (k, list, other, dang) => `<div class="row"><span class="k">${k}</span><span class="v">${list.length ? list.map((e) => chipFor(e, other(e), dang)).join("") : '<span class="none">none</span>'}</span></div>`;
+    return `<section class="sec" data-i="${i}" id="s-${i}">
+      <div class="step"><span>section ${i + 1} of ${N}</span>${SD.label(L)}</div>
+      <h2 data-open="${esc(f)}" title="Open the full source entry"><span class="sw" style="background:${SD.color(f)}"></span>${esc(SG.name(f))}${tagOf(f).map((t) => `<span class="tag">${t}</span>`).join("")}</h2>
+      ${r ? SD.prose(r.description || "") : gap(f)}
+      ${conns.length ? `<div class="cap">Declared connections</div><ul class="m22conn">${conns.map((c) => `<li>${SD.refChip(c.target, SD.short(c.target))} <span class="ct">${SD.inline(c.text || "")}</span></li>`).join("")}</ul>` : ""}
+      ${parts.length ? `<div class="cap">Parts (${parts.length})</div><div class="parts">${parts.map((c) => SD.refChip(c, SG.name(c))).join(" ")}</div>` : ""}
+      <div class="ledger">
+        <div class="row" style="padding-bottom:5px">${SD.label("computed")}<span style="color:var(--muted)">what this section does to the map</span></div>
+        ${row("closes a dangling end from", resolved, (e) => e.p, false)}
+        ${row("new line to", fresh, (e) => e.p, false)}
+        ${row("left dangling until", info.dangling, (e) => e.q, true)}
+      </div>
+    </section>`;
+  };
+  const rootRec = recOf(SG.root);
+  const nActors = seq.filter((f) => SG.isActor(f)).length, nExt = seq.filter((f) => SG.isExternal(f) && !SG.isActor(f)).length, nUnits = N - nActors - nExt;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
+  // Only what this layer of this sysdef actually has is counted in words.
+  const census = [nUnits ? plural(nUnits, "top-level unit") : "", nExt ? plural(nExt, "external system") : "", nActors ? plural(nActors, "actor") : ""].filter(Boolean);
+  const censusText = (census.length > 1 ? census.slice(0, -1).join(", ") + " and " + census[census.length - 1] : census[0] || "nothing at the top level") + (edges.length ? `, joined by ${plural(edges.length, "connected pair")}` : `; the ${LN} states no connection between them, so the map is boxes only`);
+  const small = N <= 3 ? ` With only ${plural(N, "section")} there is little to build up; the map is small because this layer of the sysdef is.` : "";
+  $("text").innerHTML = `<section class="sec intro" data-i="-1" id="s--1">
+      <div class="step"><span>the whole system</span>${SD.label(L)}</div>
+      <h2 data-open="${esc(SG.root)}"><span class="sw" style="background:var(--ink)"></span>${esc(SG.name(SG.root))}</h2>
+      ${rootRec ? SD.prose(rootRec.description || "") : gap(SG.root)}
+      <div class="lead">The map on the right is the finished picture: ${censusText}.${small} Scroll, or press <kbd>→</kbd>, to take it apart and rebuild it one section at a time, in the order the ${LN} lists the units. Nothing on the map moves; units and lines only appear.</div>
+    </section>` + seq.map(section).join("");
+  // Mark references that point ahead of the section they sit in.
+  document.querySelectorAll(".sec[data-i]").forEach((sec) => {
+    const i = +sec.dataset.i; if (i < 0) return;
+    sec.querySelectorAll("a[data-fqn]").forEach((a) => { const top = SG.rep(SG.nodeOf(a.dataset.fqn) || "", seq); if (top && at[top] > i) { a.classList.add("fwd"); a.title = "Not introduced yet: section " + (at[top] + 1); } });
+  });
+
+  // ---- Right: layout computed once (elkjs layered), then only revealed ----
+  const BW = 126, BH = 31;
+  const elk = new ELK();
+  const stage = $("stage"), svg = $("svg");
+  let pos = {}, drawn = {}, nodeEls = {}, step = -1, lastW = 0, lastH = 0, S = 1, cyclic = false, noDeclared = false;
+
+  // Two passes. Pass 1 finds the rows from the current layer's declared connections alone,
+  // so a unit sits below the units that declare a connection to it (in the HL these contain
+  // no cycle; where they do, elkjs reverses the fewest it can). Pass 2 keeps those rows and
+  // routes every connected pair downward around the boxes. Pairs that share a row are
+  // drawn by hand as short arcs.
+  async function layout() {
+    lastW = stage.clientWidth; lastH = stage.clientHeight;
+    const aw = lastW - 28, ah = lastH - 20;
+    const hlDeclared = edges.flatMap((e) => [[e.fwd, e.p, e.q], [e.back, e.q, e.p]]).filter(([l]) => l && l.declared > 0);
+    const r1 = await elk.layout({ id: "root", layoutOptions: { "elk.algorithm": "layered", "elk.direction": "DOWN" }, children: seq.map((f) => ({ id: f, width: BW, height: BH })), edges: hlDeclared.map(([, a, b], i) => ({ id: "d" + i, sources: [a], targets: [b] })) });
+    const row = Object.fromEntries(r1.children.map((c) => [c.id, c.y]));
+    const routed = edges.filter((e) => row[e.p] !== row[e.q]);
+    cyclic = hlDeclared.some(([, a, b]) => row[a] >= row[b]);
+    noDeclared = hlDeclared.length === 0;
+    // Boxes keep their size; the gaps are what gets fitted to the window: the row gap to
+    // the height and the gaps inside a row to the width, re-running until the map fills the stage.
+    const GV_MAX = BH * 2.6, GH_MAX = 1.8;
+    let gv = 38, gh = 1, res = null, rows = new Set(Object.values(row)).size;
+    for (let pass = 0; pass < 6; pass++) {
+      const o = (v) => String(Math.max(2, v * gh));
+      res = await elk.layout({
+        id: "root",
+        layoutOptions: {
+          "elk.algorithm": "layered", "elk.direction": "DOWN", "elk.edgeRouting": "SPLINES", "elk.padding": "[top=2,left=2,bottom=2,right=2]",
+          "elk.layered.layering.strategy": "NETWORK_SIMPLEX", "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+          "elk.layered.spacing.nodeNodeBetweenLayers": String(gv), "elk.spacing.nodeNode": o(20),
+          "elk.spacing.edgeNode": o(10), "elk.spacing.edgeEdge": o(5), "elk.layered.spacing.edgeNodeBetweenLayers": "8", "elk.layered.spacing.edgeEdgeBetweenLayers": "4",
+          "elk.layered.crossingMinimization.thoroughness": "60", "elk.randomSeed": "7",
+        },
+        children: seq.map((f) => ({ id: f, width: BW, height: BH })),
+        edges: routed.map((e) => { const down = row[e.p] < row[e.q]; return { id: e.id, sources: [down ? e.p : e.q], targets: [down ? e.q : e.p] }; }),
+      });
+      const fw = aw / res.width, fh = ah / res.height;
+      if (fw >= 1 && fw < 1.06 && fh >= 1 && fh < 1.04) break;
+      // Gaps are capped, so a map with only a few boxes stays compact and is centred
+      // instead of being stretched across the whole stage.
+      const gv2 = Math.max(14, Math.min(GV_MAX, gv + (ah * 0.985 - res.height) / Math.max(1, rows - 1)));
+      const gh2 = Math.max(0.3, Math.min(GH_MAX, gh * Math.pow(fw * 0.97, 1.4)));
+      if (Math.abs(gv2 - gv) < 0.5 && Math.abs(gh2 - gh) < 0.01) break;
+      gv = gv2; gh = gh2;
+    }
+    const k = Math.min(aw / res.width, ah / res.height, 1);
+    S = k;
+    const ox = 14 + (aw - res.width * k) / 2, oy = 10 + (ah - res.height * k) / 2;
+    const T = (pt) => ({ x: ox + pt.x * k, y: oy + pt.y * k });
+    pos = {};
+    for (const c of res.children) { const c0 = T({ x: c.x + c.width / 2, y: c.y + c.height / 2 }); pos[c.id] = { x: c0.x - BW * k / 2, y: c0.y - BH * k / 2, cx: c0.x, cy: c0.y, w: BW * k, h: BH * k }; }
+    const byId = Object.fromEntries(edges.map((e) => [e.id, e]));
+    for (const e of edges) e.pts = null;
+    for (const re of res.edges || []) {
+      const e = byId[re.id]; let pts = [];
+      for (const sec of re.sections || []) pts.push(sec.startPoint, ...(sec.bendPoints || []), sec.endPoint);
+      pts = pts.map(T);
+      if (re.sources[0] !== e.p) pts.reverse();      // always drawn from the unit read first
+      e.pts = pts;
+    }
+    // Same-row pairs: a straight line between facing sides when nothing is in between,
+    // otherwise an arc over the row.
+    const all = seq.map((f) => pos[f]);
+    for (const e of edges) {
+      if (e.pts) continue;
+      const a = pos[e.p], b = pos[e.q], dir = Math.sign(b.cx - a.cx) || 1, w = a.w, h = a.h;
+      const blocked = all.some((o) => o !== a && o !== b && Math.abs(o.cy - a.cy) < h && (o.cx - a.cx) * (o.cx - b.cx) < 0);
+      if (!blocked && Math.abs(a.cy - b.cy) < 2) { const x1 = a.cx + dir * w / 2, x2 = b.cx - dir * w / 2; e.pts = [{ x: x1, y: a.cy }, { x: x1 + (x2 - x1) / 3, y: a.cy }, { x: x1 + (x2 - x1) * 2 / 3, y: b.cy }, { x: x2, y: b.cy }]; }
+      else { const x1 = a.cx + dir * w * 0.3, x2 = b.cx - dir * w * 0.3, lift = 16 + Math.abs(x2 - x1) * 0.05; e.pts = [{ x: x1, y: a.y }, { x: x1 + dir * 10, y: a.y - lift }, { x: x2 - dir * 10, y: b.y - lift }, { x: x2, y: b.y }]; }
+    }
+  }
+  const pathOf = (pts) => {
+    if (pts.length < 2) return "";
+    let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+    if ((pts.length - 1) % 3 === 0) for (let i = 1; i < pts.length; i += 3) d += `C${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)} ${pts[i + 1].x.toFixed(1)},${pts[i + 1].y.toFixed(1)} ${pts[i + 2].x.toFixed(1)},${pts[i + 2].y.toFixed(1)}`;
+    else for (let i = 1; i < pts.length; i++) d += `L${pts[i].x.toFixed(1)},${pts[i].y.toFixed(1)}`;
+    return d;
+  };
+  // A small arrowhead at distance `at` along a path, pointing the way the path runs (or back).
+  const arrow = (path, len, where, flip) => {
+    const a = path.getPointAtLength(where), b = path.getPointAtLength(Math.max(0, Math.min(len, where + (flip ? 3 : -3))));
+    const ang = Math.atan2(a.y - b.y, a.x - b.x) * 180 / Math.PI;
+    return { d: "M0,0 L-6,-2.8 L-6,2.8 Z", t: `translate(${a.x.toFixed(1)},${a.y.toFixed(1)}) rotate(${ang.toFixed(1)})` };
+  };
+
+  function draw() {
+    svg.innerHTML = "";
+    svg.style.setProperty("--done", edges.length > 3 * N ? 0.38 : 0.6);   // fewer lines per box can afford to be darker
+    const gE = svgEl("g", {}, svg), gN = svgEl("g", {}, svg);
+    drawn = {}; nodeEls = {};
+    for (const e of edges) {
+      const g = svgEl("g", { class: "edge off", "data-e": e.id }, gE);
+      g.style.setProperty("--c", SD.color(seq[at[e.q]]));
+      const d = pathOf(e.pts);
+      const ln = svgEl("path", { class: "ln", d, "stroke-width": (1.2 + Math.min(2.4, Math.log2(e.n) * 0.55)).toFixed(2) }, g);
+      const len = ln.getTotalLength();
+      const stubLen = Math.min(30, len * 0.4);
+      const ring = e.fwd ? svgEl("circle", { r: 3.2 }, g) : null;
+      if (ring) { const pt = ln.getPointAtLength(stubLen + 3); ring.setAttribute("cx", pt.x.toFixed(1)); ring.setAttribute("cy", pt.y.toFixed(1)); }
+      // Arrowheads: at q's end if p refers to q, at p's end if q refers to p.
+      if (e.fwd) { const a = arrow(ln, len, len, false); svgEl("path", { class: "ar", d: a.d, transform: a.t }, g); }
+      if (e.back) { const a = arrow(ln, len, 0, true); svgEl("path", { class: "ar", d: a.d, transform: a.t }, g); }
+      svgEl("path", { class: "hit", d }, g);
+      const t = svgEl("title", {}, g);
+      t.textContent = `${SG.name(e.p)} ↔ ${SG.name(e.q)}: ${e.n} reference${e.n > 1 ? "s" : ""} (${e.declared} declared). Click for the sentences.`;
+      drawn[e.id] = { g, ln, len, stubLen };
+    }
+    for (const f of seq) {
+      const p = pos[f], actor = SG.isActor(f), ext = SG.isExternal(f) && !actor;
+      const g = svgEl("g", { class: "node ghost", "data-n": f, transform: `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})` }, gN);
+      const rx = actor ? p.h / 2 : 6;
+      svgEl("rect", { class: "box", width: p.w.toFixed(1), height: p.h.toFixed(1), rx, stroke: SD.color(f), ...(ext ? { "stroke-dasharray": "6 3" } : {}) }, g);
+      if (!actor) svgEl("rect", { class: "bar", x: 0.7, y: 0.7, width: 6, height: (p.h - 1.4).toFixed(1), rx: 3, fill: SD.color(f) }, g);
+      const tx = svgEl("text", { class: "nm", x: p.w / 2 + (actor ? 0 : 3), y: p.h / 2 + 4, "text-anchor": "middle", style: `font-size:${Math.max(10, 11.5 * S).toFixed(1)}px` }, g);
+      tx.textContent = SG.name(f);
+      nodeEls[f] = g;
+    }
+  }
+  // Dash pattern that shows the first `v` px of a line; mentioned-only lines stay dashed.
+  const dash = (v, dashed) => (dashed ? "5 4 ".repeat(Math.max(1, Math.floor(v / 9))) + "0 99999" : `${v.toFixed(1)} 99999`);
+
+  function render() {
+    const k = step, all = k < 0, shown = (f) => all || at[f] <= k, cur = all ? null : seq[k];
+    for (const e of edges) {
+      const D = drawn[e.id];
+      const full = shown(e.q), stub = !full && shown(e.p) && !!e.fwd;
+      const isNew = !all && (e.q === cur || (stub && e.p === cur));
+      D.g.setAttribute("class", "edge " + (full ? "full" : stub ? "stub" : "off") + (isNew ? " new" : ""));
+      D.g.style.setProperty("--c", cur ? SD.color(cur) : "#8f8b82");
+      D.ln.style.strokeDasharray = dash(full ? D.len : stub ? D.stubLen : 0.01, e.declared === 0);
+      if (isNew) D.g.parentNode.appendChild(D.g);   // newest lines on top
+    }
+    const awaited = new Set(); if (!all) for (const e of edges) if (at[e.p] <= k && at[e.q] > k && e.fwd) awaited.add(e.q);
+    const touch = new Set(); if (cur) for (const e of stepInfo[k].joins) touch.add(e.p);
+    for (const f of seq) {
+      const cls = ["node"]; if (!shown(f)) { cls.push("ghost"); if (awaited.has(f)) cls.push("await"); } else { if (f === cur) cls.push("cur"); if (touch.has(f)) cls.push("touch"); }
+      nodeEls[f].setAttribute("class", cls.join(" "));
+      nodeEls[f].querySelector("rect.box").style.fill = f === cur ? SG.tint(f, 0.16).replace(/rgba\(([^)]+),[^,]+\)/, (m) => m) : "";
+    }
+    // Header, rail, text column state.
+    svg.classList.toggle("done", all);
+    const c = all ? { full: edges.length, stub: 0 } : countsAt(k);
+    $("now").innerHTML = all ? `<small>finished map</small>${esc(SG.name(SG.root))}` : `<small>section ${k + 1} of ${N}</small><span class="dot" style="--sub:${SD.color(cur)}"></span> ${esc(SG.name(cur))}`;
+    $("stats").innerHTML = `<span><b>${all ? N : k + 1}</b> of ${N} on the map</span><span><b>${c.full}</b> connection${c.full === 1 ? "" : "s"} drawn</span><span><b>${c.stub}</b> dangling</span>${cur ? `<span style="color:${SD.color(cur)}">+${stepInfo[k].joins.length} joined · +${stepInfo[k].dangling.length} left dangling</span>` : ""}`;
+    document.querySelectorAll("#rail .t").forEach((t) => { const i = +t.dataset.i; t.classList.toggle("on", i >= 0 && (all || i <= k)); t.classList.toggle("cur", i === k); });
+    document.querySelectorAll(".sec").forEach((s) => { const i = +s.dataset.i; s.classList.toggle("cur", i === k); s.classList.toggle("past", i < k); });
+    const u = new URL(location.href); if (all) u.searchParams.delete("step"); else u.searchParams.set("step", k + 1); history.replaceState(null, "", u);
+  }
+
+  // ---- Scrolling drives the step ----
+  const text = $("text");
+  const secs = [...document.querySelectorAll(".sec")];
+  const stepFromScroll = () => { const line = text.scrollTop + text.clientHeight * 0.3; let k = -1; for (const s of secs) if (s.offsetTop <= line) k = +s.dataset.i; return k; };
+  const goTo = (k, smooth = true) => { k = Math.max(-1, Math.min(N - 1, k)); const s = $("s-" + k); text.scrollTo({ top: k < 0 ? 0 : s.offsetTop - text.clientHeight * 0.1, behavior: smooth ? "smooth" : "auto" }); };
+  text.addEventListener("scroll", () => { const k = stepFromScroll(); if (k !== step) { step = k; render(); } }, { passive: true });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.matches?.("input, textarea")) return;
+    if (ev.key === "ArrowRight" || ev.key === "j") { ev.preventDefault(); goTo(step + 1); }
+    if (ev.key === "ArrowLeft" || ev.key === "k") { ev.preventDefault(); goTo(step - 1); }
+  });
+
+  $("rail").innerHTML = `<div class="t all" data-i="-1" title="The finished map">all</div>` + seq.map((f, i) => `<div class="t" data-i="${i}" style="--c:${SD.color(f)}" title="${i + 1}. ${esc(SG.name(f))}"></div>`).join("");
+  $("rail").addEventListener("click", (ev) => { const t = ev.target.closest(".t"); if (t) goTo(+t.dataset.i); });
+  // The legend lists only what this map actually contains.
+  const setLegend = () => {
+    const hasDeclared = edges.some((e) => e.declared > 0), hasMentioned = edges.some((e) => e.declared === 0), hasStub = edges.some((e) => e.fwd), varies = new Set(edges.map((e) => e.n)).size > 1;
+    $("legend").innerHTML = [SD.label("computed"),
+      `<span><b>Rows</b>: ${noDeclared ? `the ${LN} declares no connection at this level, so the rows carry no meaning here` : `a unit sits below the units that declare a connection to it in the ${LN}${cyclic ? " (the declarations loop, so some lines point up)" : ""}`}; computed once, never moves.</span>`,
+      `<span><b>Color</b>: top-level unit.</span>`,
+      hasDeclared ? `<span><svg width="26" height="12"><line x1="1" y1="6" x2="25" y2="6" stroke="#6b6b70" stroke-width="2.4"/></svg>declared${varies ? ", thicker = more references" : ""}</span>` : "",
+      hasMentioned ? `<span><svg width="26" height="12"><line x1="1" y1="6" x2="25" y2="6" stroke="#6b6b70" stroke-width="1.4" stroke-dasharray="5 4"/></svg>mentioned in prose only</span>` : "",
+      hasStub ? `<span><svg width="28" height="12"><line x1="1" y1="6" x2="18" y2="6" stroke="#6b6b70" stroke-width="1.6"/><circle cx="22" cy="6" r="3.2" fill="none" stroke="#6b6b70" stroke-width="1.3"/></svg>dangling: refers to a unit not read yet</span>` : "",
+      nExt ? `<span><svg width="28" height="14"><rect x="1" y="1" width="26" height="12" rx="3" fill="none" stroke="#6b6b70" stroke-dasharray="6 3" stroke-width="1.4"/></svg>external system</span>` : "",
+      nActors ? `<span><svg width="28" height="14"><rect x="1" y="1" width="26" height="12" rx="6" fill="none" stroke="#6b6b70" stroke-width="1.4"/></svg>actor</span>` : "",
+      `<span>${edges.length ? "Hover a box to isolate it; click a line for its sentences, a box for its source." : "Click a box for its source."}</span>`].join("");
+  };
+  setLegend();
+
+  // ---- Interaction on the map and in the text ----
+  SD.wire();
+  const tip = $("tip");
+  svg.addEventListener("click", (ev) => {
+    const eg = ev.target.closest(".edge"); if (eg) { const e = edges.find((x) => x.id === eg.dataset.e); SG.showLink(e.p, e.q); return; }
+    const ng = ev.target.closest(".node"); if (ng && !ng.classList.contains("ghost")) SD.panel.open(ng.dataset.n);
+  });
+  svg.addEventListener("mouseover", (ev) => {
+    const ng = ev.target.closest(".node"); if (!ng || (ng.classList.contains("ghost") && !ng.classList.contains("await"))) return;
+    const f = ng.dataset.n; svg.classList.add("hov");
+    const near = new Set([f]);
+    for (const e of edgesOf[f]) { const g = drawn[e.id].g; if (!g.classList.contains("off")) { g.classList.add("hl"); if (g.classList.contains("full")) near.add(e.p === f ? e.q : e.p); } }
+    for (const n of near) nodeEls[n].classList.add("hl");
+    const waiting = ng.classList.contains("await");
+    tip.innerHTML = `<b>${esc(SG.name(f))}${waiting ? " · not read yet (section " + (at[f] + 1) + ")" : ""}</b>${waiting ? "" : `<span>${esc(SG.summary(f))}</span>`}`;
+    tip.style.display = "block";
+    const p = pos[f]; const below = p.y + p.h + 8, w = stage.clientWidth;
+    tip.style.left = Math.max(6, Math.min(w - 310, p.x)) + "px";
+    if (below + 70 > stage.clientHeight) { tip.style.top = ""; tip.style.bottom = (stage.clientHeight - p.y + 8) + "px"; } else { tip.style.bottom = ""; tip.style.top = below + "px"; }
+  });
+  svg.addEventListener("mouseout", (ev) => { if (!ev.target.closest(".node")) return; svg.classList.remove("hov"); svg.querySelectorAll(".hl").forEach((el) => el.classList.remove("hl")); tip.style.display = "none"; });
+  text.addEventListener("click", (ev) => {
+    const pc = ev.target.closest("[data-link]"); if (pc) { const [a, b] = pc.dataset.link.split("|"); SG.showLink(a, b); return; }
+    const h = ev.target.closest("[data-open]"); if (h) SD.panel.open(h.dataset.open);
+  });
+
+  await layout(); if (cyclic || noDeclared) setLegend(); draw();
+  const q = +new URLSearchParams(location.search).get("step");
+  if (q >= 1 && q <= N) { goTo(q - 1, false); step = q - 1; }
+  render();
+  // Re-fit when the stage changes size (window resize, late font or header reflow).
+  let rt;
+  new ResizeObserver(() => { if (stage.clientWidth === lastW && stage.clientHeight === lastH) return; lastW = stage.clientWidth; lastH = stage.clientHeight; clearTimeout(rt); rt = setTimeout(async () => { await layout(); draw(); render(); }, 120); }).observe(stage);
+})();
+</script>
+</body>
+</html>
