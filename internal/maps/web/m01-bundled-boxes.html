@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M01 · Nested boxes with bundled wires</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 292px; height: calc(100vh - 43px); }
+  #map { position: relative; overflow: hidden; background: var(--bg); }
+  #svg { display: block; width: 100%; height: 100%; font-family: var(--sans); }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px 40px; font-size: 12.5px; }
+
+  /* boxes */
+  .box { cursor: pointer; }
+  .box.out { stroke-dasharray: 4 3; }
+  .mcap { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--faint); }
+  .mlb { pointer-events: none; fill: var(--ink); paint-order: stroke; stroke: rgba(255,255,255,0.86); stroke-width: 3px; stroke-linejoin: round; transition: opacity 150ms; }
+  .mlb.head { font-weight: 700; stroke-width: 3.5px; }
+  .base path { fill: none; stroke: #2b3040; stroke-linecap: round; transition: opacity 150ms; }
+  .hi path { fill: none; stroke-linecap: round; }
+  .hi path.hit { stroke: transparent; stroke-width: 9px; pointer-events: stroke; cursor: pointer; }
+  .hi .o { stroke: #1f5fe0; } .hi .i { stroke: #e8590c; } .hi .b { stroke: #c2185b; }
+  .hi .m { stroke-dasharray: 5 4; }
+  .ring { fill: none; pointer-events: none; }
+
+  /* something is lit: everything not involved steps back */
+  svg.lit .base path { opacity: 0.18; }
+  svg.lit .mlb { opacity: 0.3; }
+  svg.lit .mlb.head { opacity: 0.5; }
+  svg.lit .mlb.on { opacity: 1; font-weight: 700; }
+  svg.lit .box { fill-opacity: 0.45; }
+
+  /* side panel */
+  aside h2 { font-size: 15px; margin: 2px 0 2px; }
+  aside h4 { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); margin: 16px 0 6px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
+  aside .crumb { color: var(--muted); font-size: 11.5px; }
+  aside .sum { font-family: var(--serif); font-size: 13.5px; line-height: 1.45; margin: 8px 0 4px; }
+  aside .hint { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  .lg { display: grid; grid-template-columns: 34px 1fr; gap: 5px 8px; align-items: center; color: var(--muted); line-height: 1.35; font-size: 12px; }
+  .lg svg { display: block; }
+  .row { display: flex; align-items: center; gap: 6px; padding: 2.5px 5px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .row:hover { background: var(--line-soft); }
+  .row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .row .ct { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+  .row .ar { width: 14px; text-align: center; font-weight: 700; }
+  .row .ar.o { color: #1f5fe0; } .row .ar.i { color: #e8590c; } .row .ar.b { color: #c2185b; }
+  .row .mo { font-size: 10px; color: var(--faint); border: 1px dashed var(--faint); border-radius: 3px; padding: 0 3px; }
+  .grp { display: flex; align-items: center; gap: 6px; font-weight: 600; margin: 8px 0 1px; font-size: 12px; }
+  .sw { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--bg); padding: 3px 9px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .seg button.cur { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+  .bar3 { display: flex; gap: 10px; margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
+  .bar3 b.o { color: #1f5fe0; } .bar3 b.i { color: #e8590c; } .bar3 b.b { color: #c2185b; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div id="map"><svg id="svg"></svg></div>
+  <aside id="side"></aside>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M01 · Nested boxes with bundled wires", "Every unit is a box inside its owner, and each connection is routed through the owners of its two ends, so all links between two subsystems merge into one cable.", ["source", "computed"]);
+
+  const root = SG.root, esc = SD.esc;
+  const tops = SG.kids(root);
+  const isOut = (f) => SG.isExternal(f) || SG.isActor(f);
+  const inside = tops.filter((f) => !isOut(f)), outside = tops.filter(isOut);
+  const topOf = (f) => SG.path(f)[1] || f;
+  const q = new URLSearchParams(location.search);
+  const state = { pin: SG.nodes.includes(q.get("focus")) && q.get("focus") !== root ? q.get("focus") : null, hover: null, pair: null, all: q.get("links") === "all" };
+
+  // ---- connections: one curve per pair of units (both directions together) ----
+  const drawn = SG.links.filter((l) => l.a !== root && l.b !== root);
+  const rootLinks = SG.links.filter((l) => l.a === root || l.b === root);
+  const pairs = SG.pairs(drawn);
+  for (const p of pairs) { p.cross = topOf(p.a) !== topOf(p.b); p.declared = (p.ab?.declared || 0) + (p.ba?.declared || 0); }
+  const maxN = pairs.reduce((m, p) => Math.max(m, p.n), 1);
+  const rootName = SG.name(root);
+  const nested = inside.some((f) => SG.kids(f).length);          // does any unit own another? (otherwise there is nothing to bundle)
+  const anyWithin = pairs.some((p) => !p.cross);
+  // Which curves to start with: when most connections stay inside one top-level unit (a system with one
+  // dominant unit), drawing only the crossing ones would show almost nothing, so start with all of them.
+  const allByDefault = pairs.filter((p) => p.cross).length * 2 < pairs.length;
+  state.all = q.get("links") ? q.get("links") === "all" : allByDefault;
+  const topPairs = SG.pairs(SG.cut(new Set()).links.filter((l) => l.a !== root && l.b !== root)).sort((x, y) => y.n - x.n);
+
+  // ---- layout ----
+  // Area: the number of words the sysdef writes inside a unit (its whole subtree), with a
+  // floor per unit so that every name fits. Children split their owner's box by the same rule.
+  // The floor is whatever number of words buys MINBOX pixels on this canvas, found by iterating.
+  const MINBOX = 3900, PERLEAF = 42000;   // px²: smallest legible box; and the most room a box gets when there are only a few
+  // `boost` enlarges single boxes whose name still did not fit after a layout (a thin sliver has the area but not the shape).
+  let val = {}, boost = {};
+  function values(area) {
+    let floor = 1;
+    for (let i = 0; i < 6; i++) {
+      val = {};
+      const v = (f) => { const k = f === root ? inside : SG.kids(f); return (val[f] = (boost[f] || 1) * (k.length ? Math.max(f === root ? 0 : SG.size(f).words, floor * 0.46 + k.reduce((s, c) => s + v(c), 0) * 1.12) : Math.max(SG.size(f).words, floor))); };
+      const total = v(root); floor = Math.max(1, (total * MINBOX) / Math.max(area, 1));
+    }
+  }
+
+  const FONT = getComputedStyle(document.body).fontFamily;
+  const ctx = document.createElement("canvas").getContext("2d");
+  const split = (name) => name.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+/g) || [name];
+  // Fit a name into w×h: one line if possible, else broken between its capitalised words.
+  function fit(name, w, h, sizes, weight) {
+    const ws = split(name), n = ws.length;
+    for (const size of sizes) {
+      ctx.font = `${weight} ${size}px ${FONT}`;
+      const lh = size * 1.13; let best = null;
+      const tryLines = (lines) => { const width = Math.max(...lines.map((s) => ctx.measureText(s).width)); if (width <= w && lines.length * lh <= h && (!best || lines.length < best.lines.length || (lines.length === best.lines.length && width < best.width))) best = { lines, width, size, lh }; };
+      tryLines([name]);
+      for (let i = 1; i < n; i++) tryLines([ws.slice(0, i).join(""), ws.slice(i).join("")]);
+      for (let i = 1; i < n; i++) for (let j = i + 1; j < n; j++) tryLines([ws.slice(0, i).join(""), ws.slice(i, j).join(""), ws.slice(j).join("")]);
+      if (best) return best;
+    }
+    return null;
+  }
+
+  // Last resort for a name longer than its box: cut it and end with "…" (the full name is in the tooltip).
+  function clip(name, w, size, weight) {
+    ctx.font = `${weight} ${size}px ${FONT}`;
+    for (let k = name.length - 1; k >= 2; k--) { const s = name.slice(0, k) + "…"; const width = ctx.measureText(s).width; if (width <= w) return { lines: [s], width, size, lh: size * 1.13, clipped: true }; }
+    return null;
+  }
+
+  let B = {}, misfits = [];
+  function layout() {
+    const el = document.getElementById("map"); const W = el.clientWidth, H = el.clientHeight;
+    B = {}; misfits = [];
+    // strip along the top: what is outside the system (actors, external systems), flowing onto more rows if need be
+    const M = 8, bh = 26, rowH = 46, gapG = 26, gapB = 6;
+    const groups = [["actors", outside.filter(SG.isActor)], ["external systems", outside.filter((f) => !SG.isActor(f))]].filter((g) => g[1].length);
+    const n = outside.length, bw = n ? Math.max(104, Math.min(150, (W - 2 * M - gapG - gapB * n) / n)) : 0;
+    let x = M, row = 0; const caps = [];
+    for (const [cap, fs] of groups) {
+      if (x > M && x + bw > W - M) { x = M; row++; }
+      caps.push({ cap, x, y: row * rowH + 12 });
+      for (const f of fs) { if (x > M && x + bw > W - M) { x = M; row++; } B[f] = { x, y: row * rowH + 18, w: bw, h: bh, depth: 1, leaf: true, out: true }; x += bw + gapB; }
+      x += gapG - gapB;
+    }
+    const STRIP = n ? (row + 1) * rowH + 6 : M;
+    // squarified treemap, computed in a horizontally squeezed space so boxes come out wide.
+    // With only a few units the map does not fill the window: a box never gets more than PERLEAF.
+    const K = 2.1, top = STRIP, leaves = inside.reduce((s, f) => s + (SG.isLeaf(f) ? 1 : SG.descendants(f).filter(SG.isLeaf).length), 0);
+    const fullW = W - 2 * M, fullH = Math.max(60, H - top - M), sc = Math.sqrt(Math.min(1, (leaves * PERLEAF) / (fullW * fullH)));
+    const w = fullW * sc, h = fullH * sc;
+    const place = () => {
+      values(w * h);
+      const h0 = d3.hierarchy(root, (f) => (f === root ? inside : SG.kids(f)));
+      h0.each((d) => { d.value = val[d.data]; });
+      // the tiling needs each box's value to equal the sum of its children's: rescale top-down
+      h0.eachBefore((d) => { if (!d.children) return; const sum = d3.sum(d.children, (c) => c.value); for (const c of d.children) c.value *= d.value / sum; });
+      d3.treemap().size([w / K, h]).round(false).tile(d3.treemapBinary)
+        .paddingInner(0).paddingLeft((d) => (d.depth ? 4 / K : 0)).paddingRight((d) => (d.depth ? 4 / K : 0)).paddingBottom((d) => (d.depth ? 4 : 0))
+        .paddingTop((d) => (d.depth === 0 ? 0 : d.depth === 1 ? 21 : 17))(h0);
+      let bad = 0;
+      h0.each((d) => {
+        if (!d.depth) return; const g = 2, f = d.data;
+        const b = (B[f] = { x: M + d.x0 * K + g, y: top + d.y0 + g, w: (d.x1 - d.x0) * K - 2 * g, h: d.y1 - d.y0 - 2 * g, depth: d.depth, leaf: !d.children, out: SG.isActor(f) });
+        const ok = b.leaf ? b.h >= 24 && fit(SG.name(f), b.w - 6, b.h - 3, [10], 500) : b.h > 44 && fit(SG.name(f), b.w - 10, 20, [10], 700);
+        if (!ok) { boost[f] = (boost[f] || 1) * 1.35; bad++; }
+      });
+      return bad;
+    };
+    boost = {};
+    for (let i = 0; i < 12 && place(); i++);
+    for (const f in B) { const b = B[f]; b.cx = b.x + b.w / 2; b.cy = b.y + b.h / 2; }
+    return { W, H, caps };
+  }
+
+  // Route: from one end up through its owners, across, and down to the other end. The
+  // shared owner itself is left out (Holten's rule), so cables run subsystem to subsystem
+  // instead of all meeting in the middle of the picture.
+  const line = d3.line().curve(d3.curveBundle.beta(0.92));
+  function route(a, b) {
+    const l = SG.lca(a, b); const up = [], down = [];
+    for (let n = a; n && n !== l; n = SG.parent(n)) up.push(n);
+    for (let n = b; n && n !== l; n = SG.parent(n)) down.push(n);
+    // A top-level box is listed twice so the curve is pulled right onto its center: that is what makes a cable.
+    const dbl = (list) => list.flatMap((f) => (SG.parent(f) === root && l === root && list.length > 1 ? [f, f] : [f]));
+    const fs = [...dbl(up), ...(l === a || l === b ? [l] : []), ...dbl(down.reverse())];
+    return line(fs.filter((f) => B[f]).map((f) => [B[f].cx, B[f].cy]));
+  }
+  const width = (n) => 0.95 + (2.4 * (n - 1)) / Math.max(1, maxN - 1);   // thinnest for one reference, thickest for the most in this layer
+
+  const svg = document.getElementById("svg");
+  function draw() {
+    const { W, H, caps } = layout();
+    if (state.pin && !B[state.pin]) state.pin = null;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    for (const p of pairs) p.d = route(p.a, p.b);
+    let boxes = "", labels = "";
+    for (const c of caps) labels += `<text class="mcap" x="${c.x}" y="${c.y}">${c.cap} · outside ${esc(rootName)}</text>`;
+    const order = Object.keys(B).sort((a, b) => B[a].depth - B[b].depth);
+    for (const f of order) {
+      const b = B[f], col = SD.color(f), name = SG.name(f);
+      const fill = b.out ? "#ffffff" : SG.tint(f, b.leaf ? (b.depth === 1 ? 0.14 : 0.2) : b.depth === 1 ? 0.07 : 0.1);
+      boxes += `<rect class="box${b.out ? " out" : ""}" data-f="${esc(f)}" x="${b.x.toFixed(1)}" y="${b.y.toFixed(1)}" width="${Math.max(1, b.w).toFixed(1)}" height="${Math.max(1, b.h).toFixed(1)}" rx="${b.leaf ? 3 : 5}" fill="${fill}" stroke="${col}" stroke-opacity="${b.leaf ? 0.45 : 0.7}" stroke-width="${b.leaf ? 1 : b.depth === 1 ? 1.4 : 1}"><title>${esc(SD.short(f))} — ${esc(SG.summary(f))}</title></rect>`;
+      if (b.leaf) {
+        const t = fit(name, b.w - 6, b.h - 3, b.w > 170 && b.h > 70 ? [13, 12, 11, 10.5, 10] : [11, 10.5, 10], 500) || clip(name, b.w - 6, 10, 500);
+        if (!t) { misfits.push(f); continue; }
+        if (t.clipped) misfits.push(f);
+        const y0 = b.cy - ((t.lines.length - 1) * t.lh) / 2;
+        labels += `<text class="mlb" data-l="${esc(f)}" text-anchor="middle" font-size="${t.size}" font-weight="500">${t.lines.map((s, i) => `<tspan x="${b.cx.toFixed(1)}" y="${(y0 + i * t.lh).toFixed(1)}" dy="0.35em">${esc(s)}</tspan>`).join("")}</text>`;
+      } else {
+        const size = b.depth === 1 ? 13 : 11.5; let t = fit(name, b.w - 10, 20, [size, size - 1, 10], 700) || clip(name, b.w - 10, 10, 700);
+        if (!t) { misfits.push(f); continue; }
+        if (t.clipped) misfits.push(f);
+        labels += `<text class="mlb head" data-l="${esc(f)}" x="${(b.x + 6).toFixed(1)}" y="${(b.y + (b.depth === 1 ? 14.5 : 12.5)).toFixed(1)}" font-size="${t.size}" fill="${col}" style="fill:${col}">${esc(t.lines[0])}</text>`;
+      }
+    }
+    const base = pairs.filter((p) => state.all || p.cross);
+    const op = Math.max(0.12, Math.min(0.5, 2.3 / Math.sqrt(base.length || 1)));   // many curves: faint, so that cables add up; few: plain lines
+    svg.innerHTML = `<g class="boxes">${boxes}</g><g class="base">${base.map((p) => `<path d="${p.d}" stroke-width="${width(p.n).toFixed(2)}" stroke-opacity="${op}"/>`).join("")}</g><g class="hi" id="hi"></g><g class="rings" id="rings"></g><g class="labels">${labels}</g>`;
+    light();
+  }
+
+  // ---- what a unit (or a pair of subsystems) touches ----
+  // For focus f: every pair with exactly one end inside f. `only` restricts the other end.
+  function touching(f, only) {
+    const out = [];
+    for (const p of pairs) {
+      const ia = SG.within(p.a, f), ib = SG.within(p.b, f); if (ia === ib) continue;
+      const other = ia ? p.b : p.a; if (only && !SG.within(other, only)) continue;
+      const uses = ia ? p.ab : p.ba, usedBy = ia ? p.ba : p.ab;
+      out.push({ p, inner: ia ? p.a : p.b, other, uses, usedBy, dir: uses && usedBy ? "b" : uses ? "o" : "i" });
+    }
+    return out;
+  }
+  const ring = (f, col, w) => { const b = B[f]; return b ? `<rect class="ring" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${b.leaf ? 3 : 5}" stroke="${col}" stroke-width="${w}"/>` : ""; };
+  const DIRCOL = { o: "#1f5fe0", i: "#e8590c", b: "#c2185b" };
+
+  function light() {
+    const f = state.pair ? state.pair[0] : state.pin || state.hover;
+    const hi = document.getElementById("hi"), rings = document.getElementById("rings");
+    svg.querySelectorAll(".mlb.on").forEach((e) => e.classList.remove("on"));
+    if (!f) { svg.classList.remove("lit"); hi.innerHTML = rings.innerHTML = ""; side(null); return; }
+    const ts = touching(f, state.pair ? state.pair[1] : null);
+    svg.classList.add("lit");
+    const pinned = !!state.pin && !state.pair;
+    hi.innerHTML = ts.map((t) => `<path class="${t.dir}${t.p.declared ? "" : " m"}" d="${t.p.d}" stroke-width="${(width(t.p.n) + 0.6).toFixed(2)}" stroke-opacity="0.85"/>`).join("") +
+      (pinned ? ts.map((t) => `<path class="hit" data-a="${esc(t.inner)}" data-b="${esc(t.other)}" d="${t.p.d}"><title>${esc(SD.short(t.inner))} ↔ ${esc(SD.short(t.other))} · ${t.p.n} reference${t.p.n > 1 ? "s" : ""} · click for the sentences</title></path>`).join("") : "");
+    // the other ends: ring in the direction color (strongest claim wins when several links meet one box)
+    const ends = new Map(); for (const t of ts) { const c = ends.get(t.other); ends.set(t.other, !c || c === t.dir ? t.dir : "b"); }
+    let r = ""; for (const [o, d] of ends) r += ring(o, DIRCOL[d], 1.8);
+    r += ring(f, "#1d1d1f", 2.2); if (state.pair) r += ring(state.pair[1], "#1d1d1f", 2.2);
+    rings.innerHTML = r;
+    const on = new Set([f, ...ends.keys(), ...ts.map((t) => t.inner)]); if (state.pair) on.add(state.pair[1]);
+    for (const o of [...on]) for (const a of SG.ancestors(o)) if (a !== root && (ends.has(o) || o === f)) on.add(a);
+    svg.querySelectorAll(".mlb").forEach((e) => { if (on.has(e.dataset.l)) e.classList.add("on"); });
+    if (!state.pair) side(f, ts);
+  }
+
+  // ---- side panel ----
+  const sideEl = document.getElementById("side");
+  const rel = (f) => SG.path(f).slice(2).map(SG.name).join(" › ") || SG.name(f) + (SG.isLeaf(f) ? "" : " itself");
+  const groups = () => [outside.some(SG.isActor) ? "an actor" : null, outside.some((f) => !SG.isActor(f)) ? "an external system" : null].filter(Boolean);
+  const mini = (inner) => `<svg width="34" height="14" viewBox="0 0 34 14">${inner}</svg>`;
+  function side(f, ts) {
+    const seg = `<span class="seg"><button data-all="0" class="${state.all ? "" : "cur"}">across top-level units</button><button data-all="1" class="${state.all ? "cur" : ""}">all</button></span>`;
+    if (!f) {
+      const nCross = pairs.filter((p) => p.cross).length;
+      const drawnNote = !pairs.length ? "This layer states no connections between units, so there are no curves to draw."
+        : !anyWithin || !nested ? `All ${pairs.length} connected pair${pairs.length > 1 ? "s" : ""} of units ${pairs.length > 1 ? "are" : "is"} drawn.`
+        : state.all ? `All ${pairs.length} connected pairs of units are drawn${allByDefault ? `; only ${nCross} of them cross a top-level boundary` : ""}.`
+        : `${nCross} of ${pairs.length} connected pairs of units cross a top-level boundary; only those are drawn.`;
+      const shown = topPairs.slice(0, 14);
+      sideEl.innerHTML = `
+        <h4>How to read it</h4>
+        <div class="lg">
+          ${nested ? mini('<rect x="1" y="1" width="32" height="12" rx="2" fill="none" stroke="#888"/><rect x="5" y="5" width="12" height="6" rx="1" fill="#ddd" stroke="#888"/>') + `<span>A box inside a box is a unit owned by that unit. ${SD.label("source")}</span>` : ""}
+          ${mini('<rect x="1" y="2" width="20" height="10" fill="#ddd"/><rect x="24" y="5" width="9" height="7" fill="#ddd"/>')}<span>Area follows the words the sysdef writes about a unit, with a floor so every name fits. Order is the sysdef's order.</span>
+          ${inside.length > 1 ? mini(`<rect x="1" y="2" width="14" height="10" fill="${SG.tint(inside[0], 0.25)}" stroke="${SD.color(inside[0])}"/><rect x="19" y="2" width="14" height="10" fill="${SG.tint(inside[1], 0.25)}" stroke="${SD.color(inside[1])}"/>`) + "<span>One color per top-level unit.</span>" : ""}
+          ${outside.length ? mini('<rect x="1" y="2" width="32" height="10" rx="2" fill="#fff" stroke="#8a8a8f" stroke-dasharray="4 3"/>') + `<span>Dashed: ${groups().join(" or ")}, outside ${esc(rootName)}.</span>` : ""}
+          ${pairs.length ? mini('<path d="M1 12 C12 12 12 3 33 2" fill="none" stroke="#2b3040" stroke-opacity=".55" stroke-width="2.4"/><path d="M1 3 C14 3 12 4 33 3" fill="none" stroke="#2b3040" stroke-opacity=".4" stroke-width=".9"/>') + `<span>A curve is a connection between two units${nested ? ", bent toward the centers of their owners" : ""}. ${maxN > 1 ? `Thickness is the number of references (1 to ${maxN}).` : "Each is one reference."}${nested ? " Dark cables are many curves on one route." : ""}</span>` : ""}
+        </div>
+        ${nested ? "" : `<div class="hint" style="margin-top:10px">No unit in this layer owns another, so there is nothing to bundle: each curve runs straight between two units.</div>`}
+        <h4>Curves drawn ${SD.label("computed")}</h4>
+        ${nested && anyWithin ? `<div>${seg}</div>` : ""}
+        <div class="hint" style="margin-top:6px">${drawnNote}${rootLinks.length ? ` ${rootLinks.length} more reference${rootLinks.length > 1 ? "s name" : " names"} ${esc(rootName)} as a whole and ${rootLinks.length > 1 ? "are" : "is"} listed, not drawn.` : ""}</div>
+        <div class="hint" style="margin-top:8px"><b>Hover a box</b> to light up just its connections and name the other ends. <b>Click</b> to pin it.</div>
+        ${shown.length ? `<h4>${nested ? "Thickest cables" : "Connections by weight"} ${SD.label("computed")}</h4>
+        ${shown.map((p) => `<div class="row" data-pa="${esc(p.a)}" data-pb="${esc(p.b)}" title="Click for the sentences"><span class="sw" style="background:${SD.color(p.a)}"></span><span class="nm">${esc(SG.name(p.a))} <span style="color:var(--faint)">↔</span> ${esc(SG.name(p.b))}</span><span class="sw" style="background:${SD.color(p.b)}"></span><span class="ct">${p.n}</span></div>`).join("")}
+        <div class="hint" style="margin-top:6px">Number of references between ${nested ? "everything inside the two" : "the two"}${topPairs.length > shown.length ? ` (the ${shown.length} largest of ${topPairs.length})` : ""}. Hover a row to see it alone.</div>` : ""}`;
+      return;
+    }
+    const kids = SG.descendants(f).length, path = SG.path(f).slice(1, -1);
+    const what = SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external system" : "unit";
+    const cnt = { o: 0, i: 0, b: 0 }; for (const t of ts) cnt[t.dir]++;
+    // group the other ends by their top-level subsystem, in tree order
+    const by = new Map(); for (const t of [...ts].sort((x, y) => SG.index[x.other] - SG.index[y.other])) { const g = topOf(t.other); if (!by.has(g)) by.set(g, []); by.get(g).push(t); }
+    // several inner ends can reach the same other end when f is a container: merge them
+    let rows = "";
+    for (const [g, list] of by) {
+      const m = new Map(); for (const t of list) { const e = m.get(t.other) || { other: t.other, n: 0, declared: 0, dirs: new Set() }; e.n += t.p.n; e.declared += t.p.declared; e.dirs.add(t.dir); m.set(t.other, e); }
+      rows += `<div class="grp"><span class="sw" style="background:${SD.color(g)}"></span>${esc(SG.name(g))}${isOut(g) ? ' <span class="crumb">outside</span>' : ""}</div>`;
+      for (const e of m.values()) { const d = e.dirs.size > 1 ? "b" : [...e.dirs][0]; rows += `<div class="row" data-la="${esc(f)}" data-lb="${esc(e.other)}" title="Click for the sentences"><span class="ar ${d}">${d === "o" ? "→" : d === "i" ? "←" : "↔"}</span><span class="nm">${esc(rel(e.other))}</span>${e.declared ? "" : '<span class="mo" title="Only mentioned in prose, not declared in connects_to">mentioned</span>'}<span class="ct">${e.n}</span></div>`; }
+    }
+    const rl = rootLinks.filter((l) => SG.within(l.a === root ? l.b : l.a, f));
+    if (rl.length) rows += `<div class="grp"><span class="sw" style="background:#8a8a8f"></span>${esc(rootName)} as a whole <span class="crumb">not drawn</span></div><div class="row" data-la="${esc(f)}" data-lb="${esc(root)}"><span class="ar b">·</span><span class="nm">${esc(rootName)}</span><span class="ct">${rl.reduce((s, l) => s + l.n, 0)}</span></div>`;
+    sideEl.innerHTML = `
+      <div class="crumb">${what}${path.length ? " in " + path.map((a) => esc(SG.name(a))).join(" › ") : SG.parent(f) === root && !isOut(f) ? " · top-level unit" : ""}${kids ? ` · owns ${kids} unit${kids > 1 ? "s" : ""}` : ""}</div>
+      <h2>${SD.refChip(f, SG.name(f))}</h2>
+      <div class="sum">${esc(SG.summary(f))} ${SD.label("source")}</div>
+      <div class="bar3"><span><b class="o">→ uses</b> ${cnt.o}</span><span><b class="i">← used by</b> ${cnt.i}</span><span><b class="b">↔ both</b> ${cnt.b}</span></div>
+      <div class="hint" style="margin-top:6px">${state.pin ? "Pinned. Click a row or a lit curve for the sentences behind it; click the box again or press Esc to release." : "Click the box to pin it, then click a row for the sentences."} Dashed = only mentioned in prose.</div>
+      <h4>Other ends ${SD.label("computed")}</h4>
+      ${rows || '<div class="empty">The sysdef states no connection for this unit.</div>'}`;
+  }
+
+  // ---- interaction ----
+  const setUrl = () => { const u = new URLSearchParams(); if (state.pin) u.set("focus", state.pin); if (state.all !== allByDefault) u.set("links", state.all ? "all" : "cross"); history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : "")); };
+  svg.addEventListener("mouseover", (ev) => { if (state.pin) return; const f = ev.target.closest?.("[data-f]")?.dataset.f || null; if (f !== state.hover) { state.hover = f; light(); } });
+  svg.addEventListener("mouseleave", () => { if (state.hover) { state.hover = null; light(); } });
+  svg.addEventListener("click", (ev) => {
+    const hit = ev.target.closest?.(".hit"); if (hit) { SG.showLink(hit.dataset.a, hit.dataset.b); return; }
+    const f = ev.target.closest?.("[data-f]")?.dataset.f || null;
+    state.pin = f && f !== state.pin ? f : null; state.hover = state.pin ? null : f; SG.hideLink(); setUrl(); light();
+  });
+  sideEl.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-all]"); if (b) { state.all = b.dataset.all === "1"; setUrl(); draw(); return; }
+    const r = ev.target.closest("[data-la]"); if (r) { SG.showLink(r.dataset.la, r.dataset.lb); return; }
+    const p = ev.target.closest("[data-pa]"); if (p) SG.showLink(p.dataset.pa, p.dataset.pb);
+  });
+  // hovering a "thickest cables" row shows that cable alone (the list itself must stay put)
+  sideEl.addEventListener("mouseover", (ev) => { const p = ev.target.closest("[data-pa]"); const next = p ? [p.dataset.pa, p.dataset.pb] : null; if ((next || [])[0] === (state.pair || [])[0] && (next || [])[1] === (state.pair || [])[1]) return; if (!next && !state.pair) return; state.pair = next; if (next) light(); else if (!state.pin && !state.hover) { svg.classList.remove("lit"); document.getElementById("hi").innerHTML = document.getElementById("rings").innerHTML = ""; svg.querySelectorAll(".mlb.on").forEach((e) => e.classList.remove("on")); } else light(); });
+  sideEl.addEventListener("mouseleave", () => { if (state.pair) { state.pair = null; light(); } });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { state.pin = null; SG.hideLink(); setUrl(); light(); } });
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 120); });
+
+  SD.wire();
+  draw();
+  window.__m01 = { misfits: () => misfits.map(SD.short), boxes: () => Object.keys(B).length };
+})();
+</script>
+</body>
+</html>

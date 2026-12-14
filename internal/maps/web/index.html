@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maps of a sysdef</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .wrap { max-width: 1180px; }
+  h1 { font-size: 28px; letter-spacing: -0.015em; }
+  .lede { font-family: var(--serif); font-size: 17px; color: #333; max-width: 780px; margin: 8px 0 6px; }
+  .facts { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+  .group { margin-top: 26px; }
+  .group > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 4px; }
+  .group > p { font-size: 13.5px; color: var(--muted); margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 12px; }
+  a.p { display: block; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; transition: border-color 150ms, box-shadow 150ms; }
+  a.p:hover { text-decoration: none; border-color: #b9b5aa; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+  a.p.missing { opacity: 0.45; pointer-events: none; }
+  .p .top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+  .p .num { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  .p .name { font-weight: 650; font-size: 15.5px; }
+  .p .from { margin-left: auto; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+  .p .thesis { font-family: var(--serif); font-size: 14.5px; line-height: 1.45; color: #2a2a2c; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="h1">Maps of this sysdef</h1>
+  <p class="lede">Each one is a different picture of the same two things: which unit owns which, and how the units connect. The question for each is whether it lets you quickly see the structure of the system and how it fits together.</p>
+  <div class="facts">Showing <span id="layer"></span> Every map shows one layer at a time: the intent the human wrote (HL) or the implementation the agent wrote (FSL).</div>
+  <div class="facts" id="facts"></div>
+  <div id="groups"></div>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+// [number, file, name, borrowed from, what it shows]
+const GROUPS = [
+  { title: "Start here", note: "The two plainest views.", items: [
+    ["14", "m14-neighbourhood.html", "Neighbourhood view", "social network tools", "One unit in the center: owners above, children below, what uses it on the left, what it uses on the right."],
+    ["25", "m25-tree.html", "Ownership tree", "org charts", "At rest, just the tree. Point at a unit and everything fades except it, the units it is connected to and one line to each."],
+  ]},
+  { title: "Experimental: static", note: "One picture you could print. Experiments: some will suit your system, some will not.", items: [
+    ["01", "m01-bundled-boxes.html", "Nested boxes with bundled wires", "software visualization", "Boxes inside boxes show ownership. Connections are routed through the shared parent, so many small links between two subsystems merge into one cable."],
+    ["02", "m02-bundle-wheel.html", "Bundle wheel", "genomics chord diagrams", "Units around a circle in tree order, with bundled arcs across the middle."],
+    ["03", "m03-transit-map.html", "Transit map", "metro maps", "Units are stations and the main flows are colored lines. Hubs show up as interchanges."],
+    ["04", "m04-three-posters.html", "Three fixed zoom posters", "the C4 model", "The whole system, the subsystems, and one subsystem's insides. Each poster shows only the connections at its own level."],
+    ["05", "m05-schematic.html", "Wiring schematic", "electronics", "Units are chips with named pins, wires run at right angles, and far connections become labels."],
+    ["06", "m06-layer-cake.html", "Layer cake", "operating system diagrams", "Units in rows by dependency depth, so everything points down. What points up is a tangle."],
+    ["07", "m07-matrix.html", "Collapsible matrix", "the design structure matrix", "The tree on both axes, folded to the top level. Open only the rows you care about."],
+    ["08", "m08-outline-arcs.html", "Outline with arcs", "dependency arcs in linguistics", "The tree as an indented outline, with arcs joining connected rows."],
+    ["09", "m09-exploded.html", "Exploded view", "assembly drawings", "One unit pulled apart into its children, with what passes between them written on the lines."],
+    ["10", "m10-floor-plan.html", "Floor plan", "architecture", "Units are rooms. Connected units share a wall, with a door for each connection."],
+    ["11", "m11-flow-ribbons.html", "Flow ribbons", "energy flow diagrams", "Left to right from the actors, through the units, to the external systems."],
+    ["12", "m12-atlas-plates.html", "Atlas plates", "anatomy atlases", "One fixed map, redrawn once per concern. The layout never moves, only the overlay."],
+  ]},
+  { title: "Experimental: interactive", note: "You steer.", items: [
+    ["13", "m13-zoom-map.html", "Continuous zoom map", "online maps", "One canvas. Detail and connections appear as you zoom in and merge as you zoom out."],
+    ["15", "m15-columns.html", "Columns with wires", "the Finder column view", "One column per tree level, with wires showing the selected unit's connections."],
+    ["16", "m16-open-in-place.html", "Open-in-place boxes", "IDE dependency tools", "A handful of boxes with merged connections. Open a box and its connections split to the right children."],
+    ["17", "m17-route-finder.html", "Route finder", "route planners", "Pick two units and see the chains that connect them, with the sentence behind each hop."],
+    ["18", "m18-lens.html", "Magnifying lens", "map lenses", "The whole system stays on screen. The area under the cursor is enlarged with full detail."],
+  ]},
+  { title: "Experimental: it moves", note: "", items: [
+    ["20", "m20-impact-ripple.html", "Impact ripple", "incident blast-radius tools", "Click a unit and a wave spreads to everything that depends on it, one ring per hop."],
+    ["21", "m21-dive.html", "Dive", "game world maps", "The screen is the inside of one unit. Connections that leave it are exits on the border."],
+    ["22", "m22-self-building.html", "Self-building map", "scroll-driven news graphics", "As you scroll the HL text, the map draws itself one subsystem at a time."],
+    ["23", "m23-morph.html", "Morphing layouts", "animated transitions", "The same units glide between tree, layer cake, matrix and wheel."],
+    ["24", "m24-physics.html", "Tuggable physics", "force-directed graphs", "Units pull toward what they connect to. Drag one and see what comes with it."],
+  ]},
+];
+(async function () {
+  await SG.load();
+  document.getElementById("h1").textContent = `Maps of ${SD.root}`; document.title = `Maps of ${SD.root}`;
+  document.getElementById("layer").replaceWith(SG.layerSwitch());
+  const top = SG.cut(new Set());
+  document.getElementById("facts").textContent =
+    `${SG.layerName}: ${SG.units.length} units, ${SG.actors.length} actors · ${SG.refs.length} references cross a unit boundary, making ${SG.links.length} unit-to-unit links · at the top level: ${top.nodes.length} boxes, ${SG.pairs(top.links).length} connected pairs`;
+  const root = document.getElementById("groups");
+  for (const g of GROUPS) {
+    const sec = document.createElement("div"); sec.className = "group";
+    sec.innerHTML = `<h2>${SD.esc(g.title)}</h2><p>${SD.esc(g.note)}</p><div class="grid">${g.items.map(([n, href, name, from, thesis]) =>
+      `<a class="p" href="${href}" data-href="${href}"><div class="top"><span class="num">M${+n}</span><span class="name">${SD.esc(name)}</span><span class="from">from ${SD.esc(from)}</span></div><div class="thesis">${SD.esc(thesis)}</div></a>`).join("")}</div>`;
+    root.appendChild(sec);
+  }
+  // Grey out anything not built yet, so the launcher never links to a 404.
+  for (const a of document.querySelectorAll("a.p")) {
+    fetch(a.dataset.href, { method: "HEAD" }).then((r) => { if (!r.ok) a.classList.add("missing"); }).catch(() => a.classList.add("missing"));
+  }
+})();
+</script>
+</body>
+</html>

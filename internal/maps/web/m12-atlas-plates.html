@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M12 · Atlas plates</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  body { overflow: hidden; }
+  .atlas { display: grid; grid-template-columns: minmax(0, 1fr) 296px; height: calc(100vh - 43px); }
+  .left { display: flex; flex-direction: column; min-width: 0; }
+
+  /* The row of plates */
+  .plates { height: 68px; display: flex; gap: 6px; padding: 7px 14px 7px; border-bottom: 1px solid var(--line); background: var(--panel); align-items: stretch; }
+  .plate { flex: 1; line-height: 1.3; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 3px 7px 4px; cursor: pointer; text-align: left; font: inherit; color: var(--ink); min-width: 0; }
+  .plate:hover { border-color: var(--faint); }
+  .plate.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .plate .n { font-size: 10px; color: var(--faint); letter-spacing: 0.04em; }
+  .plate.on .n { color: #c9c9cf; }
+  .plate .t { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .plate .c { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .plate.on .c { color: #d6d6da; }
+
+  /* The base map: fixed boxes, an overlay for whatever the plate draws */
+  #map { position: relative; flex: 1; min-height: 0; overflow: hidden auto; }
+  #map svg { position: absolute; left: 0; top: 0; width: 100%; pointer-events: none; }
+  #under { z-index: 1; } #ov { z-index: 3; }
+  .wiremode { padding: 7px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 5px; align-items: center; font-size: 11px; color: var(--muted); }
+  .colhead { position: absolute; top: 7px; font-size: 10px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+  .unit { position: absolute; z-index: 2; background: var(--panel); border: 1px solid #d9d5cc; border-radius: 5px; overflow: hidden; transition: opacity 150ms; }
+  .unit .head { display: flex; align-items: center; gap: 6px; padding: 0 7px 0 9px; border-left: 4px solid var(--sub); background: var(--tint); cursor: pointer; font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+  .unit .head .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .unit .head .tot { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .unit.outside { border-style: dashed; background: #f6f4ef; }
+  .unit.outside .head { border-left: none; background: none; padding-left: 8px; }
+  .unit.outside .sum { font-family: var(--serif); font-size: 10.5px; line-height: 1.28; color: var(--muted); padding: 0 8px; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+  .unit.outside .meta { padding: 0 8px 3px; font-size: 10.5px; color: var(--muted); height: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .unit.outside .meta .code, .row .v .code { display: inline-block; font-size: 9.5px; font-weight: 600; color: #33415c; background: #e8ecf5; border-radius: 3px; padding: 0 3px; margin-left: 2px; line-height: 14px; }
+  .io { font-weight: 500; color: var(--muted); font-size: 10.5px; }
+  .row { position: relative; display: flex; align-items: center; gap: 5px; padding: 0 7px 0 13px; font-size: 11px; white-space: nowrap; cursor: pointer; border-top: 1px solid var(--line-soft); }
+  .row .bar { position: absolute; left: 0; top: 2px; bottom: 2px; display: flex; pointer-events: none; }
+  .row .bar i { display: block; height: 100%; }
+  .row .nm { position: relative; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .row.self .nm { font-style: italic; color: var(--muted); }
+  .row .more { color: var(--faint); font-size: 10px; margin-left: 3px; }
+  .row .v { position: relative; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 11px; }
+  .row .v .no { color: var(--no); }
+  .row .v .io { font-weight: 500; color: var(--muted); font-size: 10.5px; }
+  .row.zero .nm { color: var(--faint); }
+  .row:hover, .unit .head:hover { box-shadow: inset 0 0 0 1px var(--faint); }
+  .row.focus, .unit .head.focus { box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .unit.dim { opacity: 0.32; }
+  .unit.peer { border-color: var(--ink); }
+
+  /* What plates draw */
+  .lk { fill: none; stroke: #4a5568; stroke-opacity: 0.26; stroke-linecap: round; transition: stroke-opacity 120ms; }
+  .lk.ment { stroke-dasharray: 5 4; stroke: #8a8f98; stroke-opacity: 0.3; }
+  .lk.only { stroke: #b4530a; stroke-opacity: 0.75; stroke-dasharray: 5 4; }
+  .lk.front { stroke-opacity: 0.5; }
+  .lk.outside { stroke: #2f5bd7; stroke-opacity: 0.16; }
+  .halo { display: none; }
+  .hd { stroke: none; fill: #4a5568; fill-opacity: 0.45; }
+  .hd.front { fill-opacity: 0.8; } .hd.only { fill: #b4530a; fill-opacity: 0.9; } .hd.ment { fill: #8a8f98; }
+  .lk.dim { stroke-opacity: 0.05; } .hd.dim { fill-opacity: 0.05; } .halo.dim { stroke-opacity: 0; }
+  .lk.out { stroke: #2f5bd7; stroke-opacity: 0.95; stroke-dasharray: none; } .hd.out { fill: #2f5bd7; fill-opacity: 1; }
+  .lk.in { stroke: #c2410c; stroke-opacity: 0.95; stroke-dasharray: none; } .hd.in { fill: #c2410c; fill-opacity: 1; }
+  .lk.lit { stroke-opacity: 0.9; }
+  .hit { fill: none; stroke: transparent; stroke-width: 11; pointer-events: stroke; cursor: pointer; }
+  .hit:hover + .lk, .hit:hover { }
+
+  /* Right: the caption, the reading aid for this plate, the legend */
+  aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  aside .cap { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  aside .cap h2 { font-size: 15px; margin: 0 0 5px; }
+  aside .cap p { font-size: 12.5px; line-height: 1.42; margin: 0 0 5px; }
+  aside .cap p b { font-weight: 650; }
+  aside .key { display: flex; flex-wrap: wrap; gap: 3px 11px; font-size: 11px; color: var(--muted); margin-top: 7px; }
+  aside .key > span { display: inline-flex; align-items: center; gap: 5px; }
+  aside .key svg { flex: none; }
+  aside .key i.sw { display: inline-block; width: 12px; height: 9px; border-radius: 1px; }
+  aside .det { flex: 1; overflow: auto; padding: 10px 14px 12px; min-height: 0; }
+  aside .det h3 { font-size: 12.5px; margin: 0 0 6px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  aside .det h4 { font-size: 10.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 10px 0 4px; }
+  .li { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 2.5px 4px; border-radius: 4px; white-space: nowrap; }
+  .li[data-link], .li[data-go] { cursor: pointer; }
+  .li[data-link]:hover, .li[data-go]:hover { background: var(--line-soft); }
+  .li .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .li .nm .par { color: var(--faint); }
+  .li .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .li .mini { width: 54px; height: 7px; background: var(--line-soft); border-radius: 2px; overflow: hidden; display: flex; flex: none; }
+  .li .mini i { display: block; height: 100%; }
+  .li .arr { color: var(--faint); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .chips .ref { font-size: 11.5px; }
+  aside .legend { border-top: 1px solid var(--line); padding: 8px 14px 10px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+  aside .legend b { color: var(--ink); font-weight: 600; }
+  .hint { font-size: 11px; color: var(--faint); margin-top: 8px; }
+  .wiremode:empty { display: none; }
+</style>
+</head>
+<body>
+<div class="atlas">
+  <div class="left">
+    <div class="plates" id="plates"></div>
+    <div id="map"></div>
+  </div>
+  <aside>
+    <div class="cap" id="cap"></div>
+    <div class="wiremode" id="wiremode"></div>
+    <div class="det" id="det"></div>
+    <div class="legend" id="legend"></div>
+  </aside>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M12 · Atlas plates", "One base map of the top two levels that never moves; each plate lays a single concern over it, so the map is learned once and concerns are compared by flipping.", ["source", "computed"]);
+  const E = SD.E, esc = SD.esc, nm = SG.name, root = SG.root;
+  const top = SG.kids(root);
+  const actors = top.filter(SG.isActor);
+  const externals = top.filter((f) => !SG.isActor(f) && SG.isExternal(f));
+  const internal = top.filter((f) => !SG.isActor(f) && !SG.isExternal(f));
+  const isOutside = (f) => SG.isActor(f) || SG.isExternal(f);
+
+  // A "place" is one line of the map: a second-level unit (standing for everything
+  // inside it), or a top-level unit itself (what it states directly, not in a child).
+  const topOf = (f) => SG.path(f)[1];
+  const placeOf = (f) => { const p = SG.path(f); return p[2] || p[1]; };
+  const places = []; for (const u of top) { places.push(u); for (const k of SG.kids(u)) places.push(k); }
+  const isSelf = (p) => SG.depth(p) === 1;
+  const placeLabel = (p) => isSelf(p) ? (SG.kids(p).length ? `${nm(p)} itself` : nm(p)) : `${nm(topOf(p))} › ${nm(p)}`;
+  const placeHtml = (p) => isSelf(p) ? (SG.kids(p).length ? `${esc(nm(p))} <span class="par">itself</span>` : esc(nm(p))) : `<span class="par">${esc(nm(topOf(p)))} ›</span> ${esc(nm(p))}`;
+
+  // Entries per place, by kind.
+  const KINDS = ["must", "must_not", "data", "config", "behavior"];
+  const ents = {}; const atRoot = {};
+  for (const f in E) {
+    const k = E[f].kind; if (!KINDS.includes(k)) continue;
+    const n = SG.nodeOf(f); const p = n && placeOf(n);
+    if (!p) { (atRoot[k] ||= []).push(f); continue; }
+    ((ents[p] ||= {})[k] ||= []).push(f);
+  }
+  const got = (p, kinds) => kinds.flatMap((k) => ents[p]?.[k] || []);
+  const unitPlaces = (u) => [u, ...SG.kids(u)];
+
+  // Connections at the two grains the map has: unit to unit, and place to place.
+  const tl = SG.cut(new Set()).links;                         // between the top-level boxes
+  const prefs = SG.refs.map((x) => ({ x, pa: placeOf(x.a), pb: placeOf(x.b), ta: topOf(x.a), tb: topOf(x.b) })).filter((r) => r.pa && r.pb && r.ta !== r.tb);
+
+  // ── The base map. Computed once from the tree and the declared connections; no plate moves it.
+  // Column = how many declared connections away from a starting set the unit is. The starting
+  // set is the people (actors) when some of them declare a link; otherwise the units that no
+  // other unit declares a link to; with nothing to order by, plain sysdef order.
+  const declaredTop = tl.filter((l) => l.declared);
+  const bfs = (seeds, d0) => { const dist = {}; let frontier = [...seeds]; seeds.forEach((a) => (dist[a] = d0)); for (let d = d0 + 1; frontier.length; d++) { const next = []; for (const a of frontier) for (const l of declaredTop) if (l.a === a && !(l.b in dist)) { dist[l.b] = d; next.push(l.b); } frontier = next; } return dist; };
+  let rule = "person", dist = bfs(actors, 0);
+  if (!internal.some((u) => dist[u])) {
+    const linked = (u) => declaredTop.some((l) => (l.a === u || l.b === u) && !isOutside(l.a) && !isOutside(l.b));
+    const entries = internal.filter((u) => linked(u) && !declaredTop.some((l) => l.b === u && !isOutside(l.a)));
+    if (entries.length) { rule = "entry"; dist = bfs(entries, 1); } else { rule = "order"; dist = Object.fromEntries(internal.map((u) => [u, 1])); }
+  }
+  const far = Math.max(0, ...internal.map((u) => dist[u] || 0)) + 1;
+  const bandOf = (u) => dist[u] || far;
+  const bandIds = [...new Set(internal.map(bandOf))].sort((a, b) => a - b);
+
+  const map = document.getElementById("map");
+  const W = map.clientWidth, H = map.clientHeight;
+  const PAD = 14, TOP = 26, HEAD = 25, GAP = 12, G = 40, ACT_W = 108, EXT_W = 148, MIN_COL = 150, MAX_COL = 250;
+  const hasA = actors.length > 0, hasX = externals.length > 0;
+  const sideW = (hasA ? ACT_W + G : 0) + (hasX ? EXT_W + G : 0);
+  const MAXCOL = Math.max(1, Math.floor((W - 2 * PAD - sideW + G) / (MIN_COL + G)));   // as many columns as the window can hold
+  const availH = H - TOP - 8;
+  const nRows = (u) => (SG.kids(u).length ? SG.kids(u).length + 1 : 0);
+  let ROW = 21, cols;
+  const unitH = (u) => HEAD + nRows(u) * ROW + 2;
+  const build = () => {
+    const bands = bandIds.map((b) => { const us = internal.filter((u) => bandOf(u) === b); return { b, us, h: us.reduce((s, u) => s + unitH(u) + GAP, 0) }; });
+    // More distances than columns: the furthest bands share the last column.
+    while (bands.length > MAXCOL) { const last = bands.pop(), prev = bands[bands.length - 1]; prev.us.push(...last.us); prev.h += last.h; prev.merged = true; }
+    cols = []; if (!bands.length) return 0;
+    const total = bands.reduce((s, b) => s + b.h, 0);
+    const ncol = Math.min(MAXCOL, Math.max(bands.length, Math.ceil(total / availH)));   // no more columns than the content needs
+    bands.forEach((b) => (b.n = Math.max(1, Math.round((b.h / total) * ncol))));
+    while (bands.reduce((s, b) => s + b.n, 0) > ncol) bands.filter((b) => b.n > 1).sort((x, y) => x.h / x.n - y.h / y.n)[0].n--;
+    while (bands.reduce((s, b) => s + b.n, 0) < ncol) bands.sort((x, y) => y.h / y.n - x.h / x.n)[0].n++;
+    bands.sort((x, y) => x.b - y.b);
+    for (const b of bands) {                                 // a band's units fill its columns in sysdef order
+      const target = b.h / b.n; let cur = { band: b.b, merged: b.merged, us: [], h: 0 }; const mine = [cur];
+      for (const u of b.us) { const h = unitH(u) + GAP; if (cur.us.length && mine.length < b.n && cur.h + h / 2 > target) mine.push((cur = { band: b.b, merged: b.merged, us: [], h: 0 })); cur.us.push(u); cur.h += h; }
+      cols.push(...mine);
+    }
+    return Math.max(...cols.map((c) => c.h));
+  };
+  while (build() > availH && ROW > 16) ROW--;
+  const NC = cols.length, tallest = Math.max(0, ...cols.map((c) => c.h));
+  const colW = Math.max(120, Math.min(MAX_COL, Math.floor((W - 2 * PAD - sideW - Math.max(0, NC - 1) * G) / Math.max(1, NC))));
+  const usedW = sideW + NC * colW + Math.max(0, NC - 1) * G;
+  const ox = Math.max(PAD, Math.round((W - usedW) / 2));       // a small map sits in the middle
+  const colX = (i) => ox + (hasA ? ACT_W + G : 0) + i * (colW + G);
+
+  const box = {};      // top-level fqn -> {x, y, w, h, col}
+  const rowGeo = {};   // place -> {x, y, w, h, col}
+  cols.forEach((c, i) => { let y = TOP; const x = colX(i); for (const u of c.us) { const h = unitH(u); box[u] = { x, y, w: colW, h, col: i }; unitPlaces(u).forEach((p, j) => (rowGeo[p] = SG.kids(u).length ? { x, y: y + HEAD + 1 + j * ROW, w: colW, h: ROW, col: i } : { x, y, w: colW, h, col: i })); y += h + GAP; } });
+  // People and external systems are spread down the side, over about the height the units take.
+  const stack = (list, x, w, col, maxH) => { const n = list.length; if (!n) return; const span = Math.min(H - TOP - 10, Math.max(tallest, n * (maxH + 12))); const h = Math.max(46, Math.min(maxH, Math.floor((span - (n - 1) * 12) / n))); const step = n > 1 ? Math.max(h + 8, Math.min(h + 40, (span - h) / (n - 1))) : 0; list.forEach((f, i) => { box[f] = { x, y: Math.round(TOP + i * step), w, h, col }; rowGeo[f] = box[f]; }); };
+  stack(actors, ox, ACT_W, -1, 112);
+  stack(externals, colX(NC) - (NC ? 0 : G), EXT_W, NC, 104);
+  const Hc = Math.max(H, ...Object.values(box).map((b) => b.y + b.h + 12));   // taller than the window: the map scrolls
+
+  const hopWord = (n, plus) => `${n}${plus ? "+" : ""} hop${n > 1 || plus ? "s" : ""}`;
+  const hops = (c) => { const b = c.band, plus = !!c.merged;
+    if (rule === "order") return "top-level units, sysdef order";
+    if (b === far && !plus && !internal.some((u) => dist[u] === b)) return rule === "person" ? "not reached from a person" : "no declared link";
+    if (rule === "person") return `${hopWord(b, plus)} from a person`;
+    return b === 1 && !plus ? "nothing links here" : `${hopWord(b - 1, plus)} further`; };
+  let html = (hasA ? `<div class="colhead" style="left:${ox}px">people</div>` : "") + (hasX ? `<div class="colhead" style="left:${box[externals[0]].x}px">external systems</div>` : "");
+  cols.forEach((c, i) => { if (i === 0 || cols[i - 1].band !== c.band) html += `<div class="colhead" style="left:${colX(i)}px;max-width:${colW + G - 8}px;overflow:hidden;text-overflow:ellipsis" title="${hops(c)}">${hops(c)}</div>`; });
+  if (!top.length) html += `<div class="empty" style="position:absolute;left:${PAD}px;top:${TOP + 10}px">${esc(nm(root))} has no units under it in this layer, so there is no map to draw.</div>`;
+  for (const u of top) {
+    const b = box[u], out = isOutside(u);
+    const lines = Math.max(1, Math.floor((b.h - HEAD - 17 - 5) / 13.5));
+    html += `<div class="unit${out ? " outside" : ""}" data-u="${esc(u)}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;--sub:${SD.color(u)};--tint:${SG.tint(u, 0.13)}">` +
+      `<div class="head" data-p="${esc(u)}" data-head="1" style="height:${HEAD}px" title="${esc(nm(u) + ": " + SG.summary(u))}"><span class="nm">${esc(nm(u))}</span>${out ? "" : `<span class="tot" data-tot="${esc(u)}"></span>`}</div>` +
+      (out ? `<div class="meta" data-tot="${esc(u)}"></div><div class="sum" style="-webkit-line-clamp:${lines}" title="${esc(SG.summary(u))}">${esc(SG.summary(u))}</div>` : "") +
+      (SG.kids(u).length ? unitPlaces(u).map((p) => { const deep = SG.descendants(p).length; const self = p === u;
+        return `<div class="row${self ? " self" : ""}" data-p="${esc(p)}" ${self ? 'data-self="1"' : ""} style="height:${ROW}px" title="${esc(self ? `What ${nm(u)} states itself, outside its children` : SG.summary(p))}"><span class="bar"></span><span class="nm">${self ? "itself" : esc(nm(p))}${!self && deep ? `<span class="more" title="${deep} deeper unit${deep > 1 ? "s" : ""} inside, counted in this line">+${deep}</span>` : ""}</span><span class="v"></span></div>`; }).join("") : "") +
+      `</div>`;
+  }
+  map.innerHTML = `<svg id="under" viewBox="0 0 ${W} ${Hc}" style="height:${Hc}px"></svg>` + html + `<svg id="ov" viewBox="0 0 ${W} ${Hc}" style="height:${Hc}px"></svg>`;
+  const ov = document.getElementById("ov"), under = document.getElementById("under");
+  const allG = () => [...ov.querySelectorAll("g"), ...under.querySelectorAll("g")];
+  const rowEl = {}; map.querySelectorAll(".row").forEach((r) => (rowEl[r.dataset.p] = r));
+  const totEl = {}; map.querySelectorAll("[data-tot]").forEach((r) => (totEl[r.dataset.tot] = r));
+  const unitEl = {}; map.querySelectorAll(".unit").forEach((r) => (unitEl[r.dataset.u] = r));
+
+  // ── Drawing connections on the overlay. An end attaches to the side of its box that
+  // faces the other end; ends on one side are ordered by where the other end is.
+  const mid = (g) => g.y + g.h / 2;
+  const gapsOf = cols.map((c) => { const bs = c.us.map((u) => box[u]); return { mids: bs.slice(0, -1).map((b) => b.y + b.h + GAP / 2), lo: bs[bs.length - 1].y + bs[bs.length - 1].h + 8 }; });
+  const gapNear = (k, want, idx) => { const g = gapsOf[k]; const c = [...g.mids.map((y) => y + ((idx % 3) - 1) * 2.5), Math.min(Hc - 8, Math.max(g.lo, want)), TOP - 4]; return c.reduce((b, y) => (Math.abs(y - want) < Math.abs(b - want) ? y : b)); };
+  function wires(list) {  // list: [{a, b, ga, gb, w, cls, key}]  (ga/gb = geometry of each end)
+    const ports = new Map();
+    const port = (g, side, other, item, end) => { const k = g.x + ":" + g.y + ":" + side; if (!ports.has(k)) ports.set(k, { g, side, ends: [] }); ports.get(k).ends.push({ other, item, end }); };
+    for (const it of list) {
+      const ca = it.ga.col, cb = it.gb.col;
+      it.sa = cb > ca ? "R" : cb < ca ? "L" : "R"; it.sb = cb > ca ? "L" : cb < ca ? "R" : "R";
+      port(it.ga, it.sa, mid(it.gb), it, "a"); port(it.gb, it.sb, mid(it.ga), it, "b");
+    }
+    for (const { g, side, ends } of ports.values()) {
+      ends.sort((p, q) => p.other - q.other);
+      const span = g.span || [g.y + 4, g.y + g.h - 4]; const n = ends.length;
+      const step = Math.min(5, (span[1] - span[0]) / Math.max(1, n - 1)); const y0 = (span[0] + span[1]) / 2 - (step * (n - 1)) / 2;
+      ends.forEach((e, i) => { e.item["y" + e.end] = y0 + i * step; e.item["x" + e.end] = side === "R" ? g.x + g.w : g.x; });
+    }
+    return list.map((it, idx) => {
+      const dir = (s) => (s === "R" ? 1 : -1); let d;
+      const ca = it.ga.col, cb = it.gb.col;
+      if (it.sa !== it.sb) {
+        // A wire that has to pass a column goes through a gap between that column's boxes
+        // (or under it), so it never runs over a name. Wires sharing a gap form a cable.
+        const pts = [[it.xa, it.ya]]; const sc = cb > ca ? 1 : -1;
+        for (let k = ca + sc; k !== cb; k += sc) { if (k < 0 || k >= NC) continue; const y = gapNear(k, it.ya + ((it.yb - it.ya) * (k - ca)) / (cb - ca), idx); const x0 = colX(k) - 3, x1 = colX(k) + colW + 3; sc > 0 ? pts.push([x0, y], [x1, y]) : pts.push([x1, y], [x0, y]); }
+        pts.push([it.xb, it.yb]);
+        d = `M${pts[0][0]},${pts[0][1]}`;
+        for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; if (i % 2) { const k = (x1 - x0) * 0.5; d += ` C${x0 + k},${y0} ${x1 - k},${y1} ${x1},${y1}`; } else d += ` L${x1},${y1}`; }
+      }
+      else { const k = Math.min(G - 8, 14 + Math.abs(it.yb - it.ya) * 0.07); d = `M${it.xa},${it.ya} C${it.xa + k * 1.5},${it.ya} ${it.xb + k * 1.5},${it.yb} ${it.xb},${it.yb}`; }
+      // arrow head at the b end, pointing into the box
+      const s = dir(it.sb), ah = 3.5 + it.w * 0.8; const fr = it.front ? " front" : ""; const head = it.arrow === false ? "" : `<path class="hd ${it.cls}${fr}" d="M${it.xb},${it.yb} l${s * ah},${-ah * 0.55} l0,${ah * 1.1} z"/>`;
+      return { front: !!it.front, html: `<g data-a="${esc(it.a)}" data-b="${esc(it.b)}" data-home="${it.front ? "ov" : "under"}"><path class="hit" data-link="${esc(it.a)}|${esc(it.b)}" d="${d}"><title>${esc(it.title)}</title></path>${it.halo === false ? "" : `<path class="halo" stroke-width="${(it.w + 2).toFixed(1)}" d="${d}"/>`}<path class="lk ${it.cls}${fr}" stroke-width="${it.w.toFixed(1)}" d="${d}"/>${head}</g>` };
+    });
+  }
+  const headGeo = (u) => (SG.kids(u).length ? { ...box[u], span: [box[u].y + 3, box[u].y + HEAD - 3] } : box[u]);
+  const lw = (n) => 0.7 + Math.sqrt(n) * 0.85;
+
+  // ── The plates
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0) + "%";
+  const list = (xs) => xs.length <= 1 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
+  const B = (s) => `<b>${esc(String(s))}</b>`;
+  const mini = (parts, max) => `<span class="mini">${parts.map(([n, c]) => `<i style="width:${(100 * n) / (max || 1)}%;background:${c}"></i>`).join("")}</span>`;
+  const linkLine = (a, b, n, extra = "") => `<div class="li" data-link="${esc(a)}|${esc(b)}"><span class="dot" style="--sub:${SD.color(a)}"></span><span class="nm">${esc(nm(a))} <span class="arr">→</span> ${esc(nm(b))}</span>${extra}<span class="num">${n}</span></div>`;
+  const C_MUST = "#0b7285", C_NOT = "#b3261e";
+  const keyLine = (cls, label) => `<span><svg width="26" height="8"><path class="lk ${cls}" stroke-width="2.4" d="M1,4 L25,4"/></svg>${label}</span>`;
+
+  function linkPlate(id, title, short, pick, weight) {
+    const ls = tl.filter(pick);
+    const outN = {}, inN = {}; for (const l of ls) { (outN[l.a] ||= []).push(l); (inN[l.b] ||= []).push(l); }
+    // per place: references of this kind leaving / entering its top-level unit there
+    const pout = {}, pin = {};
+    const kindOk = id === "declared" ? (x) => x.declared : (x) => !x.declared;
+    for (const r of prefs) if (kindOk(r.x)) { pout[r.pa] = (pout[r.pa] || 0) + 1; pin[r.pb] = (pin[r.pb] || 0) + 1; }
+    return { id, title, short, type: "link", ls, outN, inN, pout, pin, weight, count: ls.length };
+  }
+  function countPlate(id, title, short, kinds, noun, colors) {
+    const per = {}; let max = 0, total = 0;
+    for (const p of places) { const n = got(p, kinds).length; per[p] = n; max = Math.max(max, n); total += n; }
+    const rootN = kinds.reduce((s, k) => s + (atRoot[k]?.length || 0), 0);
+    return { id, title, short, type: "count", kinds, noun, colors, per, max, total, rootN, count: total + rootN };
+  }
+  const P = [
+    linkPlate("declared", "Declared connections", "connects_to between units", (l) => l.declared > 0, (l) => l.declared),
+    linkPlate("mentioned", "Mentioned connections", "[Name] references in prose", (l) => l.mentioned > 0, (l) => l.mentioned),
+    countPlate("requirements", "Requirements", "must and must-not", ["must", "must_not"], "requirements", [C_MUST, C_NOT]),
+    countPlate("data", "Data", "data entries", ["data"], "data entries", ["#7a5cc4"]),
+    countPlate("settings", "Settings", "config entries", ["config"], "settings", ["#b7791f"]),
+    countPlate("behaviors", "Behaviors", "behavior entries", ["behavior"], "behaviors", ["#2b7a4b"]),
+    (() => {   // external contact: references between a place and an external system or actor
+      const m = new Map(); const perPlace = {}, perOut = {};
+      for (const r of prefs) { const oa = isOutside(r.ta), ob = isOutside(r.tb); if (oa === ob) continue; const p = oa ? r.pb : r.pa, o = oa ? r.ta : r.tb; const k = p + "|" + o; if (!m.has(k)) m.set(k, { p, o, n: 0, toOutside: 0 }); const c = m.get(k); c.n++; if (ob) c.toOutside++; }
+      const cs = [...m.values()]; for (const c of cs) { (perPlace[c.p] ||= []).push(c); (perOut[c.o] ||= []).push(c); }
+      return { id: "outside", title: "External contact", short: "who touches the outside", type: "outside", cs, perPlace, perOut, count: Object.keys(perPlace).length };
+    })(),
+  ];
+  const byId = Object.fromEntries(P.map((p) => [p.id, p]));
+
+  // ── State (kept in the URL)
+  const q = new URLSearchParams(location.search);
+  const st = { plate: byId[q.get("plate")] ? q.get("plate") : "declared", sel: places.includes((q.get("sel") || "").replace(/\/all$/, "")) ? q.get("sel") : null, hover: null, all: q.get("wires") === "all" };
+  const push = () => { const u = new URLSearchParams(location.search); const set = (k, v) => (v ? u.set(k, v) : u.delete(k)); set("plate", st.plate !== "declared" ? st.plate : ""); set("sel", st.sel); set("wires", st.all ? "all" : ""); history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : "")); };
+  // focus = "<place fqn>" (a row, or a childless box) or "<unit fqn>/all" (a unit's header)
+  const focus = () => st.hover || st.sel;
+  const parse = (f) => (f ? { all: f.endsWith("/all"), p: f.replace(/\/all$/, ""), u: topOf(f.replace(/\/all$/, "")) } : null);
+
+  function drawPlates() {
+    document.getElementById("plates").innerHTML = P.map((p, i) => `<button class="plate${p.id === st.plate ? " on" : ""}" data-plate="${p.id}"><div class="n">PLATE ${i + 1}</div><div class="t">${esc(p.title)}</div><div class="c">${esc(p.short)}</div></button>`).join("");
+  }
+
+  // Everything a plate puts on the map. The boxes themselves are never touched.
+  // Initials for each external system and person, made unique.
+  const codeOf = {}; { const used = new Set(); for (const o of [...actors, ...externals]) { const n = nm(o); const base = n.replace(/[^A-Z0-9]/g, "") || n.slice(0, 2).toUpperCase(); let c = base, i = 2; while (used.has(c)) c = base + i++; used.add(c); codeOf[o] = c; } }
+  const code = (o) => codeOf[o] || "";
+  const FRONT_CAP = Math.max(8, top.length);   // about one wire in front per box keeps the picture readable
+  // Which wires are drawn in front of the boxes: the heaviest ones, about one per box. The rest
+  // run behind the boxes (visible in the gutters) and come forward for the unit pointed at.
+  function frontRule(p) {
+    p.cand = p.id === "declared" ? p.ls : p.ls.filter((l) => !l.declared);
+    // Few enough wires for the gutters (under three per box): all in front. Otherwise the heaviest.
+    let t = 1; if (p.cand.length > 3 * FRONT_CAP) while (p.cand.filter((l) => p.weight(l) >= t).length > FRONT_CAP) t++;
+    p.T = t; p.frontN = p.cand.filter((l) => p.weight(l) >= t).length;
+  }
+  function drawOverlay() {
+    const p = byId[st.plate];
+    for (const pl in rowEl) { rowEl[pl].querySelector(".bar").innerHTML = ""; rowEl[pl].querySelector(".bar").style.width = ""; rowEl[pl].querySelector(".v").innerHTML = ""; rowEl[pl].classList.remove("zero"); }
+    for (const u in totEl) totEl[u].innerHTML = "";
+    let ws = []; const wm = document.getElementById("wiremode"); wm.innerHTML = "";
+    const io = (o, i) => (o || i ? `<span class="io">${o ? o + "↗" : ""}${o && i ? " " : ""}${i ? i + "↙" : ""}</span>` : "");
+    if (p.type === "link") {
+      frontRule(p);
+      ws = wires(p.ls.map((l) => ({ a: l.a, b: l.b, ga: headGeo(l.a), gb: headGeo(l.b), w: lw(p.weight(l)),
+        front: p.cand.includes(l) && (st.all || p.weight(l) >= p.T),
+        cls: p.id === "declared" ? "" : l.declared ? "ment" : "only",
+        title: `${nm(l.a)} → ${nm(l.b)}: ${l.declared} declared, ${l.mentioned} mentioned. Click for the sentences.` })));
+      for (const pl in rowEl) { const o = p.pout[pl] || 0, i = p.pin[pl] || 0; rowEl[pl].querySelector(".v").innerHTML = io(o, i); rowEl[pl].classList.toggle("zero", !o && !i); }
+      for (const u of top) { const o = (p.outN[u] || []).length, i = (p.inN[u] || []).length; totEl[u].innerHTML = isOutside(u) ? (o || i ? `${o ? `links to ${o}` : ""}${o && i ? " · " : ""}${i ? `linked from ${i}` : ""}` : "no link of this kind") : `<span class="io" title="declares links to ${o} units; ${i} units link to it">${o}→ ←${i}</span>`; }
+      if (p.frontN < p.cand.length) wm.innerHTML = `wires in front: <a class="pill${st.all ? "" : " on"}" data-all="0">heaviest ${p.frontN}</a><a class="pill${st.all ? " on" : ""}" data-all="1">all ${p.cand.length}</a>`;
+    } else if (p.type === "count") {
+      for (const pl of places) {
+        const parts = p.kinds.map((k, i) => [(ents[pl]?.[k] || []).length, p.colors[i]]); const n = p.per[pl];
+        const el = rowEl[pl];
+        if (el) {
+          el.querySelector(".bar").style.width = "100%";
+          el.querySelector(".bar").innerHTML = parts.map(([c, col]) => `<i style="width:${(100 * c) / (p.max || 1)}%;background:${col};opacity:0.28"></i>`).join("");
+          el.querySelector(".v").innerHTML = n ? (p.kinds.length > 1 ? `${parts[0][0]}<span class="no"> · ${parts[1][0]}</span>` : n) : "";
+          el.classList.toggle("zero", !n);
+        }
+      }
+      for (const u of top) { if (isOutside(u)) { totEl[u].innerHTML = `<span style="color:var(--faint)">none stated</span>`; continue; } const parts = p.kinds.map((k) => unitPlaces(u).reduce((s, pl) => s + (ents[pl]?.[k] || []).length, 0)); totEl[u].innerHTML = p.kinds.length > 1 ? `${parts[0]}<span style="color:${C_NOT}"> · ${parts[1]}</span>` : parts[0] || `<span style="color:var(--faint);font-weight:500">0</span>`; }
+    } else {
+      ws = wires(p.cs.map((c) => ({ a: c.p, b: c.o, ga: rowGeo[c.p], gb: box[c.o], w: lw(c.n) * 0.8, cls: "outside", arrow: false, halo: false, front: true,
+        title: `${placeLabel(c.p)} ↔ ${nm(c.o)}: ${c.n} reference${c.n > 1 ? "s" : ""}. Click for the sentences.` })));
+      const pills = (pl) => (p.perPlace[pl] || []).slice().sort((a, b) => top.indexOf(a.o) - top.indexOf(b.o)).map((c) => `<span class="code" title="${esc(nm(c.o))}: ${c.n} reference${c.n > 1 ? "s" : ""}">${code(c.o)}</span>`).join("");
+      for (const pl in rowEl) { const n = (p.perPlace[pl] || []).length; rowEl[pl].querySelector(".v").innerHTML = pills(pl); rowEl[pl].classList.toggle("zero", !n); if (n) { rowEl[pl].querySelector(".bar").style.width = "100%"; rowEl[pl].querySelector(".bar").innerHTML = `<i style="width:100%;background:#2f5bd7;opacity:0.10"></i>`; } }
+      for (const u of top) {
+        if (isOutside(u)) { const n = (p.perOut[u] || []).length; totEl[u].innerHTML = `<span class="code" style="margin-left:0">${code(u)}</span> ${n ? `at ${n} line${n === 1 ? "" : "s"}` : "not touched"}`; continue; }
+        if (!SG.kids(u).length) { totEl[u].innerHTML = pills(u) || `<span style="color:var(--faint);font-weight:500">none</span>`; continue; }
+        const n = unitPlaces(u).filter((pl) => p.perPlace[pl]).length; totEl[u].innerHTML = n ? `${n}<span style="color:var(--faint);font-weight:500">/${unitPlaces(u).length}</span>` : `<span style="color:var(--faint);font-weight:500">none</span>`;
+      }
+    }
+    ov.innerHTML = ws.filter((w) => w.front).map((w) => w.html).join("");
+    under.innerHTML = ws.filter((w) => !w.front).map((w) => w.html).join("");
+    drawFocus();
+  }
+
+  // Highlight for the hovered or pinned thing; never changes the layout.
+  function drawFocus() {
+    const p = byId[st.plate], f = parse(focus());
+    map.querySelectorAll(".focus").forEach((e) => e.classList.remove("focus"));
+    for (const u in unitEl) unitEl[u].classList.remove("dim", "peer");
+    if (f) { const el = f.all || !rowEl[f.p] ? unitEl[f.u]?.querySelector(".head") : rowEl[f.p]; el?.classList.add("focus"); }
+    const peers = new Set(f ? [f.u] : []);
+    for (const g of allG()) {
+      const a = g.dataset.a, b = g.dataset.b; let c = "";
+      if (f && p.type === "link") { c = a === f.u ? "out" : b === f.u ? "in" : "dim"; if (c !== "dim") peers.add(a === f.u ? b : a); }
+      else if (f && p.type === "outside") c = (isOutside(f.u) ? b === f.u : f.all ? topOf(a) === f.u : a === f.p) ? "lit" : "dim";
+      g.querySelectorAll(".lk, .hd, .halo").forEach((e) => { e.classList.remove("dim", "out", "in", "lit"); if (c) e.classList.add(c); });
+      const home = !c ? (g.dataset.home === "ov" ? ov : under) : c === "dim" ? under : ov;
+      if (g.parentNode !== home) home.appendChild(g);
+    }
+    if (f && p.type === "link") for (const u in unitEl) unitEl[u].classList.add(peers.has(u) ? "peer" : "dim");
+  }
+
+  // ── The caption: one or two sentences computed from the plate's counts.
+  function caption() {
+    const p = byId[st.plate]; let h = "", key = "";
+    if (p.type === "link") {
+      const decl = p.id === "declared";
+      const frontNote = p.frontN < p.cand.length ? `<p class="muted" style="font-size:11.5px">In front of the boxes: ${st.all ? `all ${p.cand.length}` : `the ${p.frontN} ${decl ? "declared" : "undeclared"} link${p.frontN === 1 ? "" : "s"} with ${p.T} or more ${decl ? "declarations" : "mentions"}`}. The others run behind the boxes and come forward for the unit you point at.</p>` : "";
+      if (!p.ls.length) { document.getElementById("cap").innerHTML = `<h2>${esc(p.title)} ${SD.label("computed")}</h2><p>${top.length < 2 ? `${esc(nm(root))} has fewer than two top-level units in this layer, so there is nothing to connect.` : `No ${decl ? "declared" : "mentioned"} link joins two top-level units in this layer${tl.length ? `; the ${tl.length} link${tl.length > 1 ? "s" : ""} that exist${tl.length > 1 ? "" : "s"} ${tl.length > 1 ? "are" : "is"} ${decl ? "mentioned in prose only" : "declared only"}` : ""}.`}</p>`; return; }
+      const tgt = Object.entries(p.inN).sort((a, b) => b[1].length - a[1].length)[0], src = Object.entries(p.outN).sort((a, b) => b[1].length - a[1].length)[0];
+      const none = top.filter((u) => !p.outN[u] && !p.inN[u]);
+      if (decl) {
+        const heavy = [...p.ls].sort((a, b) => b.declared - a.declared)[0];
+        h = `<p>${B(p.ls.length)} unit-to-unit links are declared in <code>connects_to</code>, out of ${tl.length} links of any kind. ${B(nm(tgt[0]))} is the target named by the most units (${tgt[1].length}); ${B(nm(src[0]))} declares links to the most (${src[1].length}).</p><p>Heaviest: ${B(nm(heavy.a) + " → " + nm(heavy.b))}, declared ${heavy.declared} time${heavy.declared > 1 ? "s" : ""}.${none.length ? ` No declared link touches ${list(none.map(nm))}.` : ""}</p>${frontNote}`;
+        key = keyLine("front", "declared, width = count");
+      } else {
+        const only = p.ls.filter((l) => !l.declared), both = p.ls.length - only.length;
+        const worst = [...only].sort((a, b) => b.mentioned - a.mentioned)[0];
+        const bySrc = {}; for (const l of only) bySrc[l.a] = (bySrc[l.a] || 0) + 1; const s = Object.entries(bySrc).sort((a, b) => b[1] - a[1])[0];
+        h = `<p>${B(only.length)} of the ${tl.length} unit-to-unit links exist <b>only</b> as a [Name] in prose: nothing in <code>connects_to</code> declares them. ${both} more are mentioned and also declared.</p><p>${worst ? `Largest undeclared link: ${B(nm(worst.a) + " → " + nm(worst.b))} (${worst.mentioned} mentions). ${B(nm(s[0]))} has the most undeclared targets (${s[1]}).` : ""}</p>${frontNote}`;
+        key = keyLine("only", "mentioned only") + keyLine("ment", "also declared");
+      }
+      key += `<span><b style="color:var(--ink);white-space:nowrap">3↗ 2↙</b>&nbsp;references leaving / entering the unit at that line</span><span><b style="color:var(--ink);white-space:nowrap">8→ ←4</b>&nbsp;units it links to / units linking to it</span>`;
+    } else if (p.type === "count") {
+      const us = internal.map((u) => [u, unitPlaces(u).reduce((s, pl) => s + p.per[pl], 0)]).sort((a, b) => b[1] - a[1]);
+      const t3 = us.slice(0, 3), none = us.filter((x) => !x[1]).map((x) => nm(x[0]));
+      const selfN = internal.reduce((s, u) => s + p.per[u], 0);
+      const big = places.filter((pl) => !isSelf(pl) || !SG.kids(pl).length).sort((a, b) => p.per[b] - p.per[a])[0];
+      const empty = places.filter((pl) => !isOutside(topOf(pl)) && !p.per[pl]).length, all = places.filter((pl) => !isOutside(topOf(pl))).length;
+      if (!p.total || !us.length) { document.getElementById("cap").innerHTML = `<h2>${esc(p.title)} ${SD.label("computed")}</h2><p>No ${esc(p.noun)} are stated under any top-level unit in this layer${p.rootN ? ` (${p.rootN} on ${esc(nm(root))} itself, which is not on the map)` : ""}.</p>`; return; }
+      h = `<p>${B(p.total)} ${p.noun}${p.rootN ? ` (plus ${p.rootN} on ${esc(nm(root))} itself, not on the map)` : ""}. ${B(nm(us[0][0]))} holds ${us[0][1]} (${pct(us[0][1], p.total)})${us.length > 3 ? `; the top three units (${list(t3.map((x) => nm(x[0])))}) hold ${B(pct(t3.reduce((s, x) => s + x[1], 0), p.total))}` : ""}.</p>`;
+      if (p.id === "requirements") {
+        const mn = places.reduce((s, pl) => s + (ents[pl]?.must_not || []).length, 0);
+        const un = internal.map((u) => [u, unitPlaces(u).reduce((s, pl) => s + (ents[pl]?.must_not || []).length, 0)]).sort((a, b) => b[1] - a[1])[0];
+        h += `<p>${B(pct(selfN, p.total))} are stated on a top-level unit itself rather than in a child. ${mn} are must-not (${pct(mn, p.total)})${mn ? `; ${B(nm(un[0]))} has the most (${un[1]})` : ""}. ${empty} of ${all} lines have no requirement.</p>`;
+        key = `<span><i class="sw" style="background:${C_MUST};opacity:.45"></i>must</span><span><i class="sw" style="background:${C_NOT};opacity:.45"></i>must-not</span><span><b style="color:var(--ink)">7</b><b style="color:${C_NOT}"> · 2</b>&nbsp;= 7 must, 2 must-not</span>`;
+      } else {
+        h += `<p>${B(empty)} of ${all} lines have none${none.length ? `, including all of ${list(none)}` : ""}. ${big && p.per[big] ? `Largest single line: ${B(placeLabel(big))} (${p.per[big]}).` : ""} ${pct(selfN, p.total)} sit on a top-level unit itself.</p>`;
+        key = `<span><i class="sw" style="background:${p.colors[0]};opacity:.45"></i>bar = ${esc(p.noun)} in that line (longest = ${p.max})</span>`;
+      }
+    } else {
+      const all = places.filter((pl) => !isOutside(topOf(pl)));
+      const touching = all.filter((pl) => p.perPlace[pl]);
+      const busiest = [...actors, ...externals].map((o) => [o, new Set((p.perOut[o] || []).map((c) => topOf(c.p))).size, (p.perOut[o] || []).length]).sort((a, b) => b[2] - a[2]);
+      const sealed = internal.filter((u) => !unitPlaces(u).some((pl) => p.perPlace[pl]));
+      const quiet = busiest.filter((x) => !x[2]).map((x) => nm(x[0]));
+      if (!busiest.length) { document.getElementById("cap").innerHTML = `<h2>${esc(p.title)} ${SD.label("computed")}</h2><p>This layer names no external system and no person at the top level, so there is no outside contact to show.</p>`; return; }
+      h = `<p>${B(touching.length)} of ${all.length} lines reference an external system or a person, or are referenced by one; the other ${B(all.length - touching.length)} only talk to the rest of ${esc(nm(root))}.</p><p>${busiest[0][2] ? `${B(nm(busiest[0][0]))} is reached from the most lines (${busiest[0][2]}, in ${busiest[0][1]} unit${busiest[0][1] > 1 ? "s" : ""}).` : ""}${sealed.length ? ` ${list(sealed.map(nm))} ${sealed.length > 1 ? "have" : "has"} no outside contact at all.` : " Every top-level unit has some outside contact."}${quiet.length ? ` Nothing inside ${esc(nm(root))} references ${list(quiet)}.` : ""}</p>`;
+      key = `<span><span class="code" style="font-size:9.5px;font-weight:600;color:#33415c;background:#e8ecf5;border-radius:3px;padding:0 3px">${esc(code(busiest[0][0]))}</span>&nbsp;initials of the external system or person that line touches</span>` + keyLine("lit", "shown when you point at a line or a box");
+    }
+    document.getElementById("cap").innerHTML = `<h2>${esc(p.title)} ${SD.label("computed")}</h2>${h}<div class="key">${key}</div>`;
+  }
+
+  // ── The right-hand list: the plate's ranking, or what is under the pointer / pinned.
+  const entChips = (fs) => `<div class="chips">${fs.map((f) => SD.refChip(f, nm(f))).join("")}</div>`;
+  function details() {
+    const p = byId[st.plate], f = parse(focus()); let h = "";
+    const pinNote = st.sel && focus() === st.sel ? `<div class="hint">Pinned. Click empty space to release.</div>` : f ? `<div class="hint">Click to pin.</div>` : "";
+    if (!f) {
+      if (p.type === "link") {
+        const decl = p.id === "declared"; const ls = (decl ? p.ls : p.ls.filter((l) => !l.declared)).slice().sort((a, b) => p.weight(b) - p.weight(a));
+        h = `<h4>${decl ? "Declared links, heaviest first" : "Mentioned but never declared"} · ${ls.length}</h4>` + (ls.map((l) => linkLine(l.a, l.b, p.weight(l))).join("") || `<div class="empty">none</div>`);
+      } else if (p.type === "count") {
+        const rk = places.filter((pl) => p.per[pl]).sort((a, b) => p.per[b] - p.per[a]);
+        h = `<h4>Lines with the most ${esc(p.noun)}</h4>` + rk.slice(0, 40).map((pl) => `<div class="li" data-go="${esc(pl)}"><span class="dot" style="--sub:${SD.color(pl)}"></span><span class="nm">${placeHtml(pl)}</span>${mini(p.kinds.map((k, i) => [(ents[pl]?.[k] || []).length, p.colors[i]]), p.max)}<span class="num">${p.per[pl]}</span></div>`).join("") || `<div class="empty">none</div>`;
+      } else {
+        h = [...externals, ...actors].map((o) => { const cs = (p.perOut[o] || []).slice().sort((a, b) => b.n - a.n); return `<h4>${esc(nm(o))} · ${cs.length} line${cs.length === 1 ? "" : "s"}</h4>` + (cs.map((c) => `<div class="li" data-link="${esc(c.p)}|${esc(o)}"><span class="dot" style="--sub:${SD.color(c.p)}"></span><span class="nm">${placeHtml(c.p)}</span><span class="num">${c.n}</span></div>`).join("") || `<div class="empty">Nothing inside ${esc(nm(root))} references it.</div>`); }).join("");
+      }
+      document.getElementById("det").innerHTML = h + `<div class="hint">Hover the map to inspect; click to pin. Click a line here or a wire for the sentences behind it.</div>`;
+      return;
+    }
+    const title = `<h3>${SD.refChip(f.all ? f.u : f.p, f.all || isSelf(f.p) ? nm(f.u) : nm(f.u) + " › " + nm(f.p))}${!f.all && isSelf(f.p) && SG.kids(f.p).length ? '<span class="muted" style="font-weight:500">itself</span>' : ""}</h3><div class="prose small" style="font-size:12.5px;line-height:1.4;margin-bottom:6px">${esc(SG.summary(f.all ? f.u : f.p))}</div>`;
+    if (p.type === "link") {
+      const o = (p.outN[f.u] || []).slice().sort((a, b) => p.weight(b) - p.weight(a)), i = (p.inN[f.u] || []).slice().sort((a, b) => p.weight(b) - p.weight(a));
+      const tag = (l) => (p.id === "mentioned" && !l.declared ? `<span class="kind" style="color:#b4530a;border-color:#e9c9a8">undeclared</span>` : "");
+      h = `<h3>${SD.refChip(f.u, nm(f.u))}</h3><div class="prose small" style="font-size:12.5px;line-height:1.4;margin-bottom:6px">${esc(SG.summary(f.u))}</div>` +
+        `<h4 style="color:#2f5bd7">${p.id === "declared" ? "declares a link to" : "mentions"} · ${o.length}</h4>` + (o.map((l) => linkLine(l.a, l.b, p.weight(l), tag(l))).join("") || `<div class="empty">none</div>`) +
+        `<h4 style="color:#c2410c">${p.id === "declared" ? "is declared by" : "is mentioned by"} · ${i.length}</h4>` + (i.map((l) => linkLine(l.a, l.b, p.weight(l), tag(l))).join("") || `<div class="empty">none</div>`);
+    } else if (p.type === "count") {
+      const pls = f.all ? unitPlaces(f.u) : [f.p]; const LBL = { must: "must", must_not: "must not", data: "data", config: "settings", behavior: "behaviors" };
+      h = title + pls.map((pl) => { const parts = p.kinds.map((k) => [k, ents[pl]?.[k] || []]).filter((x) => x[1].length); if (!parts.length) return f.all ? "" : `<div class="empty">No ${esc(p.noun)} here.</div>`;
+        return parts.map(([k, fs]) => `<h4>${f.all ? placeHtml(pl) + " · " : ""}${LBL[k]} · ${fs.length}</h4>${entChips(fs)}`).join(""); }).join("") || title + `<div class="empty">No ${esc(p.noun)} anywhere in this unit.</div>`;
+    } else {
+      const cs = isOutside(f.u) ? p.perOut[f.u] || [] : p.cs.filter((c) => (f.all ? topOf(c.p) === f.u : c.p === f.p));
+      h = title + `<h4>${isOutside(f.u) ? "touched from" : "outside contact"} · ${cs.length}</h4>` + (cs.slice().sort((a, b) => b.n - a.n).map((c) => `<div class="li" data-link="${esc(c.p)}|${esc(c.o)}"><span class="dot" style="--sub:${SD.color(c.p)}"></span><span class="nm">${placeHtml(c.p)} <span class="arr">↔</span> ${esc(nm(c.o))}</span><span class="num">${c.n}</span></div>`).join("") || `<div class="empty">No reference to or from an external system or a person.</div>`);
+    }
+    document.getElementById("det").innerHTML = h + pinNote;
+  }
+
+  document.getElementById("legend").innerHTML = `${SD.label("source")} <b>The base map</b> is the same on every plate. <b>Box</b> = top-level unit; <b>lines inside</b> = its children in sysdef order, "itself" = what the unit states directly, <b>+n</b> = deeper units counted in that line. ${rule === "person" ? "<b>Column</b> = hops: the fewest declared connections from a person to the unit." : rule === "entry" ? "<b>Column</b> = hops: the fewest declared connections from the units that no unit declares a link to (no person declares one in this layer)." : "<b>Columns</b> only hold the units in sysdef order: no declared links between units order them."}${hasA || hasX ? ` ${[hasA ? "People left" : "", hasX ? "external systems right" : ""].filter(Boolean).join(", ").replace(/^e/, "E")}.` : ""} <b>Stripe colour</b> = top-level unit. Wires pass between boxes, never across one.${internal.length && !internal.some((u) => SG.kids(u).length) ? " No top-level unit has children in this layer, so every box is a single line and the map is as detailed as the sysdef is here." : ""}`;
+
+  const setPlate = (id) => { st.plate = id; st.hover = null; SG.hideLink(); push(); drawPlates(); drawOverlay(); caption(); details(); };
+  const refocus = () => { drawFocus(); details(); };
+
+  // ── Interaction
+  document.getElementById("plates").addEventListener("click", (e) => { const b = e.target.closest("[data-plate]"); if (b) setPlate(b.dataset.plate); });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("input,textarea")) return; const i = P.findIndex((p) => p.id === st.plate);
+    if (e.key === "ArrowRight") setPlate(P[(i + 1) % P.length].id); else if (e.key === "ArrowLeft") setPlate(P[(i + P.length - 1) % P.length].id);
+    else if (/^[1-7]$/.test(e.key)) setPlate(P[+e.key - 1].id); else if (e.key === "Escape") { st.sel = null; push(); refocus(); }
+  });
+  const keyOf = (t) => { const el = t.closest("[data-p]"); if (!el) return null; return el.dataset.head && SG.kids(el.dataset.p).length ? el.dataset.p + "/all" : el.dataset.p; };
+  map.addEventListener("mouseover", (e) => { if (e.target.closest("svg")) return; const k = keyOf(e.target); if (k !== st.hover) { st.hover = k; refocus(); } });
+  map.addEventListener("mouseleave", () => { if (st.hover) { st.hover = null; refocus(); } });
+  map.addEventListener("click", (e) => {
+    const l = e.target.closest("[data-link]"); if (l) { const [a, b] = l.dataset.link.split("|"); SG.showLink(a, b); return; }
+    const k = keyOf(e.target); st.sel = k && k !== st.sel ? k : null; push(); refocus();
+  });
+  document.getElementById("det").addEventListener("click", (e) => {
+    if (e.target.closest(".ref")) return;
+    const l = e.target.closest("[data-link]"); if (l) { const [a, b] = l.dataset.link.split("|"); SG.showLink(a, b); return; }
+    const g = e.target.closest("[data-go]"); if (g) { st.sel = g.dataset.go; push(); refocus(); }
+  });
+  document.getElementById("wiremode").addEventListener("click", (e) => { const w = e.target.closest("[data-all]"); if (w) { st.all = w.dataset.all === "1"; push(); drawOverlay(); caption(); } });
+  SD.wire();
+  drawPlates(); drawOverlay(); caption(); details();
+})();
+</script>
+</body>
+</html>

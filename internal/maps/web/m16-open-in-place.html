@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M16 · Open-in-place boxes</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  .bar { height: 40px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+  .bar button { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 3px 10px; color: var(--ink); font-size: 12.5px; cursor: pointer; }
+  .bar button:hover { border-color: var(--faint); }
+  .bar label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .bar input[type=range] { width: 120px; }
+  .bar .grow { flex: 1; }
+  .bar .hint { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .bar #count { flex: 0 0 auto; }
+  .bar b { color: var(--ink); font-weight: 600; }
+  .bar .sep { width: 1px; height: 18px; background: var(--line); }
+  #stage { position: absolute; top: 84px; left: 0; right: 0; bottom: 0; }
+  #svg { width: 100%; height: 100%; display: block; cursor: grab; background: var(--bg); }
+  #svg:active { cursor: grabbing; }
+
+  .box rect.bg { fill: var(--panel); stroke-width: 1.4; }
+  .box.ext rect.bg { stroke-dasharray: 4 3; fill: #f6f4ef; }
+  .box.open > rect.bg { stroke-width: 1.2; }
+  .box text { font-family: var(--sans); font-size: 12.5px; fill: var(--ink); pointer-events: none; }
+  .box text.nm { font-weight: 600; }
+  .box text.cnt { font-size: 10.5px; fill: var(--muted); font-weight: 500; }
+  .box text.tw { font-size: 13px; fill: var(--ink); }
+  .box .hit { fill: transparent; cursor: pointer; }
+  .box .src { cursor: pointer; }
+  .box .src rect { fill: transparent; }
+  .box .src text { font-size: 11px; fill: var(--faint); pointer-events: none; }
+  .box .src:hover text { fill: var(--accent); }
+  .box.dim { opacity: 0.28; }
+  .box.hot > rect.bg { stroke-width: 2.4; }
+  .box.fresh > rect.bg { stroke-width: 2.4; }
+
+  .edge path.ln { fill: none; stroke-linejoin: round; stroke-linecap: butt; }
+  .edge path.grab { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  .edge.mention path.ln { stroke-dasharray: 5 4; }
+  .edge { opacity: 0.6; }
+  .edge.dim { opacity: 0.07; }
+  .edge.hot { opacity: 1; }
+  .edge:hover { opacity: 1; }
+
+  #legend { position: absolute; left: 12px; bottom: 12px; background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; font-size: 11.5px; color: var(--muted); line-height: 1.55; max-width: 330px; }
+  #legend.shut > div:not(:last-child) { display: none; }
+  #legend b { color: var(--ink); font-weight: 600; }
+  #legend svg { vertical-align: -3px; margin-right: 5px; }
+  #info { position: absolute; right: 12px; bottom: 12px; width: 330px; max-height: 46%; overflow: auto; background: #fff; box-shadow: 0 4px 18px rgba(0,0,0,0.08); border: 1px solid var(--line); border-radius: 7px; padding: 10px 13px; font-size: 12px; line-height: 1.5; display: none; }
+  #info h4 { margin: 0 0 2px; font-size: 13px; }
+  #info .sum { font-family: var(--serif); font-size: 13px; color: var(--ink); margin-bottom: 6px; }
+  #info .row { display: flex; gap: 6px; color: var(--muted); }
+  #info .row .k { flex: 0 0 58px; color: var(--faint); }
+  #info .row .v { flex: 1; color: var(--ink); }
+  #info .n { color: var(--faint); }
+  #busy { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font-size: 12.5px; color: var(--muted); max-width: 80%; text-align: center; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <span id="count"></span>
+  <span class="sep"></span>
+  <label><input type="checkbox" id="decl"> declared only</label>
+  <label>hide connections below <input type="range" id="min" min="1" max="12" step="1"> <b id="minv"></b> <span id="minu"></span></label>
+  <label title="Off: boxes keep their row and their left-to-right order, and slide sideways to keep lines short. On: boxes also keep their exact horizontal position, at the cost of longer detours for the lines."><input type="checkbox" id="hold"> hold positions</label>
+  <span class="sep"></span>
+  <button id="closeall">Close all</button>
+  <button id="fit">Fit to window</button>
+  <span class="grow"></span>
+  <span class="hint" id="hint"></span>
+</div>
+<div id="stage">
+  <svg id="svg"><g id="world"><g id="boxes"></g><g id="edges"></g></g></svg>
+  <div id="busy"></div>
+  <div id="legend"></div>
+  <div id="info"></div>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="vendor/elk.bundled.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M16 · Open-in-place boxes", "Start with the top-level boxes; open any of them where it stands and its connections re-split to the children that actually make them.", ["source", "computed"]);
+  SD.wire();
+
+  // ---- state (all of it lives in the URL) ----------------------------------
+  const qs = new URLSearchParams(location.search);
+  const open = new Set((qs.get("open") || "").split(",").filter((f) => SD.E[f] && SG.kids(f).length));
+  let declaredOnly = qs.get("declared") === "1";
+  // Default threshold, from the data of the layer on screen: the lowest N that leaves at
+  // most two lines per top-level box, but never one that hides more than two thirds of
+  // the connected pairs (when most links carry a single reference, any threshold above 1
+  // would empty the picture). The slider runs up to the heaviest top-level pair.
+  const topBoxes = SG.cut(new Set()).nodes.length;
+  const topN = SG.pairs(SG.cut(new Set()).links.filter((l) => !l.nested)).map((p) => p.n);
+  const maxN = Math.max(1, ...topN);
+  const kept = (N) => topN.filter((n) => n >= N).length;
+  let defMin = 1; while (defMin < maxN && kept(defMin) > 2 * topBoxes) defMin++;
+  while (defMin > 1 && kept(defMin) < topN.length / 3) defMin--;
+  const anyOpenable = SG.units.some((f) => f !== SG.root && SG.kids(f).length);
+  let minN = Math.max(1, Math.min(maxN, +(qs.get("min") || defMin)));
+  let hold = qs.get("hold") === "1";
+  const saveUrl = () => {
+    const p = new URLSearchParams();
+    if (open.size) p.set("open", [...open].join(","));
+    if (declaredOnly) p.set("declared", "1");
+    if (minN !== defMin) p.set("min", minN);
+    if (hold) p.set("hold", "1");
+    history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p.toString().replace(/%2C/g, ",") : ""));
+  };
+
+  // ---- measuring -----------------------------------------------------------
+  const ctx = document.createElement("canvas").getContext("2d");
+  const tw = (s, font) => { ctx.font = font; return ctx.measureText(s).width; };
+  const FONT = '600 12.5px -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif';
+  const H = 30, HEAD = 30, PAD = 12;
+  const boxW = (f) => Math.ceil(tw(SG.name(f), FONT) + (SG.kids(f).length ? 14 + 22 : 0) + 20 + 18);
+  const headW = (f) => Math.ceil(tw(SG.name(f), FONT) + 14 + 20 + 22);
+
+  // ---- what to draw --------------------------------------------------------
+  // Pairs of shown boxes with their reference counts, after the two filters.
+  function currentGraph() {
+    const cut = SG.cut(open);
+    const shown = [...cut.nodes, ...cut.containers];
+    let links = cut.links.filter((l) => !l.nested);
+    if (declaredOnly) links = links.filter((l) => l.declared).map((l) => ({ ...l, n: l.declared, mentioned: 0 }));
+    const allPairs = SG.pairs(links);
+    const pairs = allPairs.filter((p) => p.n >= minN);
+    return { cut, shown, pairs, allPairs };
+  }
+
+  // ---- layout (elkjs, layered, compound) -----------------------------------
+  // Stability: every box that was already on screen is handed back to ELK at its
+  // previous position with the "interactive" strategies, which keep its layer and
+  // its order within the layer. Only the box that was opened or closed is new.
+  const elk = new ELK();
+  const prev = new Map();          // fqn -> {x, y} relative to its parent box, from the last layout
+  const ROOT_OPTS = {
+    "elk.algorithm": "layered", "elk.direction": "DOWN", "elk.hierarchyHandling": "INCLUDE_CHILDREN",
+    "elk.edgeRouting": "ORTHOGONAL",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "30", "elk.spacing.nodeNode": "14",
+    "elk.spacing.edgeNode": "9", "elk.spacing.edgeEdge": "5",
+    "elk.layered.spacing.edgeNodeBetweenLayers": "9", "elk.layered.spacing.edgeEdgeBetweenLayers": "5",
+    "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+    "elk.layered.thoroughness": "30",
+    "elk.separateConnectedComponents": "false",
+    "elk.layered.unnecessaryBendpoints": "true",
+  };
+  const INTERACTIVE = {
+    "elk.layered.cycleBreaking.strategy": "INTERACTIVE",
+    "elk.layered.layering.strategy": "INTERACTIVE",
+    "elk.layered.crossingMinimization.semiInteractive": "true",
+
+  };
+
+  async function layout(g) {
+    const shownSet = new Set(g.shown);
+    const kidsShown = (f) => SG.kids(f).filter((c) => shownSet.has(c));
+    const build = (f) => {
+      const kids = kidsShown(f);
+      const n = { id: f };
+      const p = prev.get(f); if (p) { n.x = p.x; n.y = p.y; n.layoutOptions = { "elk.position": `(${p.x},${p.y})` }; }
+      if (f !== SG.root && !(open.has(f) && kids.length)) { n.width = boxW(f); n.height = H; return n; }
+      n.children = kids.map(build);
+      const known = kids.length && kids.every((c) => prev.has(c));
+      n.layoutOptions = { ...(n.layoutOptions || {}), ...(f === SG.root ? ROOT_OPTS : {}), ...(known ? INTERACTIVE : {}), ...(known && hold ? { "elk.layered.nodePlacement.strategy": "INTERACTIVE" } : {}),
+        "elk.padding": f === SG.root ? "[top=10,left=10,bottom=10,right=10]" : `[top=${HEAD + 4},left=${PAD},bottom=${PAD},right=${PAD}]`,
+        "elk.nodeSize.constraints": "MINIMUM_SIZE", "elk.nodeSize.minimum": `(${f === SG.root ? 0 : headW(f)},${HEAD})` };
+      return n;
+    };
+    const graph = build(SG.root);
+    // Which way is "down"? SG.layers gives every shown box a dependency depth (two-way
+    // pairs are decided by the heavier direction, remaining cycles cut). Each edge is
+    // handed to ELK pointing from the shallower-use box to the deeper one, so the
+    // picture is acyclic and a box sits above what it mostly refers to.
+    const depth = SG.layers(g.shown, g.pairs.flatMap((p) => [p.ab, p.ba].filter(Boolean)));
+    graph.edges = g.pairs.map((p, i) => {
+      const da = depth[p.a] ?? 0, db = depth[p.b] ?? 0;
+      const fwd = da !== db ? da > db : (p.ab?.n || 0) >= (p.ba?.n || 0);
+      return { id: "e" + i, sources: [fwd ? p.a : p.b], targets: [fwd ? p.b : p.a], pair: p };
+    });
+    // Children of an opened box that have no drawn connection to a sibling would all land
+    // in one very wide row. They are wrapped into rows about 40% of the window wide with invisible
+    // edges (never drawn) that only tell the layout "this row goes under that one".
+    const rep = (x, f) => { while (x && SG.parent(x) !== f) x = SG.parent(x); return x; };
+    for (const f of g.cut.containers) {
+      const tied = new Set();
+      for (const p of g.pairs) { const a = rep(p.a, f), b = rep(p.b, f); if (a && b && a !== b) { tied.add(a); tied.add(b); } }
+      const loose = kidsShown(f).filter((c) => !tied.has(c));
+      const rows = [[]]; let w = 0; const wrapW = Math.max(360, stage.clientWidth * 0.4);
+      for (const c of loose) { const cw = boxW(c) + 14; if (w + cw > wrapW && rows[rows.length - 1].length) { rows.push([]); w = 0; } rows[rows.length - 1].push(c); w += cw; }
+      for (let i = 1; i < rows.length; i++) for (const c of rows[i]) graph.edges.push({ id: "h" + graph.edges.length, sources: [rows[i - 1][0]], targets: [c] });
+    }
+    const res = await elk.layout(graph);
+    // Absolute positions.
+    const pos = new Map();
+    const walk = (n, ox, oy) => {
+      if (n.id !== SG.root) { pos.set(n.id, { x: ox + n.x, y: oy + n.y, w: n.width, h: n.height, open: !!n.children }); prev.set(n.id, { x: n.x, y: n.y }); }
+      for (const c of n.children || []) walk(c, n.id === SG.root ? 0 : ox + n.x, n.id === SG.root ? 0 : oy + n.y);
+    };
+    walk(res, 0, 0);
+    const edges = [];
+    for (const e of res.edges || []) {
+      const s = e.sections?.[0]; if (!s || e.id[0] === "h") continue;
+      const c = e.container && e.container !== SG.root ? pos.get(e.container) : null;   // section coordinates are relative to this box
+      const ox = c ? c.x : 0, oy = c ? c.y : 0;
+      const pts = [s.startPoint, ...(s.bendPoints || []), s.endPoint].map((q) => [q.x + ox, q.y + oy]);
+      const p = g.pairs[+e.id.slice(1)];
+      edges.push({ key: p.a + "\u0000" + p.b, pair: p, from: e.sources[0], to: e.targets[0], pts });
+    }
+    return { pos, edges, w: res.width, h: res.height };
+  }
+
+  // ---- drawing -------------------------------------------------------------
+  const svg = d3.select("#svg"), world = d3.select("#world"), gBoxes = d3.select("#boxes"), gEdges = d3.select("#edges");
+  const zoom = d3.zoom().scaleExtent([0.4, 2.5]).on("zoom", (ev) => world.attr("transform", ev.transform));
+  svg.call(zoom).on("dblclick.zoom", null);
+  const stage = document.getElementById("stage");
+  const MIN_K = 0.8;   // 12.5px labels stay at 10px or more
+
+  const fitTransform = (L, minK = MIN_K) => {
+    const W = stage.clientWidth, Hh = stage.clientHeight, m = 16;
+    const k = Math.max(minK, Math.min(1.25, (W - 2 * m) / L.w, (Hh - 2 * m) / L.h));
+    return d3.zoomIdentity.translate(Math.max(m, (W - L.w * k) / 2), Math.max(m, (Hh - L.h * k) / 2)).scale(k);
+  };
+
+  // Rounded orthogonal path through the points.
+  const roundPath = (pts, r = 5) => {
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+      const l1 = Math.hypot(x1 - x0, y1 - y0), l2 = Math.hypot(x2 - x1, y2 - y1), rr = Math.min(r, l1 / 2, l2 / 2);
+      if (rr < 0.5) { d += `L${x1},${y1}`; continue; }
+      d += `L${x1 - ((x1 - x0) / l1) * rr},${y1 - ((y1 - y0) / l1) * rr}Q${x1},${y1} ${x1 + ((x2 - x1) / l2) * rr},${y1 + ((y2 - y1) / l2) * rr}`;
+    }
+    const e = pts[pts.length - 1]; return d + `L${e[0]},${e[1]}`;
+  };
+  const arrow = (tip, from, s) => {
+    const dx = tip[0] - from[0], dy = tip[1] - from[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+    const bx = tip[0] - ux * s * 1.5, by = tip[1] - uy * s * 1.5;
+    return `M${tip[0]},${tip[1]}L${bx - uy * s * 0.75},${by + ux * s * 0.75}L${bx + uy * s * 0.75},${by - ux * s * 0.75}Z`;
+  };
+  const widthOf = (n) => Math.min(6, 1 + Math.sqrt(n - 1) * 0.9);
+  const D = 420;
+  let L = null, G = null, hovered = null, first = true, seq = 0;
+
+  async function render(anchor) {
+    const my = ++seq;
+    G = currentGraph();
+    const before = L;
+    document.getElementById("busy").textContent = "laying out…";
+    const next = await layout(G);
+    if (my !== seq) return;
+    L = next;
+
+    // How far did the boxes that stayed on screen move, measured relative to the box
+    // that was clicked? (kept on window.__m16 for checking the "no jumping" claim)
+    if (before && anchor && before.pos.has(anchor) && L.pos.has(anchor)) {
+      const a0 = before.pos.get(anchor), a1 = L.pos.get(anchor); let sum = 0, n = 0, max = 0, swaps = 0, movedX = 0, movedY = 0, movedAbove = 0;
+      const kept = [...L.pos.keys()].filter((f) => before.pos.has(f) && SG.depth(f) === 1);
+      for (const f of kept) { const p0 = before.pos.get(f), p1 = L.pos.get(f); const dx = Math.abs((p1.x - a1.x) - (p0.x - a0.x)), dy = Math.abs((p1.y - a1.y) - (p0.y - a0.y)); const d = Math.hypot(dx, dy); sum += d; n++; max = Math.max(max, d); if (dx > 2) movedX++; if (dy > 2) movedY++; if (dx > 2 && p0.y < a0.y) movedAbove++; }
+      for (const f of kept) for (const h of kept) if (f < h) { const s0 = Math.sign(before.pos.get(f).y - before.pos.get(h).y), s1 = Math.sign(L.pos.get(f).y - L.pos.get(h).y); if (s0 && s1 && s0 !== s1) swaps++; }
+      window.__m16 = { mean: Math.round(sum / Math.max(1, n)), max: Math.round(max), keptTop: n, verticalOrderSwaps: swaps, movedX, movedY, movedAbove };
+    }
+
+    const t = d3.transition().duration(first ? 0 : D).ease(d3.easeCubicInOut);
+
+    // The view: keep the clicked box exactly where it is on screen while the rest moves.
+    const cur = d3.zoomTransform(svg.node());
+    let target;
+    if (first || !anchor || !before?.pos.has(anchor) || !L.pos.has(anchor)) target = first ? fitTransform(L) : cur;
+    else { const a0 = before.pos.get(anchor), a1 = L.pos.get(anchor); target = d3.zoomIdentity.translate(cur.x + cur.k * (a0.x - a1.x), cur.y + cur.k * (a0.y - a1.y)).scale(cur.k); }
+    if (first) svg.call(zoom.transform, target); else svg.transition(t).call(zoom.transform, target);
+
+    // Boxes. Parents are drawn before children (depth order) so children sit on top.
+    const data = [...L.pos.entries()].map(([f, p]) => ({ f, ...p })).sort((a, b) => SG.depth(a.f) - SG.depth(b.f) || SG.index[a.f] - SG.index[b.f]);
+    const sel = gBoxes.selectAll("g.box").data(data, (d) => d.f);
+    sel.exit().transition().duration(first ? 0 : 150).style("opacity", 0).remove();
+    const ent = sel.enter().append("g").attr("class", "box").attr("data-node", (d) => d.f)
+      .attr("transform", (d) => { const par = SG.parent(d.f), b = before?.pos.get(par), a = L.pos.get(par); const dx = b && a ? b.x - a.x : 0, dy = b && a ? b.y - a.y : 0; return `translate(${d.x + dx},${d.y + dy})`; })
+      .style("opacity", 0);
+    ent.append("rect").attr("class", "bg").attr("width", (d) => d.w).attr("height", (d) => d.h);
+    ent.append("text").attr("class", "tw").attr("x", 7).attr("y", 20);
+    ent.append("text").attr("class", "nm").attr("y", 19.5);
+    ent.append("text").attr("class", "cnt").attr("y", 19.5);
+    ent.append("rect").attr("class", "hit");
+    const src = ent.append("g").attr("class", "src"); src.append("rect").attr("width", 20).attr("height", 22).attr("y", 4); src.append("text").attr("x", 6).attr("y", 19.5).text("¶");
+    src.append("title").text("Open this unit's source");
+    ent.append("title");
+    ent.select(".hit").on("click", (ev, d) => toggle(d.f));
+    ent.select(".src").on("click", (ev, d) => { ev.stopPropagation(); SD.panel.open(d.f); });
+    ent.on("mouseenter", (ev, d) => { hovered = d.f; paintHover(); }).on("mouseleave", (ev, d) => { if (hovered === d.f) { hovered = null; paintHover(); } });
+
+    const all = ent.merge(sel).order();
+    all.attr("class", (d) => "box" + (d.open ? " open" : "") + (SG.isExternal(d.f) ? " ext" : "") + (SG.isActor(d.f) ? " actor" : ""));
+    all.select("title").text((d) => SG.summary(d.f) || SG.name(d.f));
+    all.each(function (d) {
+      const g = d3.select(this), hasKids = SG.kids(d.f).length > 0;
+      g.select("text.tw").text(hasKids ? (d.open ? "▾" : "▸") : "");
+      g.select("text.nm").attr("x", hasKids ? 22 : 10).text(SG.name(d.f));
+      const nx = (hasKids ? 22 : 10) + tw(SG.name(d.f), FONT);
+      g.select("text.cnt").attr("x", nx + 6).text(hasKids && !d.open ? SG.kids(d.f).length : "");
+      g.select("rect.bg").attr("rx", SG.isActor(d.f) ? 15 : 5).attr("stroke", SD.color(d.f)).style("fill", d.open ? SG.tint(d.f, 0.07) : null);
+    });
+    all.transition(t).attr("transform", (d) => `translate(${d.x},${d.y})`).style("opacity", 1);
+    all.select("rect.bg").transition(t).attr("width", (d) => d.w).attr("height", (d) => d.h);
+    all.select("rect.hit").attr("width", (d) => d.w - 22).attr("height", (d) => (d.open ? HEAD : d.h)).style("cursor", (d) => (SG.kids(d.f).length ? "pointer" : "default"));
+    all.select("g.src").transition(t).attr("transform", (d) => `translate(${d.w - 21},0)`);
+
+    // Edges: paths cannot be tweened between routes, so they fade out, the boxes
+    // move, and the new routes fade in.
+    gEdges.selectAll("g.edge").interrupt().transition().duration(first ? 0 : 120).style("opacity", 0).remove();
+    const es = gEdges.selectAll("g.edge.new").data(L.edges, (d) => d.key).enter().append("g")
+      .attr("class", (d) => "edge new" + ((d.pair.ab?.declared || 0) + (d.pair.ba?.declared || 0) ? "" : " mention"))
+      .style("opacity", 0);
+    es.each(function (d) {
+      const g = d3.select(this), p = d.pair, w = widthOf(p.n), col = SD.color(d.from);
+      const fwd = d.from === p.a, toN = fwd ? p.ab : p.ba, backN = fwd ? p.ba : p.ab;
+      g.append("path").attr("class", "ln").attr("d", roundPath(d.pts)).attr("stroke", col).attr("stroke-width", w);
+      const s = Math.max(4.5, w * 1.5), n = d.pts.length;
+      if (toN) g.append("path").attr("d", arrow(d.pts[n - 1], d.pts[n - 2], s)).attr("fill", col);
+      if (backN) g.append("path").attr("d", arrow(d.pts[0], d.pts[1], s)).attr("fill", col);
+      g.append("path").attr("class", "grab").attr("d", roundPath(d.pts));
+      const txt = (l, x, y) => (l ? `${SD.short(x)} → ${SD.short(y)}: ${l.n} (${l.declared} declared, ${l.mentioned} mentioned)` : "");
+      g.append("title").text([txt(p.ab, p.a, p.b), txt(p.ba, p.b, p.a)].filter(Boolean).join("\n") + "\nclick for the sentences");
+    });
+    es.on("click", (ev, d) => SG.showLink(d.pair.a, d.pair.b));
+    es.classed("new", false).transition().delay(first ? 0 : D - 60).duration(first ? 0 : 200).style("opacity", null);
+
+    // After the move: if the box just opened is not fully in view, bring it in.
+    if (!first && anchor) setTimeout(() => { if (my === seq) reveal(anchor); }, D + 30);
+    first = false;
+    drawCount(); paintHover(); saveUrl();
+  }
+
+  function reveal(f) {
+    const p = L.pos.get(f); if (!p) return;
+    const T = d3.zoomTransform(svg.node()), W = stage.clientWidth, Hh = stage.clientHeight, m = 14;
+    const x0 = T.applyX(p.x), x1 = T.applyX(p.x + p.w), y0 = T.applyY(p.y), y1 = T.applyY(p.y + p.h);
+    const fit = fitTransform(L);
+    const fits = fit.applyX(L.w) <= W && fit.applyY(L.h) <= Hh;
+    // Whole picture fits at a readable size: show all of it, unless it already is all in view.
+    if (fits && T.applyX(0) >= 0 && T.applyY(0) >= 0 && T.applyX(L.w) <= W && T.applyY(L.h) <= Hh) return;
+    if (!fits && x0 >= m && y0 >= m && x1 <= W - m && y1 <= Hh - m) return;
+    let target = fit;
+    if (!fits) {   // the whole picture no longer fits at a readable size: just slide the opened box into view
+      let dx = 0, dy = 0;
+      if (x1 - x0 > W - 2 * m || x0 < m) dx = m - x0; else if (x1 > W - m) dx = W - m - x1;
+      if (y1 - y0 > Hh - 2 * m || y0 < m) dy = m - y0; else if (y1 > Hh - m) dy = Hh - m - y1;
+      target = d3.zoomIdentity.translate(T.x + dx, T.y + dy).scale(T.k);
+    }
+    svg.transition().duration(350).call(zoom.transform, target);
+  }
+
+  function toggle(f) {
+    if (!SG.kids(f).length) return;
+    if (open.has(f)) { open.delete(f); for (const d of SG.descendants(f)) { open.delete(d); prev.delete(d); } }
+    else open.add(f);
+    shutLegend(true);   // the legend would sit on top of the grown picture; it stays one click away
+    SG.hideLink(); render(f);
+  }
+
+  // ---- hover: light up one box's connections and name the other ends --------
+  function paintHover() {
+    const f = hovered;
+    const near = new Set();
+    gEdges.selectAll("g.edge").each(function (d) {
+      const hit = f && (d.pair.a === f || d.pair.b === f);
+      if (hit) { near.add(d.pair.a); near.add(d.pair.b); }
+      d3.select(this).classed("hot", !!hit).classed("dim", !!f && !hit);
+    });
+    gBoxes.selectAll("g.box").classed("hot", (d) => d.f === f)
+      .classed("dim", (d) => !!f && !near.has(d.f) && d.f !== f && !SG.within(f, d.f) && ![...near].some((x) => SG.within(x, d.f)));
+    const info = document.getElementById("info");
+    if (!f) { info.style.display = "none"; return; }
+    const uses = [], usedBy = []; let hidden = 0;
+    for (const p of G.allPairs) {
+      if (p.a !== f && p.b !== f) continue;
+      if (p.n < minN) { hidden++; continue; }
+      const other = p.a === f ? p.b : p.a, out = p.a === f ? p.ab : p.ba, inn = p.a === f ? p.ba : p.ab;
+      if (out) uses.push([other, out.n]); if (inn) usedBy.push([other, inn.n]);
+    }
+    const list = (xs) => xs.sort((a, b) => b[1] - a[1]).map(([o, n]) => `<span style="white-space:nowrap"><span style="display:inline-block;width:7px;height:7px;border-radius:2px;background:${SD.color(o)}"></span> ${SD.esc(SD.short(o))} <span class="n">${n}</span></span>`).join(" &nbsp;") || '<span class="n">none shown</span>';
+    const k = SG.kids(f).length;
+    info.innerHTML = `<h4>${SD.esc(SD.short(f))}${SG.isExternal(f) ? ' <span class="n">· external</span>' : ""}${SG.isActor(f) ? ' <span class="n">· actor</span>' : ""}</h4>
+      <div class="sum">${SD.esc(SG.summary(f) || "")}</div>
+      <div class="row"><span class="k">refers to</span><span class="v">${list(uses)}</span></div>
+      <div class="row"><span class="k">referred by</span><span class="v">${list(usedBy)}</span></div>
+      ${hidden ? `<div class="row"><span class="k"></span><span class="n">${hidden} more connection${hidden > 1 ? "s" : ""} below the threshold of ${minN}</span></div>` : ""}
+      ${k ? `<div class="row"><span class="k"></span><span class="n">${k} unit${k > 1 ? "s" : ""} inside · click to ${open.has(f) ? "close" : "open"}</span></div>` : ""}`;
+    info.style.display = "block";
+  }
+
+  // ---- chrome --------------------------------------------------------------
+  function drawCount() {
+    const tot = G.allPairs.length, sh = G.pairs.length;
+    document.getElementById("count").innerHTML = `${SD.label("computed")} <b>${G.shown.length}</b> boxes · <b>${sh}</b> of ${tot} pairs drawn${open.size ? ` · <b>${open.size}</b> open` : ""}`;
+    const notes = [];
+    if (!tot) notes.push(`This layer states no connections between ${open.size ? "the boxes on screen" : "the top-level units"}, so there are no lines to draw.`);
+    else if (!sh) notes.push(`All ${tot} connected pairs are below the threshold of ${minN}; lower it to see lines.`);
+    if (!anyOpenable) notes.push("No unit in this layer has units inside it, so there is nothing to open.");
+    document.getElementById("busy").textContent = notes.join(" ");
+    document.getElementById("minv").textContent = minN;
+    document.getElementById("minu").textContent = minN === 1 ? "(all shown)" : declaredOnly ? "declared references" : "references";
+  }
+  const sw = (dash, w) => `<svg width="30" height="10"><line x1="0" y1="5" x2="30" y2="5" stroke="#777" stroke-width="${w}" ${dash ? 'stroke-dasharray="5 4"' : ""}/></svg>`;
+  const hasExt = SG.units.some((f) => f !== SG.root && SG.isExternal(f)), hasActor = SG.actors.length > 0, hasLinks = SG.links.length > 0;
+  const openable = SG.cut(new Set()).nodes.find((f) => SG.kids(f).length);
+  document.getElementById("legend").innerHTML =
+    `<div><b>Box</b> = a unit${openable ? `; <b>▸ ${SG.kids(openable).length}</b> = it holds ${SG.kids(openable).length} unit${SG.kids(openable).length > 1 ? "s" : ""}, click to open` : ""}.${hasExt ? " Dashed border = external system." : ""}${hasActor ? " Rounded = actor." : ""} Colour = top-level unit.</div>
+     ${hasLinks ? `<div><b>Line</b> = references between two boxes, counting everything inside them; thickness = how many; the arrow points at what is referred to. Line colour = the box that refers more.</div>
+     <div>${sw(false, 2)}at least one declared <i>connects_to</i> &nbsp; ${sw(true, 2)}only mentioned in prose</div>
+     <div><b>Position</b>: a box sits above what it mostly refers to, so arrowheads pointing up are the exceptions. When a box is opened, the others keep their row and left-to-right order, and the opened box stays put on screen.</div>
+     ${maxN > 1 ? `<div><b>Threshold</b>: starts at ${defMin}, the lowest value that leaves at most two lines per top-level box (${topBoxes} boxes, ${topN.length} connected pairs) without hiding more than two thirds of the pairs.</div>` : ""}` : ""}
+     <div style="text-align:right"><a id="leghide" style="cursor:pointer;color:var(--accent)">hide legend</a></div>`;
+  function shutLegend(force) { const l = document.getElementById("legend"); const c = l.classList.toggle("shut", force); document.getElementById("leghide").textContent = c ? "show legend" : "hide legend"; }
+  document.getElementById("leghide").onclick = () => shutLegend();
+  if (open.size) shutLegend(true);
+
+  document.getElementById("hint").textContent = [anyOpenable ? "▸ box opens" : "", hasLinks ? "line shows sentences" : "", "¶ source"].filter(Boolean).join(" · ");
+  if (!anyOpenable) { document.getElementById("closeall").style.display = "none"; document.getElementById("hold").closest("label").style.display = "none"; }
+  if (!hasLinks) { document.getElementById("decl").closest("label").style.display = "none"; document.getElementById("min").closest("label").style.display = "none"; }
+  const decl = document.getElementById("decl"), min = document.getElementById("min");
+  decl.checked = declaredOnly; min.max = maxN; min.value = minN; min.disabled = maxN === 1;
+  const holdEl = document.getElementById("hold"); holdEl.checked = hold; holdEl.onchange = () => { hold = holdEl.checked; saveUrl(); };
+  decl.onchange = () => { declaredOnly = decl.checked; render(null); };
+  min.oninput = () => { minN = +min.value; render(null); };
+  document.getElementById("closeall").onclick = () => { open.clear(); for (const f of [...prev.keys()]) if (SG.depth(f) > 1) prev.delete(f); render(null).then(() => svg.transition().duration(350).call(zoom.transform, fitTransform(L))); };
+  document.getElementById("fit").onclick = () => svg.transition().duration(350).call(zoom.transform, fitTransform(L, 0.4));
+  window.addEventListener("resize", () => { if (L) svg.call(zoom.transform, fitTransform(L)); });
+
+  // A state from the URL is built up the way a reader would: top level first, then
+  // each box opened in turn, so the result is the same picture they would have reached.
+  const want = [...open].sort((a, b) => SG.depth(a) - SG.depth(b)); open.clear();
+  await render(null);
+  for (const f of want) { open.add(f); first = true; await render(null); }
+  if (want.length) svg.call(zoom.transform, fitTransform(L));
+})();
+</script>
+</body>
+</html>

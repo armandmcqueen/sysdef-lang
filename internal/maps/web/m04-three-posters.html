@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M04 · Three fixed zoom posters</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  body { overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+  body > * { flex: none; }
+  .note { padding: 40px 20px; color: var(--muted); font-size: 14px; text-align: center; }
+  .bar { display: flex; align-items: center; gap: 14px; padding: 7px 20px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13px; height: 44px; box-sizing: border-box; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 4px 11px; cursor: pointer; color: var(--ink); font-size: 13px; white-space: nowrap; }
+  .tab b { color: var(--faint); font-weight: 600; margin-right: 5px; }
+  .tab.cur { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .tab.cur b { color: #bbb; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-right: 1px solid var(--line); background: var(--bg); padding: 4px 9px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+  .seg button:last-child { border-right: 0; }
+  .seg button.cur { background: var(--accent-soft); color: #1f3f9c; font-weight: 600; }
+  .grow { flex: 1; }
+  .legend { display: flex; gap: 12px; align-items: center; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .legend svg { vertical-align: middle; margin-right: 4px; }
+  .picker { display: flex; gap: 5px; padding: 6px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; min-height: 36px; box-sizing: border-box; align-items: center; font-size: 12px; }
+  .picker .cap { color: var(--muted); margin-right: 4px; white-space: nowrap; }
+  .pk { border: 1px solid var(--line); border-left: 4px solid var(--sub); border-radius: 4px; padding: 1px 7px; cursor: pointer; background: var(--bg); white-space: nowrap; }
+  .pk.cur { background: var(--ink); color: #fff; border-color: var(--ink); border-left-color: var(--sub); }
+  .pk.off { color: var(--faint); cursor: default; }
+  .crumb { color: var(--muted); white-space: nowrap; margin-left: 8px; }
+  .crumb a { cursor: pointer; }
+  #stage { position: relative; overflow: auto; background: var(--bg); flex: 1 1 0; min-height: 0; }
+  #stage svg { display: block; margin: 0 auto; }
+  .head { padding: 9px 20px 0; height: 28px; box-sizing: border-box; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); position: sticky; left: 0; }
+  .head b { font-size: 14px; color: var(--ink); }
+  .head .cnt { color: var(--faint); margin: 0 4px; }
+  #cap .at { font-family: var(--sans); font-size: 11px; color: var(--muted); }
+  .wire { display: none; pointer-events: none; }
+  .wire.on, .wl.on { display: block; }
+  .wire path.w { fill: none; }
+  .wl { display: none; }
+  .wl rect { fill: #fff !important; stroke: #d8d4ca; opacity: 1 !important; }
+  .picker svg { vertical-align: baseline; }
+  #cap { height: 50px; box-sizing: border-box; border-top: 1px solid var(--line); background: var(--panel); padding: 6px 20px; font-size: 12.5px; overflow: hidden; display: flex; gap: 14px; align-items: flex-start; line-height: 1.35; }
+  #cap .who { white-space: nowrap; font-weight: 600; min-width: 150px; }
+  #cap .who small { display: block; font-weight: 400; color: var(--muted); font-size: 11.5px; }
+  #cap .txt { font-family: var(--serif); font-size: 13.5px; line-height: 1.35; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #cap .hint { color: var(--faint); }
+  /* drawing */
+  svg text { font-family: var(--sans); fill: var(--ink); }
+  .n { cursor: pointer; }
+  .n .box { fill: #fff; stroke: #cfcbc2; stroke-width: 1; }
+  .n.ext .box { fill: #f4f2ec; stroke: #a9a59b; stroke-dasharray: 5 3; }
+  .n.actor .box { fill: #fff; stroke: #55555a; stroke-width: 1.2; }
+  .n.self .box { fill: #fff; stroke-dasharray: 4 3; }
+  .n.system .box { stroke-width: 1.6; }
+  .n .nm { font-size: 13px; font-weight: 650; }
+  .n .nm:hover { text-decoration: underline; }
+  .n .sub { font-size: 10.5px; fill: var(--muted); }
+  .n .go { font-size: 10.5px; fill: var(--accent); }
+  .n .go:hover { text-decoration: underline; }
+  .n.pin .box { stroke: var(--ink); stroke-width: 2; stroke-dasharray: none; }
+  .e path.w { fill: none; }
+  .e path.hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  .lb { cursor: pointer; }
+  .lb rect { fill: var(--bg); opacity: 0.94; }
+  .lb text { font-size: 10.5px; fill: #3a3a3f; }
+  .lb.big text { font-size: 11.5px; }
+  .lb .more { fill: var(--faint); }
+  .dim .e:not(.on), .dim .lb:not(.on) { opacity: 0.08; }
+  .dim .n:not(.on) { opacity: 0.35; }
+  .e.on path.w { stroke-opacity: 1; }
+  .lb.on rect { fill: #fff; stroke: #d8d4ca; }
+  .frame { fill-opacity: 1; stroke-width: 1.4; }
+  .frame-t { font-size: 13px; font-weight: 650; }
+  .frame-s { font-size: 11px; fill: var(--muted); font-weight: 400; }
+  .side { font-size: 10.5px; fill: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="tabs" id="tabs"></div>
+  <div class="seg" id="seg"></div>
+  <span class="grow"></span>
+  <div class="legend">
+    <span><svg width="30" height="8"><path d="M1 4H22" stroke="#555" stroke-width="2.6"/><path d="M29 4l-8-4v8z" fill="#555"/></svg>declared, thicker = more references</span>
+    <span id="lg-m"><svg width="30" height="8"><path d="M1 4H22" stroke="#555" stroke-width="1.2" stroke-dasharray="4 3"/><path d="M29 4l-7-3.5v7z" fill="#555"/></svg>only mentioned in prose</span>
+    <span>color = top-level unit</span>
+  </div>
+</div>
+<div class="picker" id="picker"></div>
+<div id="stage"></div>
+<div id="cap"></div>
+<script src="vendor/elk.bundled.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M04 · Three fixed zoom posters", "Three posters at three fixed zoom levels; each draws only the connections that exist at its level, each arrow labelled with the sysdef's own connects_to sentence.", ["source", "computed"]);
+  const esc = SD.esc, ROOT = SG.root, elk = new ELK();
+  const FONT = getComputedStyle(document.body).fontFamily;
+  const ctx = document.createElement("canvas").getContext("2d");
+  const tw = (s, px, wt = 400) => { ctx.font = `${wt} ${px}px ${FONT}`; return ctx.measureText(s).width; };
+  // Greedy word wrap to a pixel width; at most maxLines lines, the last one ellipsized.
+  const wrap = (text, maxW, px, maxLines = 99, wt = 400) => {
+    const words = String(text).split(/\s+/).filter(Boolean), lines = []; let cur = "";
+    for (let i = 0; i < words.length; i++) {
+      const t = cur ? cur + " " + words[i] : words[i];
+      if (tw(t, px, wt) <= maxW || !cur) cur = t;
+      else {
+        if (lines.length === maxLines - 1) { while (cur && tw(cur + "…", px, wt) > maxW) cur = cur.slice(0, -1); lines.push(cur.replace(/[\s,;:.]+$/, "") + "…"); return lines; }
+        lines.push(cur); cur = words[i];
+      }
+    }
+    if (cur) lines.push(cur); return lines;
+  };
+  const dark = (hex) => { const n = parseInt(hex.slice(1), 16), f = (v) => Math.round(v * 0.55 + 20); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
+  const plain = (s) => String(s || "").replace(/\[([^\]]+)\]/g, (_, x) => x.split(".").pop()).replace(/`/g, "");
+
+  // ---------- state (kept in the URL) ----------
+  const q = new URLSearchParams(location.search);
+  const top = SG.kids(ROOT);
+  const outside = top.filter((f) => SG.isActor(f) || SG.isExternal(f));
+  const inside = top.filter((f) => !outside.includes(f));
+  // Units that have parts can have a poster. Default: the top-level unit with the most connections
+  // between its parts (then the most parts), so the first poster 3 has something to show.
+  const withParts = inside.filter((f) => SG.kids(f).length);
+  const innerLinks = Object.fromEntries(withParts.map((f) => [f, SG.linksAmong(SG.kids(f)).length]));
+  const DEFAULT_UNIT = withParts.slice().sort((a, b) => innerLinks[b] - innerLinks[a] || SG.kids(b).length - SG.kids(a).length)[0] || null;
+  const S = { tab: q.get("tab") || "context", unit: SG.kids(q.get("unit") || "").length ? q.get("unit") : DEFAULT_UNIT, show: q.get("show") || "", focus: q.get("focus") || "" };
+  const push = () => { const p = new URLSearchParams({ tab: S.tab }); if (S.tab === "part" && S.unit) p.set("unit", S.unit); if (S.show) p.set("show", S.show); if (S.focus) p.set("focus", S.focus); history.replaceState(null, "", "?" + p); };
+  const go = (patch) => { Object.assign(S, { focus: "" }, patch); push(); draw(); };
+
+  // A poster labels its arrows while there are few enough to read; past that, labels are on hover.
+  const LABEL_MAX = 40;
+
+  // ---------- what each poster shows ----------
+  // A link's declared sentences. What the arrow's own start says comes first, then what its parts declare.
+  const declaredOf = (l) => { const seen = new Set(); return l.refs.filter((x) => x.declared).sort((x, y) => (y.ref.src === l.a) - (x.ref.src === l.a)).filter((x) => { const k = x.ref.sentence; if (seen.has(k)) return false; seen.add(k); return true; }); };
+  const selfStated = (l) => l.refs.some((x) => x.declared && x.ref.src === l.a);
+  const safeSum = (f) => { try { return SG.summary(f) || ""; } catch (e) { return ""; } };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  // Offer a connection setting only if it adds arrows to the one before it.
+  const distinct = (modes) => modes.filter((m, i) => !i || m[2].length > modes[i - 1][2].length);
+
+  function posterContext() {
+    const shown = [ROOT, ...outside], na = outside.filter(SG.isActor).length, ne = outside.length - na, links = SG.linksAmong(shown);
+    const blurb = outside.length
+      ? `${SG.name(ROOT)} as one box, with the ${[na && plural(na, "actor"), ne && plural(ne, "external system")].filter(Boolean).join(" and ")} this layer names and every connection that crosses the boundary.${links.length ? " Each label starts with the unit inside that the sentence is about." : " No connection crosses the boundary in this layer."}`
+      : `This layer names no actors and no external systems, so nothing stands around ${SG.name(ROOT)} at this level.`;
+    return { kind: "context", title: "1 · Context", blurb, nodes: shown.map((f) => node(f, f === ROOT ? "system" : SG.isActor(f) ? "actor" : "ext", true)), links, all: links, wires: [], modes: null };
+  }
+  function posterInside() {
+    const set = new Set(inside);
+    const all = SG.linksAmong(top).filter((l) => set.has(l.a) && set.has(l.b));
+    const modes = distinct([["", "stated by the unit itself", all.filter(selfStated)], ["declared", "+ by its parts", all.filter((l) => l.declared)], ["all", "+ mentioned in prose", all]]);
+    const m = modes.find((x) => x[0] === S.show) || modes[0];
+    const labelled = m[2].filter((l) => l.declared).length <= LABEL_MAX ? null : new Set();
+    const blurb = `The ${plural(inside.length, "unit")} ${SG.name(ROOT)} owns. ` + (!all.length ? "This layer states no connection between them." : !m[2].length ? "None of them states a connection to another in its own connects_to; the other settings show what their parts and prose say." : "Top to bottom: a unit sits above what it uses (layered layout; an arrow pointing up closes a cycle)." + (labelled ? " Too many arrows to label at this setting: hover one to read it." : ""));
+    return { kind: "inside", title: "2 · Inside " + SG.name(ROOT), blurb, nodes: inside.map((f) => node(f, "unit")), links: m[2], all, wires: [], labelled, modes, mode: m[0] };
+  }
+  function posterPart() {
+    const u = S.unit, kids = SG.kids(u), kset = new Set(kids);
+    const cut = SG.cut(new Set(SG.path(u)));
+    const all = cut.links.filter((l) => !l.nested && (kset.has(l.a) || kset.has(l.b) || l.a === u || l.b === u));
+    const modes = distinct([["", "declared", all.filter((l) => l.declared)], ["all", "+ mentioned in prose", all]]);
+    const m = modes.find((x) => x[0] === S.show) || modes[0];
+    const isIn = (f) => kset.has(f) || f === u;
+    const links = m[2].filter((l) => isIn(l.a) && isIn(l.b)), wires = m[2].filter((l) => !(isIn(l.a) && isIn(l.b)));
+    const used = new Set(); m[2].forEach((l) => { used.add(l.a); used.add(l.b); });
+    const nodes = kids.map((f) => node(f, SG.isActor(f) ? "actor" : "unit"));
+    if (used.has(u)) nodes.push(node(u, "self"));
+    // Stubs: on the left if they mostly use this unit, on the right if this unit mostly uses them.
+    const stubs = [];
+    for (const f of [...used].filter((f) => !isIn(f)).sort((a, b) => SG.index[a] - SG.index[b])) {
+      let inn = 0, out = 0; wires.forEach((l) => { if (l.a === f) inn += l.n; if (l.b === f) out += l.n; });
+      const nd = node(f, "stub"); nd.side = inn > out ? "T" : "B"; nd.refs = inn + out; stubs.push(nd);
+    }
+    // Pins: each part carries one small square per outside unit it touches.
+    const sideOf = Object.fromEntries(stubs.map((s) => [s.f, s.side]));
+    for (const n of nodes) { n.pinsL = []; n.pinsR = []; for (const s of stubs) if (wires.some((l) => (l.a === n.f && l.b === s.f) || (l.b === n.f && l.a === s.f))) (s.side === "T" ? n.pinsL : n.pinsR).push(s.f); const np = n.pinsL.length + n.pinsR.length; n.pinX = n.w - 6; if (np) n.w += np * 10 + (n.pinsL.length && n.pinsR.length ? 6 : 0) + 4; }
+    const decl = links.filter((l) => l.declared);
+    return { kind: "part", unit: u, nodes, stubs, links, wires, sideOf, labelled: decl.length <= LABEL_MAX ? null : new Set(), all, modes, mode: m[0] };
+  }
+
+  // ---------- node boxes ----------
+  function node(f, role, withSummary) {
+    const n = { f, role, id: f }, k = SG.kids(f).length;
+    if (role === "system") {
+      n.w = 336; n.sum = wrap(safeSum(f), n.w - 32, 12.5);
+      n.chips = inside.map((c) => ({ f: c, w: Math.ceil(tw(SG.name(c), 11.5, 500)) + 20 }));
+      let x = 16, y = 0; for (const c of n.chips) { if (x + c.w > n.w - 16) { x = 16; y += 27; } c.x = x; c.y = y; x += c.w + 6; }
+      n.chipsH = y + 22; n.h = 44 + n.sum.length * 17 + 34 + n.chipsH + 16; return n;
+    }
+    n.name = SG.name(f);
+    n.sub = role === "ext" ? "external system" : role === "actor" ? "actor" : role === "self" ? "the unit as a whole" : role === "stub" ? (SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external" : SG.depth(f) > 1 ? "in " + SG.name(SG.parent(f)) : "") : "";
+    if (SG.isBorrowed(f) && role !== "self") n.sub = (n.sub ? n.sub + " · " : "") + "not in this layer";
+    n.go = role === "unit" && k ? `${k} ${k === 1 ? "part" : "parts"} ›` : role === "stub" && k ? "›" : "";
+    if (withSummary) { n.w = 216; n.sum = wrap(safeSum(f), n.w - 28, 11.5, 3); n.h = 44 + n.sum.length * 15 + 4; return n; }
+    n.w = Math.ceil(tw(n.name, 13, 650) + (n.sub ? 7 + tw(n.sub, 10.5) : 0) + (n.go ? 7 + tw(n.go, 10.5) : 0) + 28);
+    n.h = 28;
+    return n;
+  }
+
+  // ---------- edge labels ----------
+  const shortLabel = (l, maxW = 140) => { const d = declaredOf(l); if (!d.length) return null; const lines = wrap(plain(d[0].ref.sentence), maxW, 10.5, 2); return { lines, w: Math.ceil(Math.max(...lines.map((s) => tw(s, 10.5)))) + 10, h: lines.length * 13 + 5 }; };
+  // Context poster: the sentences in full, each prefixed by the top-level unit inside the system it
+  // concerns. Shown: what top-level boxes declare themselves; if none does, the first few from parts.
+  function bigLabel(l, maxW) {
+    const decl = declaredOf(l), own = decl.filter((x) => SG.depth(x.ref.src) <= 1), show = own.length ? own : decl.slice(0, 3), rows = [];
+    for (const x of show) {
+      const innerEnd = l.a === ROOT ? x.ref.src : x.ref.target, sub = SG.path(SG.nodeOf(innerEnd) || innerEnd)[1] || innerEnd, pre = (l.a === ROOT || l.b === ROOT) && sub !== ROOT ? SG.name(sub) : "", pw = pre ? tw(pre, 11.5, 650) + 7 : 0;
+      const ls = wrap(plain(x.ref.sentence), maxW - pw, 11.5);
+      ls.forEach((t, j) => rows.push(j || !pre ? { text: t, dx: pw } : { pre, col: SD.color(sub), text: t, dx: pw, f: sub }));
+    }
+    const rest = l.n - show.length;
+    if (rest > 0) rows.push({ more: show.length ? `+ ${rest} more ${rest === 1 ? "reference" : "references"} from parts inside` : `${rest} ${rest === 1 ? "mention" : "mentions"} in prose, nothing declared` });
+    return { rows, big: true, w: maxW, h: rows.length * 16 + 4 };
+  }
+
+  // ---------- layouts: each returns {W, H, pos:{id:box}, edges:[{i,l,pts,lab,box}]} ----------
+  async function layoutElk(nodes, links, dir, labelled, dense) {
+    const es = links.map((l, i) => ({ i, l, id: "e" + i, lab: labelled && !labelled.has(l) ? null : shortLabel(l, 130) }));
+    const linked = new Set(); links.forEach((l) => { linked.add(l.a); linked.add(l.b); });
+    const lone = nodes.filter((n) => !linked.has(n.f)); nodes = nodes.filter((n) => linked.has(n.f));
+    const R = await elk.layout({
+      id: "root",
+      layoutOptions: {
+        "elk.algorithm": "layered", "elk.direction": dir, "elk.edgeRouting": "ORTHOGONAL", "elk.edgeLabels.inline": "true",
+        "elk.layered.thoroughness": "80", "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+        "elk.spacing.nodeNode": "14", "elk.spacing.edgeNode": "9", "elk.spacing.edgeEdge": dense ? "6" : "8", "elk.spacing.edgeLabel": "1", "elk.spacing.labelLabel": "3",
+        "elk.layered.spacing.nodeNodeBetweenLayers": "8", "elk.layered.spacing.edgeNodeBetweenLayers": "8", "elk.layered.spacing.edgeEdgeBetweenLayers": dense ? "6" : "7",
+        "elk.padding": "[top=8,left=8,bottom=8,right=8]",
+      },
+      children: nodes.map((n) => ({ id: n.id, width: n.w, height: n.h })),
+      edges: es.map((e) => ({ id: e.id, sources: [e.l.a], targets: [e.l.b], labels: e.lab ? [{ id: e.id + "l", text: "x", width: e.lab.w, height: e.lab.h }] : [] })),
+    });
+    const pos = Object.fromEntries(R.children.map((c) => [c.id, { x: c.x, y: c.y, width: c.width, height: c.height }]));
+    const byId = Object.fromEntries(R.edges.map((e) => [e.id, e]));
+    for (const e of es) { const r = byId[e.id], sec = r.sections?.[0]; e.pts = sec ? [sec.startPoint, ...(sec.bendPoints || []), sec.endPoint] : null; e.box = r.labels?.[0] || null; }
+    let W = R.width || 0, H = R.height || 0;
+    // Boxes with no arrow at this level sit in a row in whichever corner is empty, else in a row on top.
+    if (lone.length) {
+      const maxRow = Math.max(W - 16, 780), rows = [[]]; let cur = 0;
+      for (const n of lone) { if (cur && cur + n.w > maxRow) { rows.push([]); cur = 0; } rows[rows.length - 1].push(n); cur += n.w + 10; }
+      const rw = Math.max(...rows.map((r) => r.reduce((a, n) => a + n.w, 0) + 10 * (r.length - 1))), rh = rows.length * 28 + (rows.length - 1) * 10;
+      const busy = [...Object.values(pos), ...es.filter((e) => e.box).map((e) => e.box)];
+      for (const e of es) for (let j = 1; j < (e.pts || []).length; j++) { const a = e.pts[j - 1], b = e.pts[j]; busy.push({ x: Math.min(a.x, b.x) - 3, y: Math.min(a.y, b.y) - 3, width: Math.abs(a.x - b.x) + 6, height: Math.abs(a.y - b.y) + 6 }); }
+      const free = (x, y) => !busy.some((b) => b.x < x + rw + 14 && b.x + b.width > x - 14 && b.y < y + rh + 10 && b.y + b.height > y - 10);
+      let at = !nodes.length ? null : [[8, 8], [8, H - rh - 8], [W - rw - 8, 8], [W - rw - 8, H - rh - 8]].find(([x, y]) => x >= 8 && y >= 8 && free(x, y));
+      if (!nodes.length) { W = rw + 16; H = rh + 16; at = [8, 8]; }
+      else if (!at) { const dy = rh + 14; for (const b of Object.values(pos)) b.y += dy; for (const e of es) { e.pts?.forEach((q) => (q.y += dy)); if (e.box) e.box.y += dy; } H += dy; W = Math.max(W, rw + 16); at = [8, 8]; }
+      rows.forEach((r, j) => { let x = at[0]; for (const n of r) { pos[n.id] = { x, y: at[1] + j * 38, width: n.w, height: n.h }; x += n.w + 10; } });
+    }
+    return { W, H, pos, edges: es };
+  }
+
+  // Poster 1 is laid out by rule: actors (and outside boxes linked to another outside box) on the
+  // left, the system in the middle, the other external systems on the right; one lane per neighbour.
+  function layoutContext(P) {
+    const N = Object.fromEntries(P.nodes.map((n) => [n.f, n])), sys = N[ROOT], CW = 216, G = 352;
+    const link = (a, b) => P.links.find((l) => l.a === a && l.b === b);
+    const toClient = P.links.filter((l) => l.b !== ROOT && l.a !== ROOT);   // links between two outside boxes
+    const leftSet = new Set(outside.filter((f) => SG.isActor(f) || toClient.some((l) => l.a === f || l.b === f)));
+    const col = (fs, side) => fs.map((f) => {
+      const fwd = side === "L" ? link(f, ROOT) : link(ROOT, f), back = side === "L" ? link(ROOT, f) : link(f, ROOT);
+      const lf = fwd && bigLabel(fwd, G - 26), lb = back && bigLabel(back, G - 26);
+      const blockH = (lf ? lf.h + 12 : 0) + (lb ? lb.h + 16 : 0);
+      return { f, n: N[f], fwd, back, lf, lb, blockH, h: Math.max(N[f].h, blockH) };
+    });
+    // Put a box that another outside box points at right below it, so that arrow is short.
+    let lo = outside.filter((f) => leftSet.has(f)); for (const l of toClient) { lo = lo.filter((f) => f !== l.b); lo.splice(lo.indexOf(l.a) + 1, 0, l.b); }
+    const L = col(lo, "L"), Rr = col(outside.filter((f) => !leftSet.has(f)), "R");
+    const x1 = L.length ? CW + G : 0, x2 = x1 + sys.w, x3 = x2 + G;
+    const pos = {}, edges = []; let i = 0;
+    const stack = (lanes, x, side) => {
+      let y = 0;
+      lanes.forEach((ln, j) => {
+        const next = lanes[j + 1], vert = next && toClient.find((l) => l.a === ln.f && l.b === next.f);
+        ln.y = y; pos[ln.f] = { x, y: y + (ln.h - ln.n.h) / 2, width: ln.n.w, height: ln.n.h };
+        let gap = 16; if (vert) { ln.vert = vert; ln.vlab = bigLabel(vert, CW - 50); const have = (ln.h - ln.n.h) / 2 + gap + (next.h - next.n.h) / 2; gap += Math.max(0, ln.vlab.h + 26 - have); }
+        y += ln.h + gap;
+      });
+      return y - 16;
+    };
+    const hL = stack(L, 0, "L"), hR = stack(Rr, x3, "R"), H0 = Math.max(hL, hR, sys.h + 40);
+    let H = H0;
+    const shift = (lanes, h) => lanes.forEach((ln) => { ln.y += (H0 - h) / 2; pos[ln.f].y += (H0 - h) / 2; });
+    shift(L, hL); shift(Rr, hR);
+    pos[ROOT] = { x: x1, y: 0, width: sys.w, height: H0 };
+    const lane = (ln, side) => {
+      const xa = side === "L" ? CW : x2, xb = side === "L" ? x1 : x3, lx = xa + 14;
+      let y = ln.y + (ln.h - ln.blockH) / 2;
+      if (ln.fwd) { const box = { x: lx, y, width: ln.lf.w, height: ln.lf.h }; y += ln.lf.h + 6; edges.push({ i: i++, l: ln.fwd, lab: ln.lf, box, pts: [{ x: xa, y }, { x: xb, y }] }); y += 6; }
+      if (ln.back) { y += 6; edges.push({ i: i++, l: ln.back, lab: ln.lb, box: { x: lx, y: y + 6, width: ln.lb.w, height: ln.lb.h }, pts: [{ x: xb, y }, { x: xa, y }] }); }
+      if (ln.vert) { const a = pos[ln.f], b = pos[ln.vert.b], vx = a.x + 30, y0 = a.y + a.height, y1 = b.y; edges.push({ i: i++, l: ln.vert, lab: ln.vlab, box: { x: vx + 12, y: (y0 + y1) / 2 - ln.vlab.h / 2, width: ln.vlab.w, height: ln.vlab.h }, pts: [{ x: vx, y: y0 }, { x: vx, y: y1 }] }); }
+    };
+    L.forEach((ln) => lane(ln, "L")); Rr.forEach((ln) => lane(ln, "R"));
+    const W = x2 + (Rr.length ? G + CW : 0);
+    // Connections between two outside boxes that are not drawn as an arrow are listed under the poster.
+    const drawn = new Set(edges.map((e) => e.l)), rest = toClient.filter((l) => !drawn.has(l));
+    rest.forEach((l, j) => { const lab = bigLabel(l, Math.max(W - 20, 300)); lab.rows.unshift({ pre: `${SG.name(l.a)} → ${SG.name(l.b)}`, col: "#444", text: j ? "" : "(between two outside boxes, not drawn)", dx: tw(`${SG.name(l.a)} → ${SG.name(l.b)}`, 11.5, 650) + 7 }); lab.h += 16; H += 10; edges.push({ i: i++, l, lab, box: { x: 0, y: H, width: lab.w, height: lab.h }, pts: null }); H += lab.h; });
+    pos[ROOT].height = H0;
+    return { W: Math.max(W, 300), H, pos, edges };
+  }
+
+  // Poster 3: the parts and the arrows between them by the same top-to-bottom layered layout;
+  // outside units as a row of stubs above (they use this unit) and below (this unit uses them),
+  // wired to the parts only on hover.
+  async function layoutPart(P, maxW) {
+    const T = await layoutElk(P.nodes, P.links, "DOWN", P.labelled, P.links.length > LABEL_MAX);
+    const tops = P.stubs.filter((s) => s.side === "T"), bots = P.stubs.filter((s) => s.side === "B");
+    const SH = 28, GAP = 37, TOP = 28, PAD = 12, SG_ = 12, rowW = (r) => r.reduce((a, s) => a + s.w, 0) + SG_ * (r.length - 1);
+    // Give each stub room for its arrow label (134px) when the row still fits the window.
+    for (const row of [tops, bots]) if (row.reduce((a, s) => a + Math.max(s.w, 134), 0) + SG_ * (row.length - 1) <= maxW) for (const s of row) s.w = Math.max(s.w, 134);
+    const fw = Math.max(T.W + 2 * PAD, 420), W = Math.max(fw, rowW(tops), rowW(bots)), fx = (W - fw) / 2;
+    const fy = tops.length ? 2 + SH + GAP : 2, fh = TOP + T.H + PAD, H = fy + fh + (bots.length ? GAP + SH + 2 : 2);
+    const ox = fx + (fw - T.W) / 2, oy = fy + TOP;
+    for (const id in T.pos) { T.pos[id].x += ox; T.pos[id].y += oy; }
+    for (const e of T.edges) { e.pts?.forEach((p) => { p.x += ox; p.y += oy; }); if (e.box) { e.box.x += ox; e.box.y += oy; } }
+    // Order each row of stubs by the average x of the parts it touches.
+    const cx = (f) => T.pos[f].x + T.pos[f].width / 2;
+    for (const s of P.stubs) { const xs = P.wires.filter((l) => l.a === s.f || l.b === s.f).map((l) => cx(l.a === s.f ? l.b : l.a)); s.bary = xs.reduce((a, b) => a + b, 0) / xs.length; }
+    for (const [row, y] of [[tops, 2], [bots, fy + fh + GAP]]) { row.sort((a, b) => a.bary - b.bary); let x = (W - rowW(row)) / 2; for (const s of row) { T.pos[s.id] = { x, y, width: s.w, height: SH }; x += s.w + SG_; } }
+    T.wires = P.wires.map((l, j) => {
+      const sf = P.sideOf[l.a] ? l.a : l.b, cf = sf === l.a ? l.b : l.a, s = T.pos[sf], c = T.pos[cf], top = P.sideOf[sf] === "T";
+      const sx = s.x + s.width / 2, sy = top ? s.y + s.height : s.y, ccx = c.x + c.width / 2, ccy = top ? c.y : c.y + c.height, my = top ? sy + GAP : sy - GAP;
+      const lab = shortLabel(l, 128), c0 = T.pos[cf];
+      return { j, l, sf, cf, top, toStub: l.b === sf, d: `M${sx} ${sy}C${sx} ${my} ${ccx} ${top ? Math.min(ccy - 30, my) : Math.max(ccy + 30, my)} ${ccx} ${ccy}`, s: { x: sx, y: sy }, c: { x: ccx, y: ccy }, lab, atStub: lab && { x: sx - lab.w / 2, y: top ? sy + 3 : sy - 3 - lab.h }, atPart: lab && { x: ccx - lab.w / 2, y: top ? c0.y - lab.h - 4 : c0.y + c0.height + 4 } };
+    });
+    T.frame = { x: fx, y: fy, w: fw, h: fh }; T.W = W; T.H = H; T.rows = { tops, bots };
+    return T;
+  }
+
+  // ---------- render ----------
+  const stage = document.getElementById("stage"), cap = document.getElementById("cap");
+  let token = 0;
+  async function draw() {
+    const my = ++token;
+    if (S.tab === "part" && !S.unit) { chrome({ kind: "none", modes: null, all: [] }); stage.innerHTML = `<div class="note">No unit of ${esc(SG.name(ROOT))} has parts in this layer, so there is no third level to draw. Posters 1 and 2 show everything this layer has.</div>`; cap.innerHTML = ""; return; }
+    const P = S.tab === "inside" ? posterInside() : S.tab === "part" ? posterPart() : posterContext();
+    chrome(P);
+    const aw = stage.clientWidth - 28, ah = stage.clientHeight - (P.kind === "part" ? 16 : 44);
+    const lay = async () => P.kind === "context" ? layoutContext(P) : P.kind === "inside" ? await layoutElk(P.nodes, P.links, "DOWN", P.labelled, P.links.length > LABEL_MAX) : await layoutPart(P, aw / 0.955);
+    let T = await lay();
+    // Labels on every arrow are kept only if the poster still fits the window with them; otherwise
+    // the arrows are drawn bare and read on hover.
+    if (P.kind !== "context" && !P.labelled && (T.W > aw / 0.955 || T.H > ah / 0.955) && T.edges.some((e) => e.lab)) {
+      P.labelled = new Set(); if (P.kind === "inside") P.blurb += " Too many arrows to label at this setting: hover one to read it.";
+      chrome(P); T = await lay();
+    }
+    if (my !== token) return;
+    const { W, H, pos, edges } = T;
+    // Fit to the window, but never shrink text below 10px: scroll instead.
+    const k = Math.max(0.955, Math.min(aw / W, ah / H, 1.2));
+    const o = [`<svg id="svg" width="${Math.round(W * k)}" height="${Math.round(H * k)}" viewBox="0 0 ${W} ${H}" style="margin-top:${Math.max(8, Math.round((ah - H * k) / 2))}px">`];
+    if (T.frame) {
+      const u = P.unit, fr = T.frame, nw = tw(SG.name(u), 14, 650), sum = wrap(safeSum(u), fr.w - 40 - nw, 11, 1)[0] || "";
+      o.push(`<rect class="frame" x="${fr.x}" y="${fr.y}" width="${fr.w}" height="${fr.h}" rx="10" fill="${SG.tint(u, 0.06)}" stroke="${SD.color(u)}"/>`);
+      o.push(`<g class="n"><text x="${fr.x + 14}" y="${fr.y + 20}"><tspan class="nm" data-src="${esc(u)}" style="font-size:14px">${esc(SG.name(u))}</tspan>${fr.w > 420 ? `<tspan class="frame-s" dx="10">${esc(sum)}</tspan>` : ""}</text></g>`);
+      if (T.rows.tops.length) o.push(`<text class="side" x="${fr.x + 2}" y="${fr.y - 9}">↑ mostly use ${esc(SG.name(u))}</text>`);
+      if (T.rows.bots.length) o.push(`<text class="side" x="${fr.x + 2}" y="${fr.y + fr.h + 17}">↓ ${esc(SG.name(u))} mostly uses these</text>`);
+      const key = "= an outside unit the part touches (its users, then what it uses) · hover or click a box to draw those arrows";
+      if (P.wires.length && fr.w > tw(key, 11) + nw + tw(sum, 11) + 90) o.push(`<rect x="${fr.x + fr.w - 14 - tw(key, 11) - 12}" y="${fr.y + 12.5}" width="7" height="7" rx="1.5" fill="#888"/><text class="frame-s" text-anchor="end" x="${fr.x + fr.w - 14}" y="${fr.y + 20}">${esc(key)}</text>`);
+    }
+    const lw = (l) => (l.declared ? Math.min(4, 1.3 + 0.8 * Math.sqrt(l.n - 1)) : 1.1);
+    const head = (b, a, w, col) => { const ang = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI, hs = 6 + w * 1.3; return `<path d="M0 0L${-hs} ${-hs * 0.48}L${-hs} ${hs * 0.48}Z" fill="${col}" transform="translate(${b.x},${b.y}) rotate(${ang})"/>`; };
+    for (const e of edges) {
+      if (!e.pts) continue;
+      const l = e.l, col = SD.color(l.a === ROOT ? l.b : l.a), w = lw(l), d = rounded(e.pts, 6, 6 + w);
+      o.push(`<g class="e" data-i="${e.i}"><path class="w" d="${d}" stroke="${col}" stroke-width="${w.toFixed(2)}" stroke-opacity="0.75" ${l.declared ? "" : 'stroke-dasharray="4 3"'}/>${head(e.pts[e.pts.length - 1], e.pts[e.pts.length - 2], w, col)}<path class="hit" d="${d}"/></g>`);
+    }
+    for (const wr of T.wires || []) {
+      const col = SD.color(wr.sf), w = lw(wr.l), dy = wr.top ? 1 : -1;
+      o.push(`<g class="wire" data-w="${wr.j}"><path class="w" d="${wr.d}" stroke="#fff" stroke-width="${w + 3}" stroke-opacity="0.9"/><path class="w" d="${wr.d}" stroke="${col}" stroke-width="${w.toFixed(2)}" ${wr.l.declared ? "" : 'stroke-dasharray="4 3"'}/>${wr.toStub ? head(wr.s, { x: wr.s.x, y: wr.s.y + dy }, w, col) : head(wr.c, { x: wr.c.x, y: wr.c.y - dy }, w, col)}</g>`);
+    }
+    for (const n of [...P.nodes, ...(P.stubs || [])]) o.push(drawNode(n, pos[n.id]));
+    for (const e of edges) {
+      const lb = e.box; if (!e.lab || !lb) continue;
+      let t = "";
+      if (e.lab.big) t = e.lab.rows.map((r, j) => r.more ? `<text class="more" x="${lb.x + 4}" y="${lb.y + 13 + j * 16}">${esc(r.more)}</text>` : `<text x="${lb.x + 4}" y="${lb.y + 13 + j * 16}">${r.pre ? `<tspan font-weight="650" fill="${r.col}">${esc(r.pre)}</tspan>` : ""}<tspan x="${lb.x + 4 + r.dx}">${esc(r.text)}</tspan></text>`).join("");
+      else t = textLines(e.lab, lb, dark(SD.color(e.l.a)));
+      o.push(`<g class="lb${e.lab.big ? " big" : ""}" data-i="${e.i}"><rect x="${lb.x}" y="${lb.y}" width="${lb.width}" height="${lb.height}" rx="3"/>${t}</g>`);
+    }
+    for (const wr of T.wires || []) if (wr.lab) { const b = { x: 0, y: 0, width: wr.lab.w, height: wr.lab.h }; o.push(`<g class="lb wl" data-w="${wr.j}"><rect width="${b.width}" height="${b.height}" rx="3"/>${textLines(wr.lab, b, dark(SD.color(wr.sf)))}</g>`); }
+    o.push(`</svg>`);
+    const hd = P.kind === "part" ? "" : `<div class="head"><b>${esc(P.title)}</b> <span class="cnt">${plural(P.nodes.length, "box").replace("boxs", "boxes")} · ${plural(P.links.length, "arrow")}</span> ${SD.label("computed")} <span class="bl" title="${esc(P.blurb)}">${esc(P.blurb)}</span></div>`;
+    stage.innerHTML = hd + o.join("");
+    stage.scrollTop = 0; stage.scrollLeft = Math.max(0, (W * k - stage.clientWidth) / 2);
+    wire(P, T);
+  }
+  const textLines = (lab, lb, col) => `<text text-anchor="middle" style="fill:${col}">${lab.lines.map((s, j) => `<tspan x="${lb.x + lb.width / 2}" y="${lb.y + 12 + j * 13}">${esc(s)}</tspan>`).join("")}</text>`;
+
+  function drawNode(n, p) {
+    const col = SD.color(n.f), rx = n.role === "actor" ? Math.min(16, p.height / 2) : 6;
+    let s = `<g class="n ${n.role}" data-f="${esc(n.f)}" transform="translate(${p.x},${p.y})"><title>${esc(SD.short(n.f) + " — " + safeSum(n.f))}</title>`;
+    if (n.role === "system") {
+      s += `<rect class="box" width="${p.width}" height="${p.height}" rx="10" style="fill:${SG.tint(n.f, 0.05)};stroke:${col}"/><text class="nm" data-src="${esc(n.f)}" x="16" y="30" style="font-size:18px">${esc(SG.name(n.f))}</text>`;
+      n.sum.forEach((t, j) => (s += `<text x="16" y="${52 + j * 17}" style="font-size:12.5px;fill:#444">${esc(t)}</text>`));
+      const y0 = 46 + n.sum.length * 17 + 16;
+      s += `<text class="sub" x="16" y="${y0 + 4}">${inside.length ? plural(inside.length, "unit") + " inside (poster 2)" + (withParts.length ? "; click one to open it" : "") : "This layer gives it no units inside."}</text>`;
+      for (const c of n.chips) s += `<g class="chip" data-go="${esc(c.f)}" transform="translate(${c.x},${y0 + 16 + c.y})"><rect width="${c.w}" height="22" rx="4" fill="#fff" stroke="${SD.color(c.f)}" stroke-opacity="0.55"/><rect width="4" height="22" rx="1" fill="${SD.color(c.f)}"/><text x="12" y="15" style="font-size:11.5px;font-weight:500">${esc(SG.name(c.f))}</text></g>`;
+      return s + "</g>";
+    }
+    const fill = n.role === "stub" ? SG.tint(n.f, 0.13) : null;
+    s += `<rect class="box" width="${p.width}" height="${p.height}" rx="${rx}" ${fill ? `style="fill:${fill};stroke:${col}"` : n.role === "self" ? `style="stroke:${col}"` : ""}/>`;
+    if (n.role === "unit") s += `<path d="M5 0H6A6 6 0 0 0 0 6V${p.height - 6}A6 6 0 0 0 6 ${p.height}H5Z" fill="${col}"/><rect x="2.5" y="1" width="3" height="${p.height - 2}" fill="${col}"/>`;
+    const tx = n.role === "actor" ? 16 : 14;
+    if (n.sum) {
+      s += `<text class="nm" data-src="${esc(n.f)}" x="${tx}" y="19">${esc(n.name)}</text><text class="sub" x="${tx}" y="34">${esc(n.sub)}</text>`;
+      n.sum.forEach((t, j) => (s += `<text x="${tx}" y="${53 + j * 15}" style="font-size:11.5px;fill:#444">${esc(t)}</text>`));
+    } else s += `<text x="${tx}" y="18.5"><tspan class="nm" data-src="${esc(n.f)}">${esc(n.name)}</tspan>${n.sub ? `<tspan class="sub" dx="7">${esc(n.sub)}</tspan>` : ""}${n.go ? `<tspan class="go" dx="7" data-go="${esc(n.f)}">${esc(n.go)}</tspan>` : ""}</text>`;
+    // Pins: outside units that use this part, a gap, then outside units this part uses.
+    let px = n.pinX || 0;
+    for (const [list, gap] of [[n.pinsL || [], 0], [n.pinsR || [], (n.pinsL || []).length ? 6 : 0]]) { px += gap; for (const f of list) { s += `<rect class="pin" x="${px}" y="10.5" width="7" height="7" rx="1.5" fill="${SD.color(f)}"><title>${esc(SD.short(f))}</title></rect>`; px += 10; } }
+    return s + "</g>";
+  }
+
+  // Polyline with rounded corners, stopping `trim` px short of the end so the arrowhead is clean.
+  function rounded(pts, r, trim) {
+    pts = pts.map((p) => ({ ...p })); const n = pts.length, a = pts[n - 2], b = pts[n - 1], L = Math.hypot(b.x - a.x, b.y - a.y) || 1, t = Math.min(trim, L - 1);
+    pts[n - 1] = { x: b.x - (b.x - a.x) / L * t, y: b.y - (b.y - a.y) / L * t };
+    let d = `M${pts[0].x} ${pts[0].y}`;
+    for (let i = 1; i < n - 1; i++) {
+      const p = pts[i], q0 = pts[i - 1], q1 = pts[i + 1], l0 = Math.hypot(p.x - q0.x, p.y - q0.y), l1 = Math.hypot(q1.x - p.x, q1.y - p.y), rr = Math.min(r, l0 / 2, l1 / 2);
+      if (rr < 0.5) { d += `L${p.x} ${p.y}`; continue; }
+      d += `L${p.x - (p.x - q0.x) / l0 * rr} ${p.y - (p.y - q0.y) / l0 * rr}Q${p.x} ${p.y} ${p.x + (q1.x - p.x) / l1 * rr} ${p.y + (q1.y - p.y) / l1 * rr}`;
+    }
+    return d + `L${pts[n - 1].x} ${pts[n - 1].y}`;
+  }
+
+  // ---------- chrome: tabs, connection modes, picker ----------
+  function chrome(P) {
+    document.getElementById("tabs").innerHTML = [["context", "1", "Context"], ["inside", "2", "Inside " + SG.name(ROOT)], ["part", "3", S.unit ? "One unit: " + SG.name(SG.path(S.unit)[1]) : "One unit"]].map(([k, n, t]) => `<button class="tab${S.tab === k ? " cur" : ""}" data-tab="${k}"><b>${n}</b>${esc(t)}</button>`).join("");
+    document.getElementById("lg-m").style.display = P.all.some((l) => !l.declared) ? "" : "none";
+    const many = P.modes && P.modes.length > 1;
+    document.getElementById("seg").innerHTML = many ? P.modes.map(([k, t, ls]) => `<button class="${P.mode === k ? "cur" : ""}" data-show="${k}">${esc(t)} · ${ls.length}</button>`).join("") : "";
+    document.getElementById("seg").style.display = many ? "" : "none";
+    const pk = document.getElementById("picker");
+    if (P.kind !== "part") pk.style.display = "none";
+    else {
+      pk.style.display = "";
+      const topU = SG.path(S.unit)[1];
+      const crumbs = SG.depth(S.unit) > 1 ? `<span class="crumb">showing ${SG.path(S.unit).slice(1).map((f) => `<a data-unit="${esc(f)}">${esc(SG.name(f))}</a>`).join(" › ")}</span>` : "";
+      const note = `<span class="grow"></span><span class="cap" style="overflow:hidden;text-overflow:ellipsis;min-width:0">${plural(P.links.length, "arrow")} between parts${P.labelled ? " (too many to label: hover one)" : ""} · ${P.wires.length} to ${plural(P.stubs.length, "unit")} outside</span>`;
+      pk.innerHTML = `<span class="cap">Poster for</span>` + inside.map((f) => SG.kids(f).length ? `<span class="pk${f === topU ? " cur" : ""}" style="--sub:${SD.color(f)}" data-unit="${esc(f)}">${esc(SG.name(f))}</span>` : `<span class="pk off" style="--sub:${SD.color(f)}" title="The sysdef gives ${esc(SG.name(f))} no parts">${esc(SG.name(f))}</span>`).join("") + crumbs + note;
+    }
+  }
+  document.querySelector(".bar").addEventListener("click", (ev) => {
+    const t = ev.target.closest("[data-tab]"); if (t) return go({ tab: t.dataset.tab, show: "" });
+    const s = ev.target.closest("[data-show]"); if (s) return go({ show: s.dataset.show });
+  });
+  document.getElementById("picker").addEventListener("click", (ev) => { const u = ev.target.closest("[data-unit]"); if (u) go({ unit: u.dataset.unit, show: "" }); });
+
+  // ---------- hover, pin, click ----------
+  function wire(P, T) {
+    const svg = document.getElementById("svg"), edges = T.edges, wires = T.wires || [];
+    const all = [...edges.map((e) => e.l), ...wires.map((w) => w.l)];
+    const known = new Set([...P.nodes, ...(P.stubs || [])].map((n) => n.f));
+    const idle = `<span class="hint">Hover a box or an arrow to read it here. Click a box to keep its arrows lit · click a name for its source text · click an arrow or its label for every sentence behind it.${P.kind === "part" && wires.length ? " A small square on a part is an outside unit it touches: hover or click the part to draw those arrows." : ""}</span>`;
+    const lit = (f, ei, wi) => {
+      const any = !!f || ei != null || wi != null; svg.classList.toggle("dim", any);
+      const near = new Set(); if (f) { near.add(f); all.forEach((l) => { if (l.a === f) near.add(l.b); if (l.b === f) near.add(l.a); }); }
+      const one = ei != null ? edges[ei].l : wi != null ? wires[wi].l : null; if (one) { near.add(one.a); near.add(one.b); }
+      svg.querySelectorAll(".e,.lb:not(.wl)").forEach((el) => { const e = edges[+el.dataset.i]; el.classList.toggle("on", ei != null ? e.i === ei : !!f && (e.l.a === f || e.l.b === f)); });
+      // An outside wire is drawn when either end is lit; its label only when the lit box is the part.
+      svg.querySelectorAll(".wire").forEach((el) => { const w = wires[+el.dataset.w]; el.classList.toggle("on", wi != null ? w.j === wi : !!f && (w.cf === f || w.sf === f)); });
+      // Labels of outside wires: beside the stub when a part is lit (stacked inward where two would
+      // collide), beside the part when a stub is lit.
+      const last = { true: [], false: [] };
+      [...svg.querySelectorAll(".wl")].map((el) => [el, wires[+el.dataset.w]]).sort((a, b) => a[1].s.x - b[1].s.x).forEach(([el, w]) => {
+        const on = wi != null ? w.j === wi : !!f && (w.cf === f || w.sf === f); el.classList.toggle("on", on); if (!on) return;
+        let p = w.atStub;
+        if (f && w.sf === f) p = w.atPart;
+        else if (f) { const tiers = last[w.top]; let t = tiers.findIndex((right) => right < p.x - 4); if (t < 0) t = tiers.length; tiers[t] = p.x + w.lab.w; p = { x: p.x, y: p.y + (w.top ? 1 : -1) * t * (w.lab.h + 2) }; }
+        el.setAttribute("transform", `translate(${Math.max(1, Math.min(T.W - w.lab.w - 1, p.x))},${p.y})`);
+      });
+      svg.querySelectorAll("g.n[data-f]").forEach((el) => { el.classList.toggle("on", near.has(el.dataset.f)); el.classList.toggle("pin", !!S.focus && el.dataset.f === S.focus); });
+    };
+    const capNode = (f) => { const o = all.filter((l) => l.a === f).length, i = all.filter((l) => l.b === f).length; cap.innerHTML = `<div class="who">${esc(SD.short(f))}<small>uses ${o} · used by ${i} on this poster</small></div><div class="txt">${SD.inline(safeSum(f))}</div>`; };
+    const capLink = (l) => { const d = declaredOf(l); cap.innerHTML = `<div class="who">${esc(SG.name(l.a))} → ${esc(SG.name(l.b))}<small>${l.declared} declared · ${l.mentioned} mentioned</small></div><div class="txt">${d.length ? d.slice(0, 3).map((x) => `<span class="at">${esc(SD.short(x.ref.src))} → ${esc(SD.short(x.ref.target))}:</span> ${esc(plain(x.ref.sentence))}`).join(" &nbsp; ") + (d.length > 3 ? ` <span class="hint">+${d.length - 3} more: click</span>` : "") : `<span class="hint">Not declared in any connects_to; mentioned in prose:</span> ${esc(plain(l.refs[0].ref.sentence || ""))}`}</div>`; };
+    const rest = () => { if (S.focus && known.has(S.focus)) { lit(S.focus); capNode(S.focus); } else { lit(null); cap.innerHTML = idle; } };
+    svg.addEventListener("mouseover", (ev) => {
+      const w = ev.target.closest(".wl,.wire"); if (w) { const x = wires[+w.dataset.w]; if (!(S.focus && (x.cf === S.focus || x.sf === S.focus))) lit(null, null, x.j); return capLink(x.l); }
+      const e = ev.target.closest(".e,.lb"); if (e) { lit(null, +e.dataset.i); return capLink(edges[+e.dataset.i].l); }
+      const c = ev.target.closest(".chip"); if (c) { cap.innerHTML = `<div class="who">${esc(SD.short(c.dataset.go))}<small>${SG.kids(c.dataset.go).length} parts</small></div><div class="txt">${SD.inline(safeSum(c.dataset.go))}</div>`; return; }
+      const n = ev.target.closest("g.n[data-f]"); if (n) { lit(n.dataset.f); return capNode(n.dataset.f); }
+      rest();
+    });
+    svg.addEventListener("mouseleave", rest);
+    svg.addEventListener("click", (ev) => {
+      const g = ev.target.closest("[data-go]"); if (g) { const f = g.dataset.go; return SG.kids(f).length ? go({ tab: "part", unit: f, show: "" }) : SD.panel.open(f); }
+      const src = ev.target.closest("[data-src]"); if (src) return SD.panel.open(src.dataset.src);
+      const w = ev.target.closest(".wl,.wire"); if (w) { const l = wires[+w.dataset.w].l; return SG.showLink(l.a, l.b); }
+      const e = ev.target.closest(".e,.lb"); if (e) { const l = edges[+e.dataset.i].l; return SG.showLink(l.a, l.b); }
+      const n = ev.target.closest("g.n[data-f]"); S.focus = n && S.focus !== n.dataset.f ? n.dataset.f : ""; push(); rest();
+    });
+    rest();
+  }
+
+  SD.wire();
+  window.addEventListener("resize", () => draw());
+  push(); draw();
+})();
+</script>
+</body>
+</html>

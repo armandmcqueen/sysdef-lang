@@ -1,0 +1,18 @@
+/* Shared by the maps: the "sentences behind a connection" slide-over. */
+.sg-link { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 92vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(0,0,0,0.10); z-index: 55; transform: translateX(102%); transition: transform 150ms ease; display: flex; flex-direction: column; }
+.sg-link.open { transform: none; }
+.sg-link .bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.sg-link .bar .grow { flex: 1; }
+.sg-link .bar button { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 2px 9px; color: var(--ink); }
+.sg-link .body { overflow: auto; padding: 14px 18px 60px; }
+.sg-link h3 { font-size: 13px; margin: 14px 0 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.sg-link h3 .n { color: var(--faint); font-weight: 500; }
+.sg-link .r { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.sg-link .r .w { font-size: 12px; margin-bottom: 3px; }
+
+/* The layer switch that graph.js puts in every top bar. */
+.sg-layer { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; white-space: nowrap; flex: none; align-self: center; }
+.sg-layer button { border: 0; background: var(--panel); color: var(--muted); font-size: 12px; font-weight: 600; padding: 3px 10px; }
+.sg-layer button + button { border-left: 1px solid var(--line); }
+.sg-layer button.on { background: var(--ink); color: #fff; }
+.sg-layer button:disabled { opacity: 0.4; cursor: default; }

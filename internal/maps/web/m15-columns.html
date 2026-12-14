@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M15 · Columns with wires</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  :root { --out: #c2410c; --in: #2f5bd7; --both: #6d28d9; }
+  body { overflow: hidden; }
+  .layout { display: flex; height: calc(100vh - 43px); }
+  .left { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  /* The stage holds one column per open level of the tree; the wires are one SVG behind
+     them. When there are more levels than fit, the stage is wider than its scroller. */
+  #scroller { flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
+  #stage { position: relative; height: 100%; min-width: 100%; }
+  #wires { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
+  .col { position: absolute; top: 12px; bottom: 8px; display: flex; flex-direction: column; z-index: 1; }
+  .col .head { flex: none; height: 30px; display: flex; align-items: baseline; gap: 6px; padding: 0 9px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; }
+  .col .head b { color: var(--ink); font-weight: 650; text-transform: none; letter-spacing: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  .col .rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,255,255,0.84); }
+  .col .none { border: 1px dashed var(--line); border-radius: 8px; padding: 14px 12px; color: var(--faint); font-size: 12.5px; line-height: 1.45; }
+  .row { display: flex; align-items: center; gap: 0; padding: 0 6px 0 9px; height: 29px; cursor: pointer; border-bottom: 1px solid var(--line-soft); position: relative; }
+  .row:last-child { border-bottom: 0; }
+  .row.two { height: 46px; }
+  .row:hover { background: rgba(0,0,0,0.035); }
+  .row .mk { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--sub); margin-right: 7px; }
+  .row .mk.ext { background: transparent; border: 2px solid var(--sub); }
+  .row .mk.act { border-radius: 50%; }
+  .row .tx { flex: 1; min-width: 0; }
+  .row .nm { font-size: 13.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+  .row .sm { font-family: var(--serif); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+  .row .deg { flex: none; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; margin-left: 6px; }
+  .row .bd { flex: none; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; margin-left: 6px; padding: 0 5px; border-radius: 9px; color: #fff; background: var(--w); line-height: 17px; white-space: nowrap; }
+  .row .bd:hover { filter: brightness(1.15); }
+  .row .ch { flex: none; width: 13px; text-align: right; color: var(--faint); font-size: 13px; margin-left: 3px; }
+  .row.wired { background: color-mix(in srgb, var(--w) 7%, transparent); }
+  .row.wired .ch.deep { color: var(--w); font-weight: 800; }
+  .row.path { background: #eceae4; }
+  .row.focus { background: var(--ink); }
+  .row.focus .nm { color: #fff; } .row.focus .sm { color: #c9c9cf; } .row.focus .deg, .row.focus .ch { color: #b9b9c0; }
+  .row.dim .nm, .row.dim .sm { opacity: 0.45; }
+  .row.hot { outline: 2px solid var(--w); outline-offset: -2px; }
+  .more { position: absolute; left: 8px; right: 8px; z-index: 3; font-size: 11px; font-weight: 600; color: #fff; background: rgba(40,40,46,0.88); border-radius: 10px; padding: 1px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+  .more.up { top: 34px; } .more.down { bottom: 4px; }
+  #wires path.wire { fill: none; stroke-linecap: round; cursor: pointer; transition: opacity 150ms; }
+  #wires path.hit { fill: none; stroke: transparent; stroke-width: 12; cursor: pointer; }
+  #wires .faded { opacity: 0.12; }
+  #wires text { font-size: 10.5px; font-weight: 600; }
+  .key { flex: none; padding: 2px 12px 6px 16px; display: flex; flex-wrap: wrap; column-gap: 14px; row-gap: 1px; align-items: center; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .key i { display: inline-block; vertical-align: middle; margin-right: 4px; }
+  .key .ln { width: 22px; height: 0; border-top: 3px solid; }
+  .key .ln.dash { border-top-style: dashed; border-top-width: 2px; }
+  .key .mk { width: 9px; height: 9px; border-radius: 2px; background: #888; }
+  .key .mk.ext { background: transparent; border: 2px solid #888; } .key .mk.act { border-radius: 50%; }
+
+  aside { flex: none; width: 376px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px 16px 60px; }
+  aside .crumb { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  aside .crumb a { color: var(--muted); cursor: pointer; }
+  aside h2 { font-size: 19px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  aside h2 .src { font-size: 11.5px; font-weight: 500; }
+  aside .sum { font-size: 14.5px; line-height: 1.5; margin: 6px 0 8px; }
+  aside .scope { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  aside h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 16px 0 5px; display: flex; gap: 6px; align-items: center; }
+  aside h3 .n { color: var(--faint); font-weight: 500; }
+  aside .hint { font-size: 12px; color: var(--faint); margin: -2px 0 6px; text-transform: none; }
+  .it { display: flex; align-items: center; gap: 6px; padding: 3px 6px; margin: 0 -6px; border-radius: 5px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .it:hover { background: var(--line-soft); }
+  .it .ar { flex: none; width: 17px; font-weight: 700; color: var(--w); text-align: center; }
+  .it .mk { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--sub); }
+  .it .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .it .p .anc { color: var(--muted); }
+  .it .p b { font-weight: 600; }
+  .it .c { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .it .ev { flex: none; font-size: 10.5px; color: var(--faint); width: 74px; text-align: right; }
+  .it .q { flex: none; font-size: 11px; color: var(--accent); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; background: var(--bg); }
+  .it .q:hover { background: var(--accent-soft); }
+  .keys { margin-top: 18px; font-size: 11.5px; color: var(--faint); }
+  kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; background: var(--bg); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="left">
+    <div id="scroller"><div id="stage"><svg id="wires"></svg></div></div>
+    <div class="key" id="legend"></div>
+  </div>
+  <aside id="side"></aside>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M15 · Columns with wires", "One column per level of the ownership tree; the selected unit is wired to everything it connects to that is on screen, and the rest is listed as places to jump to.", ["source", "computed"]);
+  const esc = SD.esc;
+  { const bar = document.querySelector(".sd-top"); if (bar) document.querySelector(".layout").style.height = `calc(100vh - ${bar.offsetHeight}px)`; }
+  const stage = document.getElementById("stage"), svg = document.getElementById("wires"), side = document.getElementById("side");
+
+  const scroller = document.getElementById("scroller");
+  // Geometry, recomputed on every render: one column per open level, each with a gutter to
+  // its right, which is where the wires run. Columns share the width there is; past the
+  // point where they would be too narrow to read, the stage scrolls sideways instead.
+  const X0 = 16; let X = [], W = [], G = [];
+  function layout(n) {
+    const avail = scroller.clientWidth - X0, slot = Math.max(200, avail / n);
+    const g = Math.max(60, Math.min(112, slot * 0.3)), w = Math.min(340, slot - g);
+    X = []; W = []; G = []; let x = X0;
+    for (let i = 0; i < n; i++) { X.push(x); W.push(w); G.push(g); x += w + g; }
+    stage.style.width = x > scroller.clientWidth ? x + "px" : "";
+  }
+  const COLOR = { out: "var(--out)", in: "var(--in)", both: "var(--both)" };
+  const ARROW = { out: "→", in: "←", both: "⇄" };
+
+  // For every node: how many references cross its boundary (it and everything inside it).
+  const degree = {};
+  for (const r of SG.refs) {
+    const seen = new Set();
+    for (const end of [r.a, r.b]) for (let n = end; n && n !== SG.root; n = SG.parent(n)) {
+      if (seen.has(n)) continue; seen.add(n);
+      if (!(SG.within(r.a, n) && SG.within(r.b, n))) degree[n] = (degree[n] || 0) + 1;
+    }
+  }
+
+  let sel = SG.root;      // the selected unit (the deepest one of the open path)
+  let state = null;       // what the last render computed
+  let hot = null;         // the wire being hovered (its on-screen end)
+
+  // The connections of the selection: every reference with exactly one end inside it,
+  // grouped by the exact unit at the other end, then by that unit's nearest row on screen.
+  function compute() {
+    const path = SG.path(sel);                       // [root, level 1, level 2, ...]
+    const cols = path.map((p) => SG.kids(p)).filter((k) => k.length);   // a leaf selection opens no further column
+    const where = {}; cols.forEach((c, i) => c.forEach((f) => (where[f] = i)));
+    const others = new Map();
+    if (sel !== SG.root) for (const r of SG.refs) {
+      const ia = SG.within(r.a, sel), ib = SG.within(r.b, sel);
+      if (ia === ib) continue;
+      const o = ia ? r.b : r.a;
+      let x = others.get(o); if (!x) others.set(o, (x = { f: o, out: 0, in: 0, declared: 0, n: 0 }));
+      ia ? x.out++ : x.in++; x.n++; if (r.declared) x.declared++;
+    }
+    const wires = new Map(); const elsewhere = [];
+    for (const o of others.values()) {
+      let rep = o.f; while (rep && !(rep in where)) rep = SG.parent(rep);
+      if (!rep) { elsewhere.push({ ...o, rep: null }); continue; }   // the root itself: it has no row
+      let w = wires.get(rep); if (!w) wires.set(rep, (w = { rep, out: 0, in: 0, declared: 0, n: 0, exact: 0, deep: [] }));
+      w.out += o.out; w.in += o.in; w.n += o.n; w.declared += o.declared;
+      if (rep === o.f) w.exact += o.n; else { w.deep.push(o); elsewhere.push({ ...o, rep }); }
+    }
+    for (const w of wires.values()) w.dir = w.out && w.in ? "both" : w.out ? "out" : "in";
+    for (const o of elsewhere) o.dir = o.out && o.in ? "both" : o.out ? "out" : "in";
+    const byN = (a, b) => b.n - a.n || SG.index[a.rep || a.f] - SG.index[b.rep || b.f];
+    return { path, cols, where, others, wires, wireList: [...wires.values()].sort(byN), elsewhere: elsewhere.sort((a, b) => b.n - a.n || SG.index[a.f] - SG.index[b.f]) };
+  }
+
+  const pathLabel = (f) => (f === SG.root ? [f] : SG.path(f).slice(1)).map((p, i, arr) => (i === arr.length - 1 ? `<b>${esc(SG.name(p))}</b>` : `<span class="anc">${esc(SG.name(p))} › </span>`)).join("");
+  const plainPath = (f) => (f === SG.root ? [f] : SG.path(f).slice(1)).map(SG.name).join(" › ");
+  const mark = (f) => `<span class="mk ${SG.isActor(f) ? "act" : SG.isExternal(f) ? "ext" : ""}" style="--sub:${SD.color(f)}"></span>`;
+
+  function rowHtml(f, i, two) {
+    const s = state, w = s.wires.get(f), kids = SG.kids(f).length;
+    const onPath = s.path.includes(f), focus = f === sel;
+    const cls = ["row", two ? "two" : "", focus ? "focus" : onPath ? "path" : "", w ? "wired" : "", sel !== SG.root && !w && !onPath && !SG.within(f, sel) ? "dim" : ""].join(" ");
+    const sum = SG.summary(f);
+    const tip = `${plainPath(f)}${SG.isActor(f) ? " (actor)" : SG.isExternal(f) ? " (external system)" : ""}\n${sum}`;
+    const right = w
+      ? `<span class="bd" data-link="${esc(f)}" title="${w.n} reference${w.n > 1 ? "s" : ""} between ${esc(SG.name(sel))} and ${esc(SG.name(f))}${w.deep.length ? `; ${w.n - w.exact} of them end on a unit inside ${esc(SG.name(f))}` : ""}. Click for the sentences.">${ARROW[w.dir]} ${w.n}</span>`
+      : `<span class="deg" title="${degree[f] || 0} references cross the boundary of ${esc(SG.name(f))}">${degree[f] || ""}</span>`;
+    return `<div class="${cls}" data-f="${esc(f)}" style="--w:${w ? COLOR[w.dir] : "transparent"}" title="${esc(tip)}">${mark(f)}<div class="tx"><div class="nm">${esc(SG.name(f))}</div>${two ? `<div class="sm">${esc(sum)}</div>` : ""}</div>${right}<span class="ch ${w && w.deep.length ? "deep" : ""}">${kids ? (w && w.deep.length ? "»" : "›") : ""}</span></div>`;
+  }
+
+  function render(keepScroll) {
+    state = compute(); hot = null;
+    const s = state;
+    const scroll = keepScroll ? [...stage.querySelectorAll(".rows")].map((r) => [r.parentNode.dataset.col, r.scrollTop]) : [];
+    stage.querySelectorAll(".col, .none").forEach((c) => c.remove());
+    layout(Math.max(1, s.cols.length));
+    // Rows carry a one-line summary when the whole column still fits; a long column drops to names only.
+    const room = scroller.clientHeight - 12 - 8 - 30 - 2;
+    s.cols.forEach((list, i) => {
+      const col = document.createElement("div"); col.className = "col"; col.dataset.col = i;
+      col.style.left = X[i] + "px"; col.style.width = W[i] + "px";
+      const two = list.length * 46 <= room;
+      col.innerHTML = `<div class="head">inside <b>${esc(SG.name(s.path[i]))}</b> · ${list.length}</div><div class="rows">${list.map((f) => rowHtml(f, i, two)).join("")}</div>`;
+      stage.appendChild(col);
+    });
+    if (!s.cols.length) { const d = document.createElement("div"); d.className = "none"; d.style.cssText = "position:absolute;left:16px;top:42px;width:320px"; d.textContent = `${SG.name(SG.root)} owns no units in this layer, so there is nothing to put in columns.`; stage.appendChild(d); }
+    for (const [c, top] of scroll) { const r = stage.querySelector(`.col[data-col="${c}"] .rows`); if (r) r.scrollTop = top; }
+    stage.querySelectorAll(".rows").forEach((r) => r.addEventListener("scroll", drawWires, { passive: true }));
+    if (!keepScroll) { stage.querySelectorAll(".row.focus, .row.path").forEach((r) => r.scrollIntoView({ block: "nearest", inline: "nearest" })); scroller.scrollLeft = scroller.scrollWidth; }
+    drawWires(); drawSide();
+    document.title = "M15 · " + (sel === SG.root ? "Columns with wires" : plainPath(sel));
+  }
+
+  // Where a row's wire attaches. If the row is scrolled out of its column, the wire is
+  // clamped to the column's top or bottom edge and the caller labels it with the name.
+  function anchor(f) {
+    const el = stage.querySelector(`.row[data-f="${CSS.escape(f)}"]`); if (!el) return null;
+    const sr = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), box = el.parentNode.getBoundingClientRect();
+    const col = state.where[f]; let y = r.top + r.height / 2, off = 0;
+    if (y < box.top + 4) { y = box.top + 4; off = -1; } else if (y > box.bottom - 4) { y = box.bottom - 4; off = 1; }
+    return { col, y: y - sr.top, off, left: X[col], right: X[col] + W[col], top: r.top - sr.top, bottom: r.bottom - sr.top, boxTop: box.top - sr.top, boxBottom: box.bottom - sr.top };
+  }
+
+  function drawWires() {
+    const s = state; let h = `<defs>${["out", "in", "both"].map((d) => `<marker id="ah-${d}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0.8 L9.5,5 L0,9.2 z" fill="${COLOR[d]}"/></marker>`).join("")}</defs>`;
+    // Ownership: a pale wedge from each opened row to the column of what it owns.
+    s.path.slice(1).forEach((p, k) => {
+      const a = anchor(p), rows = stage.querySelector(`.col[data-col="${k + 1}"] .rows`); if (!a || !rows || a.off) return;
+      const sr = stage.getBoundingClientRect(), b = rows.getBoundingClientRect(), x1 = a.right + 1, x2 = X[k + 1], mx = (x1 + x2) / 2;
+      h += `<path d="M${x1},${a.top} C${mx},${a.top} ${mx},${b.top - sr.top} ${x2},${b.top - sr.top} L${x2},${b.bottom - sr.top} C${mx},${b.bottom - sr.top} ${mx},${a.bottom} ${x1},${a.bottom} z" fill="rgba(60,56,48,0.055)"/>`;
+    });
+    const from = sel !== SG.root && anchor(sel); const hidden = {};
+    if (from) {
+      // Thin first, so the heavy wires sit on top where they fan out of the selection.
+      for (const w of [...s.wireList].reverse()) {
+        const to = anchor(w.rep); if (!to) continue;
+        let d, lx, ly, anchorEnd = "start";
+        if (to.col === from.col) {                      // same column: an arc out into the gutter and back
+          const x = from.right + 2, depth = Math.min(G[from.col] - 16, 22 + Math.abs(to.y - from.y) * 0.2);
+          d = `M${x},${from.y} C${x + depth * 1.33},${from.y} ${x + depth * 1.33},${to.y} ${x + 3},${to.y}`; lx = x + 8; ly = to.y;
+        } else if (to.col > from.col) {                 // a column to the right
+          const x1 = from.right + 2, x2 = to.left - 3, k = (x2 - x1) * 0.5;
+          d = `M${x1},${from.y} C${x1 + k},${from.y} ${x2 - k},${to.y} ${x2},${to.y}`; lx = x2 - 8; ly = to.y; anchorEnd = "end";
+        } else {                                        // a column to the left
+          const x1 = from.left - 2, x2 = to.right + 3, k = (x1 - x2) * 0.5;
+          d = `M${x1},${from.y} C${x1 - k},${from.y} ${x2 + k},${to.y} ${x2},${to.y}`; lx = x2 + 8; ly = to.y;
+        }
+        const width = Math.min(6.5, 1.1 + Math.sqrt(w.n) * 0.85);
+        const markers = (w.dir !== "in" ? ` marker-end="url(#ah-${w.dir})"` : "") + (w.dir !== "out" ? ` marker-start="url(#ah-${w.dir})"` : "");
+        h += `<g data-wire="${esc(w.rep)}"><path class="wire" d="${d}" stroke="${COLOR[w.dir]}" stroke-width="${width.toFixed(1)}" stroke-opacity="0.78"${w.declared ? "" : ' stroke-dasharray="5 4"'}${markers}/><path class="hit" d="${d}"><title>${esc(SG.name(sel))} ${ARROW[w.dir]} ${esc(plainPath(w.rep))}: ${w.n} reference${w.n > 1 ? "s" : ""} (${w.declared} declared, ${w.n - w.declared} mentioned). Click for the sentences.</title></path>`;
+        h += `</g>`;
+        // A wire to a row that is scrolled out of view ends at the column edge; a pill there names it.
+        if (to.off) (hidden[to.col + (to.off < 0 ? "up" : "down")] ||= []).push(w.rep);
+      }
+    }
+    svg.innerHTML = h; setHot(hot);
+    stage.querySelectorAll(".more").forEach((m) => m.remove());
+    for (const k in hidden) {
+      const up = k.endsWith("up"), list = hidden[k].sort((a, b) => SG.index[a] - SG.index[b]), col = stage.querySelector(`.col[data-col="${k[0]}"]`);
+      const m = document.createElement("div"); m.className = "more " + (up ? "up" : "down"); m.dataset.show = up ? list[list.length - 1] : list[0];
+      m.title = "Scroll to " + list.map(SG.name).join(", ");
+      m.textContent = `${up ? "↑" : "↓"} ${list.length} wired ${up ? "above" : "below"}: ${list.map(SG.name).join(", ")}`;
+      col.appendChild(m);
+    }
+  }
+
+  function setHot(f) {
+    hot = f;
+    svg.querySelectorAll("g[data-wire]").forEach((g) => g.classList.toggle("faded", !!f && g.dataset.wire !== f));
+    stage.querySelectorAll(".row.hot").forEach((r) => r.classList.remove("hot"));
+    if (f) stage.querySelector(`.row[data-f="${CSS.escape(f)}"]`)?.classList.add("hot");
+  }
+
+  function drawSide() {
+    const s = state;
+    if (sel === SG.root) {
+      side.innerHTML = `<h2>${esc(SG.name(SG.root))} <span class="src">${SD.refChip(SG.root, "source")}</span></h2><div class="prose sum">${SD.inline(SD.firstSentence(SD.describe(SG.root)))}</div><div class="scope">Nothing is selected. The first column lists what ${esc(SG.name(SG.root))} owns (${SG.kids(SG.root).length}). Select one to see what it owns and what it is connected to. ${SD.label("source")}</div>`;
+      return;
+    }
+    const inside = SG.descendants(sel).length;
+    const crumb = SG.path(sel).slice(0, -1).map((p) => `<a data-go="${esc(p)}">${esc(SG.name(p))}</a>`).join(" › ");
+    const tag = SG.isActor(sel) ? '<span class="kind">actor</span>' : SG.isExternal(sel) ? '<span class="kind">external system</span>' : "";
+    const all = [...s.others.values()], tot = all.reduce((a, o) => a + o.n, 0), decl = all.reduce((a, o) => a + o.declared, 0);
+    let h = `<div class="crumb">${crumb} ›</div><h2>${mark(sel)}${esc(SG.name(sel))} ${tag} <span class="src">${SD.refChip(sel, "source")}</span></h2>`;
+    h += `<div class="prose sum">${SD.inline(SD.firstSentence(SD.describe(sel)))}</div>`;
+    h += `<div class="scope">${SD.label("computed")} ${tot} reference${tot === 1 ? "" : "s"} cross the boundary of ${esc(SG.name(sel))}${inside ? ` and the ${inside} unit${inside > 1 ? "s" : ""} inside it` : ""}: ${decl} declared in a <code>connects_to</code> list, ${tot - decl} mentioned in prose.</div>`;
+    const item = (o, f, jump) => `<div class="it" data-hot="${esc(o.rep || "")}" ${jump ? `data-go="${esc(f)}"` : `data-link="${esc(f)}"`} style="--w:${COLOR[o.dir]}" title="${jump ? `Jump to ${esc(plainPath(f))}` : `The sentences between ${esc(SG.name(sel))} and ${esc(plainPath(f))}`}"><span class="ar">${ARROW[o.dir]}</span>${mark(f)}<span class="p">${pathLabel(f)}${f === SG.root ? '<span class="anc"> · the root</span>' : ""}</span><span class="c">(${o.n})</span><span class="ev">${o.declared ? (o.declared === o.n ? "declared" : `${o.declared} of ${o.n} declared`) : "mentioned"}</span>${jump ? `<span class="q" data-link="${esc(f)}" title="The sentences between ${esc(SG.name(sel))} and ${esc(SG.name(f))}">why</span>` : ""}</div>`;
+    h += `<h3>Wired on screen <span class="n">${s.wireList.length} unit${s.wireList.length === 1 ? "" : "s"}</span></h3>`;
+    h += s.wireList.length ? `<div class="hint">Click one for the sentences behind the wire.</div>` + s.wireList.map((w) => item(w, w.rep, false)).join("") : `<div class="empty">The sysdef states no connection between ${esc(SG.name(sel))} and any other unit.</div>`;
+    if (s.elsewhere.length) {
+      h += `<h3>Elsewhere <span class="n">${s.elsewhere.length} unit${s.elsewhere.length === 1 ? "" : "s"} not in any column</span></h3><div class="hint">${s.elsewhere.some((o) => o.rep) ? 'These ends sit inside a closed row (its wire is marked <b style="color:var(--muted)">»</b>). ' : ""}Click to jump there.</div>`;
+      h += s.elsewhere.map((o) => item(o, o.f, true)).join("");
+    }
+    h += `<div class="keys"><kbd>↑</kbd> <kbd>↓</kbd> move in a column · <kbd>→</kbd> into a unit · <kbd>←</kbd> out to its owner</div>`;
+    side.innerHTML = h; side.scrollTop = 0;
+  }
+
+  function select(f, push = true) {
+    if (!SD.E[f] || !SG.nodes.includes(f)) f = SG.nodeOf(f) || SG.root;
+    sel = f; SG.hideLink();
+    if (push) history.pushState(null, "", f === SG.root ? location.pathname : "?sel=" + encodeURIComponent(f));
+    render(false);
+  }
+
+  // The legend names only what this layer of this sysdef actually has.
+  const levels = Math.max(0, ...SG.nodes.map(SG.depth));
+  const has = { refs: SG.refs.length > 0, mentioned: SG.refs.some((r) => !r.declared), deep: levels > 1, ext: SG.nodes.some((f) => !SG.isActor(f) && f !== SG.root && SG.isExternal(f)), act: SG.actors.length > 0 };
+  document.getElementById("legend").innerHTML =
+    (has.refs
+      ? `${SD.label("computed")} wires of the selected unit:` +
+        `<span><i class="ln" style="border-color:var(--out)"></i>→ it refers to</span><span><i class="ln" style="border-color:var(--in)"></i>← is referred to by</span><span><i class="ln" style="border-color:var(--both)"></i>⇄ both</span>` +
+        (has.mentioned ? `<span><i class="ln dash" style="border-color:#888"></i>mentioned in prose only</span>` : "") + `<span>thickness = references</span>` + (has.deep ? `<span><b>»</b> ends deeper inside</span>` : "")
+      : `<span>${SD.label("computed")} This layer states no connection between two units, so there are no wires to draw.</span>`) +
+    `<span><i class="mk"></i>unit${has.ext ? ' <i class="mk ext" style="margin-left:6px"></i>external system' : ""}${has.act ? ' <i class="mk act" style="margin-left:6px"></i>actor' : ""}</span><span>color = top-level unit</span>` +
+    (has.refs ? `<span>grey number = references crossing that unit's boundary</span>` : "") +
+    `<span>${SD.label("source")} columns = the ownership tree${levels === 1 ? ", which is one level deep in this layer: one column" : ""}</span>`;
+
+  stage.addEventListener("click", (ev) => {
+    const link = ev.target.closest("[data-link]"); if (link) { SG.showLink(sel, link.dataset.link); return; }
+    const wire = ev.target.closest("g[data-wire]"); if (wire) { SG.showLink(sel, wire.dataset.wire); return; }
+    const more = ev.target.closest(".more"); if (more) { stage.querySelector(`.row[data-f="${CSS.escape(more.dataset.show)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+    const row = ev.target.closest(".row"); if (row) { select(row.dataset.f); return; }
+    if (!ev.target.closest(".col")) SG.hideLink();
+  });
+  stage.addEventListener("mouseover", (ev) => {
+    const g = ev.target.closest("g[data-wire]"), row = ev.target.closest(".row.wired");
+    const f = g ? g.dataset.wire : row ? row.dataset.f : null; if (f !== hot) setHot(f);
+  });
+  stage.addEventListener("mouseleave", () => setHot(null));
+  side.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref")) return;                    // the source chip opens the panel
+    const link = ev.target.closest("[data-link]"); if (link) { SG.showLink(sel, link.dataset.link); return; }
+    const go = ev.target.closest("[data-go]"); if (go) select(go.dataset.go);
+  });
+  side.addEventListener("mouseover", (ev) => { const it = ev.target.closest("[data-hot]"); const f = it ? it.dataset.hot : null; if (f !== hot) setHot(f); });
+  side.addEventListener("mouseleave", () => setHot(null));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.closest?.("input, textarea") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    const sibs = sel === SG.root ? [] : SG.kids(SG.parent(sel)), i = sibs.indexOf(sel);
+    let to = null;
+    if (ev.key === "ArrowDown") to = sel === SG.root ? SG.kids(sel)[0] : sibs[Math.min(sibs.length - 1, i + 1)];
+    else if (ev.key === "ArrowUp") to = sibs[Math.max(0, i - 1)];
+    else if (ev.key === "ArrowRight") to = SG.kids(sel)[0];
+    else if (ev.key === "ArrowLeft") to = sel === SG.root ? null : SG.parent(sel);
+    else if (ev.key === "Escape") { SG.hideLink(); return; }
+    if (to && to !== sel) { ev.preventDefault(); select(to); }
+  });
+  window.addEventListener("popstate", () => select(new URLSearchParams(location.search).get("sel") || START, false));
+  window.addEventListener("resize", () => render(true));
+  SD.wire();
+  // With no ?sel, walk down from the root, each time into the child with the most references
+  // crossing its boundary, for up to two levels while there are any: the first screen then shows
+  // columns and wires between them. A tree with one level opens on its busiest unit.
+  const busiest = (list) => list.slice().sort((a, b) => (degree[b] || 0) - (degree[a] || 0) || SG.index[a] - SG.index[b])[0];
+  const top = SG.kids(SG.root), topOpen = top.filter((f) => SG.kids(f).length);
+  const first = busiest(topOpen.length ? topOpen : top);
+  const second = first && busiest(SG.kids(first));
+  const START = (second && degree[second] ? second : first) || SG.root;   // do not open on a unit with no connections
+  select(new URLSearchParams(location.search).get("sel") || START, false);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M10 · Floor plan</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 336px; height: calc(100vh - 43px); }
+  .stage { display: flex; flex-direction: column; min-width: 0; padding: 10px 14px 14px; }
+  .crumbs { display: flex; align-items: baseline; gap: 10px; height: 26px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .crumbs .path a { cursor: pointer; }
+  .crumbs .path b { font-weight: 650; }
+  .crumbs .score { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+  .crumbs .score b { color: var(--ink); }
+  #plan { position: relative; flex: 1; min-height: 0; }
+  #plan .floor { position: relative; margin: 0 auto; }
+  #plan .empty { padding: 40px; color: var(--muted); }
+  #plan svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+
+  /* Rooms. The tint is the subsystem color; walls and doors are drawn in the SVG on top. */
+  .room { position: absolute; overflow: hidden; cursor: pointer; transition: opacity 150ms; }
+  .room.ext { background-image: repeating-linear-gradient(135deg, rgba(0,0,0,0.045) 0 1px, transparent 1px 7px); }
+  .room .hd { display: flex; align-items: baseline; gap: 7px; height: 22px; padding: 3px 7px 0 8px; white-space: nowrap; }
+  .room .nm, .room a.ref.nm { font-family: var(--sans); font-size: 12.5px; font-weight: 650; color: var(--ink); background: none; border: 0; padding: 0; border-radius: 0; flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .room a.ref.nm:hover { text-decoration: underline; background: none; }
+  .room .tag { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); flex: none; }
+  .room .enter { font-size: 10.5px; color: var(--accent); flex: none; }
+  .room .enter:hover { text-decoration: underline; }
+  .room .far { font-size: 10.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .room .far b { font-weight: 600; color: #55555a; }
+  .room .body { padding: 0 8px; }
+  .room .body .far { display: block; line-height: 14px; }
+  .room .sum { overflow-wrap: anywhere; font-family: var(--serif); font-size: 12px; line-height: 15px; color: #3b3b40; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; margin-bottom: 2px; }
+  .kid { position: absolute; overflow: hidden; background: rgba(255,255,255,0.55); font-size: 10.5px; line-height: 13px; padding: 2px 4px; color: #2c2c30; }
+  .kid span { display: block; overflow: hidden; }
+  .kid .more { white-space: nowrap; }
+  .kid .n { font-weight: 550; }
+  .kid span.ksum { font-family: var(--serif); font-size: 11.5px; line-height: 14px; color: #4a4a50; display: -webkit-box; -webkit-box-orient: vertical; margin-top: 3px; max-width: 46ch; }
+  .kid .more { color: var(--faint); font-size: 10px; }
+  .badge { position: absolute; right: 5px; bottom: 5px; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 9px; display: none; white-space: nowrap; z-index: 3; }
+  .room.adj .badge { display: block; background: var(--door); color: #fff; }
+  .room.farroom .badge { display: block; background: #fff; color: var(--door); border: 1px dashed var(--door); }
+  #plan.focus .room.dim { opacity: 0.32; }
+  .room.cur { box-shadow: inset 0 0 0 3px rgba(0,0,0,0.55); }
+
+  :root { --door: #c2410c; --wall: #2f2f33; }
+  .wall1 { fill: none; stroke: var(--wall); stroke-width: 3.5; }
+  .wall2 { fill: none; stroke: #77777d; stroke-width: 1; }
+  .door { pointer-events: stroke; cursor: pointer; }
+  .door .gap { stroke: var(--bg); stroke-linecap: butt; }
+  .door .leaf { stroke: var(--door); stroke-linecap: butt; }
+  .door.m .leaf { stroke-dasharray: 3 2.5; }
+  .door .jamb { stroke: var(--wall); stroke-width: 1.5; }
+  .door .hit { stroke: transparent; stroke-width: 14; }
+  .door:hover .leaf { stroke: #7c2d12; }
+  #plan.focus .door.l1:not(.on) { opacity: 0.18; }
+  .door.on .leaf { stroke: #9a3412; }
+
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 16px 40px; font-size: 13px; }
+  aside h2 { font-size: 14px; margin: 0 0 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  aside h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 16px 0 5px; display: flex; gap: 6px; align-items: center; }
+  aside p { margin: 5px 0; }
+  aside .muted { color: var(--muted); }
+  aside .sm { font-size: 12px; }
+  aside .big { font-size: 22px; font-weight: 650; line-height: 1.1; }
+  aside .meter { height: 8px; background: var(--line-soft); border-radius: 4px; overflow: hidden; margin: 6px 0 4px; }
+  aside .meter i { display: block; height: 100%; background: var(--door); }
+  .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) 54px 26px; gap: 7px; align-items: center; padding: 3px 4px; border-radius: 4px; cursor: pointer; font-size: 12.5px; }
+  .row:hover { background: var(--line-soft); }
+  .row .sw { width: 10px; height: 10px; border-radius: 2px; }
+  .row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .bar { height: 7px; background: var(--line-soft); border-radius: 3px; overflow: hidden; display: flex; }
+  .row .bar i { display: block; height: 100%; background: var(--door); }
+  .row .bar i.m { background: #f0b89a; }
+  .row .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .key { display: grid; grid-template-columns: 46px 1fr; gap: 5px 9px; align-items: center; font-size: 12px; color: #44444a; }
+  .key svg { width: 46px; height: 16px; }
+  .btn { border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 3px 10px; font-size: 12.5px; color: var(--ink); margin: 6px 6px 0 0; }
+  .btn:hover { background: var(--line-soft); }
+  .none { color: var(--faint); font-size: 12px; padding: 2px 4px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="stage">
+    <div class="crumbs"><span class="path" id="path"></span><span class="score" id="score"></span></div>
+    <div id="plan"></div>
+  </div>
+  <aside id="side"></aside>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M10 · Floor plan", "Units are rooms sized by how much is written in them; units that talk to each other most share a wall, and each such connection is a door in that wall.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc;
+  const q = new URLSearchParams(location.search);
+  const st = { focus: SG.kids(q.get("in") || "").length ? q.get("in") : SG.root, sel: q.get("sel"), hover: null };
+  const planEl = document.getElementById("plan"), side = document.getElementById("side");
+
+  // ---- the layout rule -------------------------------------------------------------
+  // A room list in some order is cut in two at the point that best halves its area, the
+  // cut running across the longer side; each half is cut again until one room is left.
+  // So the plan is decided by the ORDER alone. A seeded search (simulated annealing over
+  // orders, same result every time) looks for the order whose plan turns the most
+  // references into doors, i.e. puts them between two rooms that share a wall.
+  function slice(order, wt, x, y, w, h, out) {
+    if (order.length === 1) { out[order[0]] = { x, y, w, h }; return; }
+    let total = 0; for (const o of order) total += wt[o];
+    let acc = 0, cut = 1, best = Infinity, at = 0;
+    for (let i = 0; i < order.length - 1; i++) { acc += wt[order[i]]; const d = Math.abs(acc - total / 2); if (d < best) { best = d; cut = i + 1; at = acc; } }
+    const f = at / total, A = order.slice(0, cut), B = order.slice(cut);
+    if (w >= h) { slice(A, wt, x, y, w * f, h, out); slice(B, wt, x + w * f, y, w * (1 - f), h, out); }
+    else { slice(A, wt, x, y, w, h * f, out); slice(B, wt, x, y + h * f, w, h * (1 - f), out); }
+  }
+  // The stretch of wall two rectangles share, or null.
+  function wall(a, b) {
+    const E = 0.5;
+    if (Math.abs(a.x + a.w - b.x) < E || Math.abs(b.x + b.w - a.x) < E) {
+      const x = Math.abs(a.x + a.w - b.x) < E ? b.x : a.x, lo = Math.max(a.y, b.y), hi = Math.min(a.y + a.h, b.y + b.h);
+      return hi - lo > 1 ? { v: true, at: x, lo, hi, len: hi - lo } : null;
+    }
+    if (Math.abs(a.y + a.h - b.y) < E || Math.abs(b.y + b.h - a.y) < E) {
+      const y = Math.abs(a.y + a.h - b.y) < E ? b.y : a.y, lo = Math.max(a.x, b.x), hi = Math.min(a.x + a.w, b.x + b.w);
+      return hi - lo > 1 ? { v: false, at: y, lo, hi, len: hi - lo } : null;
+    }
+    return null;
+  }
+  function rng(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+  // items: FQNs. wt: {fqn: area weight}. pairs: [{a, b, n}]. Returns {rects, doorRefs, order}.
+  function arrange(items, wt, pairs, R, o) {
+    const n = items.length, rects = {};
+    if (!n) return { rects, got: 0 };
+    const total = pairs.reduce((s, p) => s + p.n, 0) || 1;
+    const score = (order) => {
+      slice(order, wt, R.x, R.y, R.w, R.h, rects);
+      let got = 0, pen = 0;
+      for (const p of pairs) { const w = wall(rects[p.a], rects[p.b]); if (w && w.len >= o.minDoor) got += p.n; }
+      for (const f of order) { const r = rects[f], big = o.big && o.big(f), mw = big ? 170 : o.minW, mh = big ? 110 : o.minH; if (r.w < mw) pen += (mw - r.w) / mw; if (r.h < mh) pen += (mh - r.h) / mh; if (o.fit && !o.fit(f, r)) pen += 1; const ar = Math.max(r.w / r.h, r.h / r.w); if (ar > 3.2) pen += (ar - 3.2) * 0.4; }
+      return { got, val: got - pen * (o.penalty || total * 0.2) };
+    };
+    let best = items.slice(), bs = score(best);
+    const base = bs.got;
+    if (n > 2) for (let run = 0; run < (o.runs || 1); run++) {
+      let cur = items.slice(), cs = score(cur);
+      const rand = rng((o.seed || 7) + run * 101), N = o.iters;
+      for (let i = 0; i < N; i++) {
+        const T = total * 0.06 * (1 - i / N) + 1e-6;
+        const nxt = cur.slice(); let a = Math.floor(rand() * n), b = Math.floor(rand() * n); if (a === b) continue; if (a > b) [a, b] = [b, a];
+        if (rand() < 0.65) [nxt[a], nxt[b]] = [nxt[b], nxt[a]]; else nxt.splice(a, b - a + 1, ...nxt.slice(a, b + 1).reverse());
+        const ns = score(nxt);
+        if (ns.val >= cs.val || rand() < Math.exp((ns.val - cs.val) / T)) { cur = nxt; cs = ns; if (cs.val > bs.val) { bs = cs; best = cur.slice(); } }
+      }
+    }
+    const out = {}; slice(best, wt, R.x, R.y, R.w, R.h, out);
+    return { rects: out, got: bs.got, base, order: best };
+  }
+
+  // Area weights: words written in the unit's whole subtree, with a floor so that every
+  // room can hold its name, and a little extra for units with many rooms inside.
+  // Can a child room of this size hold its whole name, broken only between CamelCase words?
+  const segs = {};
+  function nameFits(c, r) {
+    const sg = (segs[c] ||= SG.name(c).split(/(?<=[a-z0-9])(?=[A-Z])/).map((x) => x.length)), cpl = Math.floor((r.w - 9) / 6.7);
+    let lines = 1, cur = 0;
+    for (const l of sg) { if (l > cpl) return false; if (cur + l > cpl) { lines++; cur = l; } else cur += l; }
+    return lines * 13 + 4 <= r.h;
+  }
+  function weights(items, floor = 0.36) {
+    const w = {}; let sum = 0; for (const f of items) sum += SG.size(f).words;
+    const mean = sum / items.length || 1;
+    for (const f of items) w[f] = Math.max(SG.size(f).words, mean * floor, SG.kids(f).length ? (SG.kids(f).length + 3) * mean * 0.12 : 0);
+    return w;
+  }
+  const pairsOf = (items) => { const s = new Set(items); return SG.pairs(SG.linksAmong(items)).filter((p) => s.has(p.a) && s.has(p.b)); };
+
+  // ---- build one floor: the children of `focus`, each with its own children inside ----
+  let F = null;
+  function build() {
+    const items = SG.kids(st.focus), pairs = pairsOf(items);
+    // Few rooms: enlarge the text and stop the plan from filling the window with giant boxes.
+    // Both follow from how many rooms (and rooms inside them) there are to show.
+    const aw = planEl.clientWidth, ah = planEl.clientHeight;
+    const load = items.reduce((s, f) => s + 1 + SG.kids(f).length * 0.6, 0) || 1;
+    const zoom = Math.max(1, Math.min(1.5, Math.sqrt((aw * ah) / (load * 45000))));
+    const shrink = Math.min(1, Math.sqrt((load * 75000) / ((aw / zoom) * (ah / zoom))));
+    const W = Math.round((aw / zoom) * shrink), H = Math.round((ah / zoom) * shrink);
+    const top = arrange(items, weights(items), pairs, { x: 2, y: 2, w: W - 4, h: H - 4 }, { minDoor: 18, minW: 104, minH: 46, iters: 50000, runs: 6, seed: 11, big: (f) => SG.kids(f).length > 0 });
+    const rooms = items.map((f) => {
+      const r = top.rects[f], kids = SG.kids(f);
+      const inner = { x: r.x + 6, y: r.y + 24, w: r.w - 12, h: r.h - 30 };
+      const room = { f, r, kids: [], doors: [] };
+      if (kids.length && inner.w >= 90 && inner.h >= 34) {
+        const kp = pairsOf(kids);
+        const k = arrange(kids, weights(kids, 0.6), kp, inner, { minDoor: 9, minW: 62, minH: 17, iters: 9000, runs: 2, seed: 5, penalty: Math.max(6, kp.reduce((s, p) => s + p.n, 0) * 0.5), fit: nameFits });
+        room.kids = kids.map((c) => ({ f: c, r: k.rects[c] })); room.inner = inner;
+        for (const p of kp) { const w = wall(k.rects[p.a], k.rects[p.b]); if (w && w.len >= 9) room.doors.push({ ...p, w, lvl: 2 }); }
+      }
+      return room;
+    });
+    const doors = [], far = [];
+    for (const p of pairs) { const w = wall(top.rects[p.a], top.rects[p.b]); if (w && w.len >= 18) doors.push({ ...p, w, lvl: 1 }); else far.push(p); }
+    // Connections that leave this floor altogether (only when inside a unit).
+    const ctx = SG.cut(new Set(SG.path(st.focus))).nodes, inside = new Set(items);
+    const outside = SG.pairs(SG.linksAmong(ctx)).filter((p) => inside.has(p.a) !== inside.has(p.b)).map((p) => (inside.has(p.a) ? { room: p.a, other: p.b, p } : { room: p.b, other: p.a, p }));
+    const sum = (l) => l.reduce((s, p) => s + p.n, 0);
+    F = { W, H, zoom, items, rooms, doors, far, outside, pairs, refs: sum(pairs), doorRefs: sum(doors), baseRefs: top.base };
+  }
+  const decl = (p) => (p.ab?.declared || 0) + (p.ba?.declared || 0);
+  const other = (p, f) => (p.a === f ? p.b : p.a);
+  const byN = (a, b) => b.n - a.n;
+  const doorsOf = (f) => F.doors.filter((p) => p.a === f || p.b === f).sort(byN);
+  const farOf = (f) => F.far.filter((p) => p.a === f || p.b === f).sort(byN);
+  const outOf = (f) => F.outside.filter((o) => o.room === f).sort((a, b) => b.p.n - a.p.n);
+
+  // ---- drawing ----------------------------------------------------------------------
+  const px = (r) => `left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${r.w.toFixed(1)}px;height:${r.h.toFixed(1)}px`;
+  function doorSvg(d) {
+    const big = d.lvl === 1, w = d.w, mid = (w.lo + w.hi) / 2;
+    const len = Math.max(big ? 9 : 5, Math.min(w.len - (big ? 10 : 4), big ? 7 + d.n * 2.4 : 4 + d.n * 2.2)), a = mid - len / 2, b = mid + len / 2;
+    const L = (p, q, cls, sw) => (w.v ? `<line class="${cls}" x1="${w.at}" x2="${w.at}" y1="${p}" y2="${q}"` : `<line class="${cls}" y1="${w.at}" y2="${w.at}" x1="${p}" x2="${q}"`) + (sw ? ` stroke-width="${sw}"` : "") + "/>";
+    const J = (p, h) => (w.v ? `<line class="jamb" x1="${w.at - h}" x2="${w.at + h}" y1="${p}" y2="${p}"/>` : `<line class="jamb" y1="${w.at - h}" y2="${w.at + h}" x1="${p}" x2="${p}"/>`);
+    const dc = decl(d), tip = `${SG.name(d.a)} ⇄ ${SG.name(d.b)}: ${d.n} reference${d.n > 1 ? "s" : ""} (${dc} declared, ${d.n - dc} mentioned). Click for the sentences.`;
+    return `<g class="door ${big ? "l1" : "l2"} ${dc ? "d" : "m"}" data-a="${esc(d.a)}" data-b="${esc(d.b)}"><title>${esc(tip)}</title>${L(a, b, "hit")}${L(a, b, "gap", big ? 7 : 3)}${L(a, b, "leaf", big ? 3 : 2)}${big ? J(a, 5) + J(b, 5) : ""}</g>`;
+  }
+  const farText = (f, room) => {
+    const fa = farOf(f), out = outOf(f), parts = [];
+    if (fa.length) parts.push(`<b>no door to</b> ${fa.map((p) => `${esc(SG.name(other(p, f)))} ${p.n}`).join(", ")}`);
+    if (out.length) parts.push(`<b>outside ${esc(SG.name(st.focus))}</b> ${out.map((o) => `${esc(SG.name(o.other))} ${o.p.n}`).join(", ")}`);
+    const html = parts.join(" · ");
+    if (room && html && room < 210) return room >= 84 ? `<span class="far" title="${esc(html.replace(/<[^>]+>/g, ""))}"><b>${fa.length + out.length} with no door</b></span>` : "";
+    return html ? `<span class="far" title="${esc(html.replace(/<[^>]+>/g, ""))}">${html}</span>` : "";
+  };
+  function draw() {
+    build();
+    let html = "", walls2 = "", walls1 = "", doors2 = "", doors1 = "";
+    for (const room of F.rooms) {
+      const f = room.f, r = room.r, nk = SG.kids(f).length;
+      const tag = SG.isActor(f) ? '<span class="tag">actor</span>' : SG.isExternal(f) ? '<span class="tag">external</span>' : "";
+      const tagFits = SG.name(f).length * 7.7 + 16 + (tag ? 66 : 0) <= r.w;
+      const name = `<a class="ref nm" data-fqn="${esc(f)}">${esc(SG.name(f))}</a>`;
+      let inner;
+      if (room.kids.length) {
+        const used = SG.name(f).length * 7.7 + 16 + (tag ? 62 : 0), ent = r.w - used >= 50;
+        inner = `<div class="hd">${name}${tag}${ent ? `<a class="enter" data-enter="${esc(f)}">enter ›</a>` : ""}${farText(f, r.w - used - (ent ? 50 : 0))}</div>` + room.kids.map((k) => {
+          const kr = { x: k.r.x - r.x, y: k.r.y - r.y, w: k.r.w, h: k.r.h }, gk = SG.kids(k.f).length;
+          const lines = Math.floor((kr.h - 4) / 13), tip = `${SG.name(k.f)}: ${SG.summary(k.f)}`;
+          const raw = SG.name(k.f), fits = raw.length * 5.9 + 9 <= kr.w, nm = esc(raw).replace(/([a-z0-9])([A-Z])/g, "$1<wbr>$2");
+          const segFits = Math.max(...raw.split(/(?<=[a-z0-9])(?=[A-Z])/).map((x) => x.length)) * 6.7 + 9 <= kr.w;
+          const sumLines = (st.focus !== SG.root || F.zoom > 1.15) && kr.w >= 130 ? Math.min(5, Math.floor((kr.h - 22 - (gk ? 13 : 0)) / 14)) : 0;
+          return `<div class="kid" style="${px(kr)}" title="${esc(tip)}">${lines >= 1 ? `<span class="n" style="max-height:${lines * 13}px;${segFits ? "" : "white-space:nowrap;text-overflow:ellipsis"}">${nm}</span>` : ""}${gk && lines >= 2 && fits ? `<span class="more">${gk} inside</span>` : ""}${sumLines >= 2 ? `<span class="ksum" style="-webkit-line-clamp:${sumLines}">${esc(SG.summary(k.f))}</span>` : ""}</div>`;
+        }).join("");
+        for (const k of room.kids) walls2 += `<rect class="wall2" x="${k.r.x}" y="${k.r.y}" width="${k.r.w}" height="${k.r.h}"/>`;
+        for (const d of room.doors) doors2 += doorSvg(d);
+      } else {
+        const ft = farText(f), nkTxt = nk ? `<a class="enter" data-enter="${esc(f)}">${nk} inside ›</a>` : "";
+        const lines = Math.floor((r.h - 26 - (ft ? 15 : 0) - (tagFits ? 0 : 13) - 4) / 15);
+        inner = `<div class="hd">${name}${tagFits ? tag : ""}${nkTxt}</div><div class="body">${tagFits ? "" : `<div style="line-height:13px;margin-top:-3px">${tag}</div>`}${lines >= 1 ? `<div class="sum" style="-webkit-line-clamp:${lines};max-height:${lines * 15}px" title="${esc(SG.summary(f))}">${esc(SG.summary(f))}</div>` : ""}${ft}</div>`;
+      }
+      html += `<div class="room ${SG.isExternal(f) ? "ext" : ""}" data-room="${esc(f)}" style="${px(r)};background-color:${SG.tint(f, SG.isExternal(f) || SG.isActor(f) ? 0.06 : 0.16)}">${inner}<span class="badge"></span></div>`;
+      walls1 += `<rect class="wall1" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;
+    }
+    for (const d of F.doors) doors1 += doorSvg(d);
+    planEl.innerHTML = F.items.length ? `<div class="floor" style="zoom:${F.zoom.toFixed(3)};width:${F.W}px;height:${F.H}px">${html}<svg>${walls2}${doors2}${walls1}${doors1}</svg></div>` : `<div class="empty">${esc(SG.name(st.focus))} has no units inside it in this layer, so there are no rooms to draw.</div>`;
+    F.kidRooms = F.rooms.some((r) => r.kids.length); F.hasExt = F.items.some((f) => SG.isExternal(f) && !SG.isActor(f)); F.hasActor = F.items.some((f) => SG.isActor(f));
+    const allDoors = F.doors.concat(...F.rooms.map((r) => r.doors)); F.hasD = allDoors.some((d) => decl(d)); F.hasM = allDoors.some((d) => !decl(d));
+
+    const path = SG.path(st.focus);
+    document.getElementById("path").innerHTML = path.map((f, i) => (i === path.length - 1 ? `<b>${esc(SG.name(f))}</b>` : `<a data-enter="${esc(f)}">${esc(SG.name(f))}</a> ›`)).join(" ") + ` <span class="muted">· ${F.items.length} rooms</span>`;
+    const share = F.refs ? Math.round((100 * F.doorRefs) / F.refs) : 0;
+    document.getElementById("score").innerHTML = F.refs ? `${SD.label("computed")} <b>${share}%</b> of the ${F.refs} references between these rooms pass through a door (${F.doors.length} of ${F.pairs.length} connected pairs share a wall)` : `${SD.label("computed")} the sysdef states no connections between these rooms`;
+    mark();
+  }
+
+  // Highlight one room: its doors, the rooms behind them, and the rooms it reaches without a door.
+  function mark() {
+    const f = st.sel || st.hover;
+    planEl.classList.toggle("focus", !!f);
+    const adj = {}, far = {};
+    if (f) { for (const p of doorsOf(f)) adj[other(p, f)] = p.n; for (const p of farOf(f)) far[other(p, f)] = p.n; }
+    for (const el of planEl.querySelectorAll(".room")) {
+      const r = el.dataset.room;
+      el.classList.toggle("cur", r === f); el.classList.toggle("adj", r in adj); el.classList.toggle("farroom", r in far);
+      el.classList.toggle("dim", !!f && r !== f && !(r in adj) && !(r in far));
+      el.querySelector(".badge").textContent = r in adj ? `door · ${adj[r]}` : r in far ? `no door · ${far[r]}` : "";
+    }
+    for (const el of planEl.querySelectorAll(".door.l1")) el.classList.toggle("on", !!f && (el.dataset.a === f || el.dataset.b === f));
+    drawSide();
+  }
+
+  const row = (a, b, p) => { const d = decl(p), max = Math.max(1, ...F.pairs.map((x) => x.n), ...F.outside.map((o) => o.p.n)); return `<div class="row" data-link="${esc(a)}|${esc(b)}" title="${esc(SD.short(b))}: ${p.n} references, ${d} declared, ${p.n - d} mentioned. Click for the sentences."><span class="sw" style="background:${SD.color(b)}"></span><span class="nm">${esc(SG.name(b))}${SG.parent(b) !== SG.parent(a) ? ` <span class="muted sm">${esc(SD.short(SG.parent(b) || b) === SD.root ? "" : "in " + SG.name(SG.parent(b)))}</span>` : ""}</span><span class="bar"><i style="width:${Math.min(100, (100 * d) / max)}%"></i><i class="m" style="width:${Math.min(100, (100 * (p.n - d)) / max)}%"></i></span><span class="n">${p.n}</span></div>`; };
+  const keySvg = (cls) => `<svg viewBox="0 0 46 16"><line x1="0" x2="46" y1="8" y2="8" stroke="#2f2f33" stroke-width="3.5"/><g class="door l1 ${cls}"><line class="gap" x1="10" x2="36" y1="8" y2="8" stroke-width="7"/><line class="leaf" x1="10" x2="36" y1="8" y2="8" stroke-width="3"/><line class="jamb" x1="10" x2="10" y1="3" y2="13"/><line class="jamb" x1="36" x2="36" y1="3" y2="13"/></g></svg>`;
+  function drawSide() {
+    const f = st.sel || st.hover;
+    if (f && F.items.includes(f)) {
+      const ds = doorsOf(f), fa = farOf(f), out = outOf(f), nk = SG.kids(f).length, sz = SG.size(f);
+      const sum = (l) => l.reduce((s, p) => s + p.n, 0);
+      side.innerHTML = `<h2>${SD.refChip(f, SD.short(f))}${SG.isActor(f) ? '<span class="lbl source">actor</span>' : SG.isExternal(f) ? '<span class="lbl source">external</span>' : ""}</h2>
+        <div class="prose small">${esc(SG.summary(f))}</div>
+        <p class="muted sm">${sz.words.toLocaleString()} words in ${sz.entries} entries${nk ? ` · ${nk} rooms inside` : ""}${st.sel ? "" : " · click the room to keep it selected"}</p>
+        ${nk ? `<button class="btn" data-enter="${esc(f)}">Enter this room ›</button>` : ""}${st.sel ? `<button class="btn" data-clear="1">Clear selection</button>` : ""}
+        <h3>Through a door ${SD.label("computed")}</h3><p class="muted sm">${ds.length} rooms share a wall with it · ${sum(ds)} references</p>
+        ${ds.map((p) => row(f, other(p, f), p)).join("") || `<div class="none">${fa.length ? "No connected room ended up next to it." : "The sysdef states no connection between it and the other rooms on this floor."}</div>`}
+        <h3>No shared wall: listed, not drawn</h3><p class="muted sm">${fa.length} rooms · ${sum(fa)} references</p>
+        ${fa.map((p) => row(f, other(p, f), p)).join("") || `<div class="none">${ds.length ? "Every room it connects to on this floor is next door." : "None."}</div>`}
+        ${st.focus !== SG.root ? `<h3>Outside ${esc(SG.name(st.focus))}</h3><p class="muted sm">${out.length} units · ${sum(out.map((o) => o.p))} references</p>${out.map((o) => row(f, o.other, o.p)).join("") || '<div class="none">Nothing in it refers outside, and nothing outside refers to it.</div>'}` : ""}
+        <p class="muted sm" style="margin-top:14px">Bars: <span style="color:var(--door)">■</span> declared in <code>connects_to</code>, <span style="color:#f0b89a">■</span> mentioned in prose. Click a row for the sentences.</p>`;
+      return;
+    }
+    const share = F.refs ? Math.round((100 * F.doorRefs) / F.refs) : 0, base = F.refs ? Math.round((100 * F.baseRefs) / F.refs) : 0;
+    const top = F.far.slice().sort(byN).slice(0, 9);
+    side.innerHTML = `<h2>${st.focus === SG.root ? "The whole building" : "Inside " + SD.refChip(st.focus, SD.short(st.focus))}</h2>
+      ${st.focus === SG.root ? "" : `<div class="prose small">${esc(SG.summary(st.focus))}</div><button class="btn" data-enter="${esc(SG.parent(st.focus))}">‹ Back out to ${esc(SG.name(SG.parent(st.focus)))}</button>`}
+      <h3>How good is this plan? ${SD.label("computed")}</h3>
+      ${F.refs ? `<div class="big">${share}% <span class="muted" style="font-size:13px;font-weight:400">of references use a door</span></div>
+      <div class="meter"><i style="width:${share}%"></i></div>` : ""}
+      ${!F.refs ? `<p class="sm muted">The sysdef states no connections between the rooms on this floor in this layer, so there are no doors to place.</p>` : ""}
+      <p class="sm muted" ${F.refs ? "" : "hidden"}>${F.doorRefs} of ${F.refs} references between these ${F.items.length} rooms run between rooms that share a wall (${F.doors.length} of ${F.pairs.length} connected pairs). With the rooms in the order the sysdef lists them it would be ${base}%.${F.far.length ? " The rest could not be made adjacent on a flat plan: they are listed in each room after “no door to”, never drawn across." : ""}</p>
+      ${F.items.length <= 3 ? `<p class="sm muted">With only ${F.items.length} room${F.items.length === 1 ? "" : "s"} on this floor there is little to arrange: a floor plan says more once there are more units than can all touch each other.</p>` : ""}
+      <h3>Reading the plan</h3>
+      <div class="key">
+        <svg viewBox="0 0 46 16"><rect x="3" y="2" width="40" height="12" fill="rgba(47,91,215,0.16)" stroke="#2f2f33" stroke-width="2.5"/></svg><span>A room is a unit ${SD.label("source")}. Area follows the words written inside it (with a minimum so names fit). Color is the top-level unit it belongs to.</span>
+        ${F.kidRooms ? `<svg viewBox="0 0 46 16"><rect x="3" y="2" width="40" height="12" fill="rgba(255,255,255,0.6)" stroke="#77777d"/></svg><span>Smaller rooms inside are its children, arranged by the same rule.</span>` : ""}
+        ${F.hasExt ? `<svg viewBox="0 0 46 16"><rect x="3" y="2" width="40" height="12" fill="#fff" stroke="#2f2f33" stroke-width="2.5"/><path d="M8 14 L20 2 M16 14 L28 2 M24 14 L36 2 M32 14 L43 3" stroke="rgba(0,0,0,0.18)"/></svg><span>Hatched: an external system.</span>` : ""}
+        ${F.hasActor ? `<svg viewBox="0 0 46 16"><rect x="3" y="2" width="40" height="12" fill="#f6f5f1" stroke="#2f2f33" stroke-width="2.5"/></svg><span>Pale, tagged “actor”: a person or outside party.</span>` : ""}
+        ${F.hasD ? `${keySvg("d")}<span>Door: the two rooms refer to each other, and at least one side declares it. Width follows the number of references.</span>` : ""}
+        ${F.hasM ? `${keySvg("m")}<span>Dashed door: only mentioned in prose, never declared.</span>` : ""}
+      </div>
+      <p class="sm muted">Position: a seeded search over room orders keeps the plan with the most references through doors. Hover a room to see its doors and the rooms it reaches without one; click to keep it${F.doors.length ? "; click a door for its sentences" : ""}${F.items.some((f) => SG.kids(f).length) ? "; “enter ›” goes inside" : ""}.</p>
+      ${F.refs ? `<h3>Strongest connections without a door</h3>` : ""}
+      ${!F.refs ? "" : top.map((p) => `<div class="row" data-link="${esc(p.a)}|${esc(p.b)}" style="grid-template-columns:minmax(0,1fr) 26px"><span class="nm"><span class="sw" style="display:inline-block;background:${SD.color(p.a)}"></span> ${esc(SG.name(p.a))} ⇄ <span class="sw" style="display:inline-block;background:${SD.color(p.b)}"></span> ${esc(SG.name(p.b))}</span><span class="n">${p.n}</span></div>`).join("") || '<div class="none">None: every connection on this floor has a door.</div>'}`;
+  }
+
+  // ---- interaction --------------------------------------------------------------------
+  const url = () => { const p = new URLSearchParams(location.search); p.delete("in"); p.delete("sel"); if (st.focus !== SG.root) p.set("in", st.focus); if (st.sel) p.set("sel", st.sel); history.replaceState(null, "", location.pathname + (p.toString() ? "?" + p : "")); };
+  const enter = (f) => { if (!f || !SG.kids(f).length) return; st.focus = f; st.sel = null; st.hover = null; SG.hideLink(); url(); draw(); };
+  document.addEventListener("click", (ev) => {
+    const en = ev.target.closest("[data-enter]"); if (en) { ev.preventDefault(); ev.stopPropagation(); enter(en.dataset.enter); return; }
+    if (ev.target.closest("[data-clear]")) { st.sel = null; url(); mark(); return; }
+    const lk = ev.target.closest("[data-link]"); if (lk) { const [a, b] = lk.dataset.link.split("|"); SG.showLink(a, b); return; }
+    const door = ev.target.closest(".door"); if (door && door.dataset.a) { SG.showLink(door.dataset.a, door.dataset.b); return; }
+    if (ev.target.closest("a.ref")) return;                       // a name: common.js opens the source panel
+    const room = ev.target.closest(".room");
+    if (room) { st.sel = st.sel === room.dataset.room ? null : room.dataset.room; url(); mark(); }
+    else if (ev.target.closest("#plan, .stage") && st.sel) { st.sel = null; url(); mark(); }
+  });
+  planEl.addEventListener("dblclick", (ev) => { const room = ev.target.closest(".room"); if (room) enter(room.dataset.room); });
+  planEl.addEventListener("mouseover", (ev) => { const room = ev.target.closest(".room"); const f = room ? room.dataset.room : null; if (f !== st.hover) { st.hover = f; if (!st.sel) mark(); } });
+  planEl.addEventListener("mouseleave", () => { st.hover = null; if (!st.sel) mark(); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (st.sel) { st.sel = null; url(); mark(); } else if (st.focus !== SG.root) enter(SG.parent(st.focus)); } });
+  let t; window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(draw, 150); });
+  if (st.sel && !SG.kids(st.focus).includes(st.sel)) st.sel = null;
+  draw();
+})();
+</script>
+</body>
+</html>

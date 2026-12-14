@@ -2,7 +2,7 @@
 
 A work-in-progress language for describing software to coding agents. A person writes down what they want built, at whatever level of detail they care about, and an agent records how it will build it. Programs are trees of small YAML units that are mostly natural language, with just enough structure to name things, reference them and draw them.
 
-This is an early design, currently version 0.3.0. Expect it to change.
+This is an early design, currently version 0.3.1. Expect it to change.
 
 ## What is here
 
@@ -27,12 +27,14 @@ Each example has two trees. `hl/` is the high-level layer, which holds the human
 
 One Go binary. Download it for macOS, Linux or Windows from the [releases page](https://github.com/armandmcqueen/sysdef-lang/releases), or build it with `go build ./cmd/sysdef`.
 
-To cut a release, set `VERSION`, then push the matching tag (`v0.3.0`); the `release` workflow builds every platform with goreleaser and publishes them.
+To cut a release, set `VERSION`, then push the matching tag (`v0.3.1`); the `release` workflow builds every platform with goreleaser and publishes them.
 
 | Command | What it does |
 | --- | --- |
 | `sysdef check <folder>` | Validates field names, fully qualified names and references. Prints counts per layer and any problems, and exits non-zero if there are problems. |
 | `sysdef spine <folder>` | Opens a reader in the browser: the HL as one document, each part opening the FSL unit of the same name in place. Reads the YAML again on every page load. `--port N` picks the port, `--no-open` leaves the browser alone. |
+
+| `sysdef maps <folder>` | Opens pictures of the structure in the browser: which unit owns which, and how the units connect. Takes the same `--port` and `--no-open`. See [Maps](#maps). |
 
 `<folder>` is the folder that holds `hl/` and `fsl/`.
 
@@ -53,6 +55,23 @@ sysdef check examples/openclaw
 sysdef spine examples/openclaw
 ```
 
+## Maps
+
+`sysdef maps <folder>` serves a set of pages that each draw the same two things: the ownership tree, and the connections between units (a `connects_to` entry, or a `[Name]` reference in prose).
+
+Every map shows one layer at a time, chosen with a switch in its top bar: the intent the human wrote (HL) or the implementation the agent wrote (FSL). The two are never blended, because they say different things. Where the FSL names something only the HL defines, such as an external system, that thing still appears so the connection has somewhere to end.
+
+Two views are plain and are the place to start:
+
+| View | What it shows |
+| --- | --- |
+| Neighbourhood | One unit in the center, its owners above, its parts below, what uses it on the left and what it uses on the right, each with the sentence that makes the connection. Click anything to stand there. The picture has the same shape however large the system is. |
+| Ownership tree | Only the tree, until you point at a unit: then everything fades except that unit, the units it is connected to, and one line to each. |
+
+The other views are experiments, kept so you can find out which of them suit your system: nested boxes with bundled wires, a bundle wheel, a transit map, posters at three zoom levels, a wiring schematic, a layer cake, a collapsible matrix, an outline with arcs, an exploded view, a floor plan, flow ribbons, atlas plates, a zoom map, columns with wires, open-in-place boxes, a route finder, a magnifying lens, an impact ripple, a dive, a self-building map, morphing layouts and a physics layout. Some get noisy on a large system and some have little to show on a small one.
+
+Everything on a map comes straight from the YAML. Clicking a connection lists the sentences behind it, and clicking a name opens that unit's text. The pages need no network: the two libraries they use (d3, ISC license, and elkjs, EPL-2.0) are built into the binary, with their licenses in `internal/maps/web/vendor`.
+
 ## Version
 
 The language and the `sysdef` binary share one version, set in the `VERSION` file. `sysdef version` prints it, and a test fails if SPEC.md or this README states a different one.
@@ -61,8 +80,8 @@ The language and the `sysdef` binary share one version, set in the `VERSION` fil
 
 | Command | What it covers |
 | --- | --- |
-| `go test ./...` | The checker (one case per rule), the model, the links check, the reader's server, and the built binary run as a user would run it. Agents are replaced by stand-in scripts, so nothing is spent. Takes about two seconds. |
-| `cd e2e && go test` | The reader page in headless Chrome: folding, the sidebar switches, scroll position, links and their highlighted quotes. Needs Chrome installed. |
+| `go test ./...` | The checker (one case per rule), the model, the links check, the reader's and the maps' servers, and the built binary run as a user would run it. Agents are replaced by stand-in scripts, so nothing is spent. Takes about two seconds. |
+| `cd e2e && go test` | In headless Chrome: the reader page (folding, the sidebar switches, scroll position, links and their highlighted quotes), and every map on three sysdefs in both layers, plus the neighbourhood view and the ownership tree in detail. Needs Chrome installed. |
 
 There is no CI on pull requests: run both by hand before merging (see AGENTS.md). Neither runs a real coding agent; to try one, run `sysdef spine links` on a copy of an example.
 

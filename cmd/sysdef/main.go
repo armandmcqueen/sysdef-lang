@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/armandmcqueen/sysdef-lang/internal/maps"
 	"github.com/armandmcqueen/sysdef-lang/internal/model"
 	"github.com/armandmcqueen/sysdef-lang/internal/spine"
 )
@@ -27,6 +28,11 @@ const usage = `sysdef: tools for the sysdef language
       --model NAME               model for the agent (default: the agent's own)
   sysdef spine links check <folder>
                                  verify every link's quote against the sysdef
+  sysdef maps <folder>           pictures of the structure in a browser: which unit owns
+                                 which and how they connect, one layer at a time (the
+                                 intent in the HL, or the implementation in the FSL).
+                                 Two plain views and a set of experimental ones.
+      --port N, --no-open        as for spine
   sysdef version
 
 <folder> holds the hl/ and fsl/ trees. The links file is <folder>/.sysdef/spine/links.json.
@@ -43,6 +49,8 @@ func main() {
 		err = check(os.Args[2:])
 	case "spine":
 		err = spineCmd(os.Args[2:])
+	case "maps":
+		err = mapsCmd(os.Args[2:])
 	case "version", "--version":
 		fmt.Println(sysdeflang.Version)
 	case "help", "-h", "--help":
@@ -150,6 +158,17 @@ func spineCmd(args []string) error {
 		return err
 	}
 	return spine.Serve(root, *port, !*noOpen)
+}
+
+func mapsCmd(args []string) error {
+	fs := flag.NewFlagSet("maps", flag.ExitOnError)
+	port := fs.Int("port", 0, "port to listen on (0: any free port)")
+	noOpen := fs.Bool("no-open", false, "do not open the browser")
+	root, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	return spine.ServeHandler(maps.Handler(root), root, *port, !*noOpen)
 }
 
 // linksCheck reports what the reader will and will not show from the links file.

@@ -58,6 +58,13 @@ func Handler(root string) http.Handler {
 
 // Serve runs the reader on a local port and blocks until the server stops.
 func Serve(root string, port int, open bool) error {
+	return ServeHandler(Handler(root), root, port, open)
+}
+
+// ServeHandler serves any view of the sysdef at root on a local port: it checks
+// that the sysdef loads, prints the address, optionally opens the browser, and
+// blocks until the server stops.
+func ServeHandler(h http.Handler, root string, port int, open bool) error {
 	if _, err := model.Load(root); err != nil {
 		return err
 	}
@@ -70,7 +77,7 @@ func Serve(root string, port int, open bool) error {
 	if open {
 		openBrowser(url)
 	}
-	return http.Serve(ln, Handler(root))
+	return http.Serve(ln, h)
 }
 
 func openBrowser(url string) {

@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M13 · Continuous zoom map</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  #stage { position: relative; height: calc(100vh - 43px - 34px); overflow: hidden; background: var(--bg); cursor: grab; user-select: none; }
+  #stage.drag { cursor: grabbing; }
+  #svg, #labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #labels { pointer-events: none; overflow: hidden; }
+
+  /* Regions. Geometry zooms; stroke widths and all text stay a constant screen size. */
+  .reg { stroke-width: 1; cursor: zoom-in; }
+  .reg.ext { stroke-dasharray: 5 3; }
+  .reg.hl { stroke-width: 2.2; }
+
+  /* Connections */
+  .ln { fill: none; stroke: #4a5263; stroke-linecap: butt; }
+  .ln.men { stroke-dasharray: 5 4; }
+  .ah { fill: #4a5263; stroke: none; }
+  .hit { fill: none; stroke: transparent; stroke-width: 13; cursor: pointer; }
+  .lk { opacity: 0.72; transition: opacity 150ms; }
+  .lk.new { animation: fadein 260ms ease; }
+  @keyframes fadein { from { opacity: 0; } }
+  .lk:hover { opacity: 1; }
+  .lk:hover .ln { stroke: var(--accent); } .lk:hover .ah { fill: var(--accent); }
+  svg.focus .lk { opacity: 0.06; }
+  svg.focus .lk.on { opacity: 0.95; }
+  svg.focus .lk.on .ln { stroke: #1d2433; } svg.focus .lk.on .ah { fill: #1d2433; }
+
+  /* Labels: HTML on top of the drawing, so they wrap, clip, and never scale. */
+  #labels .nm { position: absolute; left: 0; top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: rgba(251,250,247,0.82); color: var(--ink); pointer-events: auto; cursor: pointer; will-change: transform; }
+  #labels .nm:hover { text-decoration: underline; background: #fff; }
+  #labels .nm.d1 { font-size: 13.5px; font-weight: 650; }
+  #labels .nm.d2 { font-size: 12.5px; font-weight: 600; }
+  #labels .nm.d3 { font-size: 12px; font-weight: 550; }
+  #labels .nm .tag { font-size: 10px; font-weight: 500; color: var(--muted); margin-left: 5px; letter-spacing: 0.02em; }
+  #labels .nm .cnt { font-size: 10.5px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+  #labels .sm { position: absolute; left: 0; top: 0; font-family: var(--serif); font-size: 12.5px; line-height: 17px; color: #33343a; overflow: hidden; will-change: transform; }
+  #labels .sm span { background: rgba(251,250,247,0.78); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 1px 2px; }
+  #labels .ct { font-family: var(--sans); font-size: 11.5px; line-height: 17px; margin-top: 9px; pointer-events: auto; cursor: default; }
+  #labels .ct div { margin-bottom: 4px; } #labels .ct b { font-weight: 600; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 4px; }
+  #labels .ct a.ref { background: rgba(255,255,255,0.75); }
+  #labels .band { position: absolute; left: 0; top: 0; font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+  #labels .edge { position: absolute; left: 0; top: 0; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 6px; border-radius: 8px; background: #1d2433; color: #fff; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+
+  /* Controls, tooltip, bottom strip */
+  #ctl { position: absolute; right: 14px; top: 12px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; z-index: 6; }
+  #ctl .btns { display: flex; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+  #ctl button { border: 0; background: none; padding: 4px 11px; font-size: 14px; color: var(--ink); border-right: 1px solid var(--line); }
+  #ctl button:last-child { border-right: 0; }
+  #ctl button:hover { background: var(--line-soft); }
+  #ladder { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font-size: 11.5px; color: var(--faint); box-shadow: 0 2px 8px rgba(0,0,0,0.06); line-height: 1.55; }
+  #ladder { width: 188px; }
+  #ladder div.on { color: var(--ink); font-weight: 600; }
+  #ladder div::before { content: "○ "; } #ladder div.on::before { content: "● "; color: var(--accent); }
+  #ladder p { margin: 5px 0 0; padding-top: 5px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11px; line-height: 1.45; }
+  #here { position: absolute; left: 14px; top: 10px; z-index: 6; font-size: 12.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 3px 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); cursor: default; }
+  #here span { color: var(--faint); font-size: 11px; margin-right: 4px; } #here a { cursor: pointer; font-weight: 600; color: var(--ink); }
+  #tip { position: absolute; z-index: 8; width: 320px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,0.13); padding: 10px 12px; font-size: 12.5px; pointer-events: none; display: none; }
+  #tip .p { color: var(--faint); font-size: 11px; }
+  #tip h4 { font-size: 14px; margin: 1px 0 4px; display: flex; align-items: center; gap: 6px; }
+  #tip .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  #tip .prose { font-family: var(--serif); font-size: 13px; line-height: 1.4; margin-bottom: 6px; }
+  #tip .row { display: flex; gap: 6px; line-height: 1.5; } #tip .row b { font-weight: 600; flex: none; width: 64px; color: var(--muted); font-size: 11px; padding-top: 1px; }
+  #tip .hint { color: var(--faint); font-size: 11px; margin-top: 6px; border-top: 1px solid var(--line-soft); padding-top: 5px; }
+  #strip { height: 34px; border-top: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; gap: 16px; padding: 0 16px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  #strip [hidden] { display: none !important; }
+  #strip .k { display: inline-flex; align-items: center; gap: 5px; }
+  #strip svg { flex: none; }
+  #strip .grow { flex: 1; }
+  
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="svg"><g id="g-reg"></g><g id="g-top"></g><g id="g-lk"></g><g id="g-hot"></g></svg>
+  <div id="here"></div>
+  <div id="labels"></div>
+  <div id="ctl">
+    <div class="btns"><button id="zin" title="Zoom in ( + )">+</button><button id="zout" title="Zoom out ( − )">−</button><button id="zfit" title="Show the whole system ( 0 )">whole system</button></div>
+    <div id="ladder"><div class="st" data-s="0">top-level units, trunk links</div><div class="st" data-s="1">units inside, split links</div><div class="st" data-s="2">deeper units and contents</div><p id="note"></p><p id="status"></p></div>
+  </div>
+  <div id="tip"></div>
+</div>
+<div id="strip">
+  <span class="k"><svg width="30" height="14"><rect x="1" y="1" width="12" height="12" rx="2" fill="#dfe6f7" stroke="#6d83c4"/><rect x="17" y="3" width="12" height="8" rx="2" fill="#dfe6f7" stroke="#6d83c4"/></svg>region = unit, inside its owner · larger = more words · color = top-level unit</span>
+  <span class="k" id="k-thick"><svg width="34" height="14"><line x1="1" y1="7" x2="27" y2="7" stroke="#4a5263" stroke-width="5"/><polygon points="26,1 34,7 26,13" fill="#4a5263"/></svg>thicker = more references · arrow points at what is used</span>
+  <span class="k" id="k-dash"><svg width="26" height="14"><line x1="1" y1="7" x2="25" y2="7" stroke="#4a5263" stroke-width="1.6" stroke-dasharray="5 4"/></svg>dashed = mentioned in prose only, not declared</span>
+  <span class="grow"></span>
+  <span id="k-none" hidden>this layer states no connections between units</span>
+  <span>hover a region: all its links · click it: zoom there · click a name: source · click a line: its sentences</span>
+</div>
+<script src="vendor/d3.min.js"></script>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M13 · Continuous zoom map", "One map of the whole ownership tree: scroll to zoom and detail appears (units, then split connections, then summaries) while text stays the same size.", ["source", "computed"]);
+
+  const stage = document.getElementById("stage"), svg = d3.select("#svg"), gReg = d3.select("#g-reg"), gLk = d3.select("#g-lk"), gTop = document.getElementById("g-top"), gHot = document.getElementById("g-hot"), here = document.getElementById("here"), labels = document.getElementById("labels"), tip = document.getElementById("tip");
+  const W = stage.clientWidth, H = stage.clientHeight;
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
+  const meas = document.createElement("canvas").getContext("2d");
+  const FONT = { 1: "650 13.5px", 2: "600 12.5px", 3: "550 12px" };
+  const textW = (s, d) => { meas.font = `${FONT[d] || FONT[3]} -apple-system, BlinkMacSystemFont, Inter, "Segoe UI", sans-serif`; return meas.measureText(s).width; };
+
+  // ---------- Layout (computed once, never moves) ----------
+  // Up to three bands: actors on the left, the system's own units in the middle, external
+  // systems on the right; a band the sysdef has nothing for is left out. Inside a band regions are packed largest first; area follows words written
+  // (compressed, with a floor so a short unit still has room for its name).
+  const top = SG.kids(SG.root);
+  const actors = top.filter(SG.isActor), exts = top.filter((f) => !SG.isActor(f) && SG.isExternal(f)), own = top.filter((f) => !SG.isActor(f) && !SG.isExternal(f));
+  const N = {};                                     // fqn -> {f, x0,y0,x1,y1 (world), depth, kids, fit, nameW, el...}
+  const STRETCH = 1.75;                             // lay out in a taller space, then squash: boxes come out wide, which suits labels
+  const val = (f) => Math.pow(Math.max(SG.own(f).words, 140), 0.62);
+  function band(list, x0, y0, x1, y1, equal) {
+    const build = (f) => ({ f, children: SG.kids(f).map(build) });
+    const root = d3.hierarchy({ f: null, children: list.map(build) }).sum((d) => (d.children.length ? 0 : equal ? 1 : val(d.f)));
+    if (!equal) root.sort((a, b) => b.value - a.value);
+    const gap = [22, 6, 2.4], head = [0, 19, 7.5], side = [0, 6, 2.6];
+    d3.treemap().size([x1 - x0, (y1 - y0) * STRETCH]).round(false)
+      .tile(equal ? (n, a, b, c, d) => (n.depth === 0 ? d3.treemapSlice(n, a, b, c, d) : d3.treemapSquarify(n, a, b, c, d)) : d3.treemapSquarify.ratio(1.25))
+      .paddingInner((n) => gap[n.depth] * (n.depth === 0 && equal ? STRETCH : 1))
+      .paddingTop((n) => head[n.depth] * STRETCH).paddingBottom((n) => side[n.depth] * STRETCH)
+      .paddingLeft((n) => side[n.depth]).paddingRight((n) => side[n.depth])(root);
+    root.each((n) => { if (n.data.f) N[n.data.f] = { f: n.data.f, depth: n.depth, x0: x0 + n.x0, x1: x0 + n.x1, y0: y0 + n.y0 / STRETCH, y1: y0 + n.y1 / STRETCH, kids: SG.kids(n.data.f), head: head[n.depth] || 0 }; });
+  }
+  // The first screen shows the top level, or the top two levels when both together are few
+  // enough to read at once (FIRST regions). The map is sized for what the first screen shows
+  // (CELL of screen per region, up to the whole window), so a small sysdef gets a small map.
+  const FIRST = 30, CELL = 400 * 250;
+  const twoLevels = own.length > 0 && own.length + own.reduce((t, f) => t + SG.kids(f).length, 0) <= FIRST;
+  const firstCount = twoLevels ? own.reduce((t, f) => t + Math.max(1, SG.kids(f).length), 0) : own.length;
+  const sideW = (list) => (list.length ? clamp(Math.max(...list.map((f) => textW(SG.name(f), 1))) + 44, 110, 240) : 0);
+  const M = 14, TOPM = 48, GUT = 36, CTLW = 230, CTLH = 178, AW = sideW(actors), EW = sideW(exts);
+  const availW = W - 2 * M - (AW ? AW + GUT : 0) - (EW ? EW + GUT : 0), availH = H - TOPM - M;
+  const shrink = Math.min(1, Math.sqrt((Math.max(1, firstCount) * CELL) / (availW * availH)));
+  const midW = own.length ? availW * shrink : 0, midH = own.length ? availH * shrink : Math.min(availH, 420);
+  const totalW = (AW ? AW + GUT : 0) + midW + (EW ? EW + GUT : 0) - (own.length ? 0 : GUT);
+  const X0 = (W - totalW) / 2, Y0 = TOPM + (availH - midH) / 2, midX = X0 + (AW ? AW + GUT : 0);
+  // A side band is as tall as its regions need, centred on the middle band; the external band
+  // starts lower when it would sit under the zoom controls.
+  const sideBand = (list, x, w, avoidTop) => {
+    if (!list.length) return null;
+    const top = Math.max(Y0, avoidTop), bottom = Math.max(top + 60, Y0 + midH), h = Math.min(bottom - top, list.length * 132);
+    const y = top + (bottom - top - h) / 2; band(list, x, y, x + w, y + h, true); return [x, y];
+  };
+  const bands = [];
+  const aPos = sideBand(actors, X0, AW, 0); if (aPos) bands.push(["actors", ...aPos]);
+  if (own.length) band(own, midX, Y0, midX + midW, Y0 + midH, false);
+  const ex = midX + midW + (own.length ? GUT : 0), ePos = sideBand(exts, ex, EW, ex + EW > W - CTLW ? TOPM + CTLH : 0); if (ePos) bands.push(["external systems", ...ePos]);
+  const nodes = SG.order.filter((f) => N[f]).map((f) => N[f]);
+  for (const n of nodes) {
+    n.name = SG.name(f(n)); n.nameW = textW(n.name, n.depth) + 10; n.ext = SG.isExternal(n.f); n.actor = SG.isActor(n.f);
+    n.tag = n.depth > 1 && n.ext ? "external" : ""; if (n.tag) n.nameW += textW(n.tag, 3) * 0.86 + 6;
+    n.par = N[SG.parent(n.f)] || null; n.summary = SG.summary(n.f); n.color = SD.color(n.f);
+    const c = d3.color(n.color), mix = (t) => `rgb(${[c.r, c.g, c.b].map((v) => Math.round(251 + (v - 251) * t)).join(",")})`;
+    n.fillClosed = mix(n.depth === 1 ? 0.24 : 0.34); n.fillOpen = mix(0.07);
+  }
+  function f(n) { return n.f; }
+  // A region opens when its children are big enough on screen to carry their names:
+  // `fit` is the median child's (space / space its label needs) at zoom 1.
+  for (const n of nodes) if (n.kids.length) {
+    const r = n.kids.map((c) => N[c]).map((c) => Math.min((c.x1 - c.x0) / (c.nameW + 6), (c.y1 - c.y0) / 24)).sort((a, b) => a - b);
+    n.fit = r[Math.floor(r.length / 2)];
+    // ...and never before its owner has settled. A top-level region waits for a first zoom step,
+    // unless the first screen is showing two levels.
+    // A nested region also waits until its header strip is tall enough to hold its name.
+    n.openK = n.par ? Math.max(0.95 / n.fit, Math.max(1, n.par.openK) * 1.6, 17 / n.head) : twoLevels ? Math.min(0.95 / n.fit, 0.85) : Math.max(0.95 / n.fit, 1.3);
+  }
+
+  // ---------- DOM (built once; only attributes change while zooming) ----------
+  for (const n of nodes) {
+    n.rect = gReg.append("rect").attr("class", "reg" + (n.ext ? " ext" : "")).attr("stroke", n.color).datum(n).node();
+    n.nm = document.createElement("div"); n.nm.className = "nm d" + Math.min(n.depth, 3); n.nm.dataset.f = n.f;
+    n.nm.innerHTML = SD.esc(n.name) + (n.tag ? `<span class="tag">${n.tag}</span>` : "") + (n.kids.length ? `<span class="cnt"></span>` : "");
+    n.cnt = n.nm.querySelector(".cnt"); n.nm.title = SD.short(n.f) + " — open its source";
+    n.sm = document.createElement("div"); n.sm.className = "sm"; n.sm.innerHTML = `<span>${SD.esc(n.summary)}</span>`;
+    labels.append(n.sm, n.nm);
+  }
+  const bandEls = bands.map(([t, x, y]) => { const el = document.createElement("div"); el.className = "band"; el.textContent = t; labels.append(el); return { el, x, y }; });
+  const edgeEls = [];
+
+  // The legend and the zoom ladder only name what this sysdef layer actually has.
+  const nested = nodes.some((n) => n.kids.length), deep = nodes.some((n) => n.depth > 1 && n.kids.length);
+  const stEl = (i) => document.querySelector(`#ladder .st[data-s="${i}"]`);
+  if (!nested) { stEl(1).remove(); stEl(2).textContent = "summaries and contents"; document.getElementById("note").textContent = "No unit in this layer has units inside it, so zooming adds each unit's summary and contents but no nested units."; }
+  else if (!deep) stEl(2).textContent = "summaries and contents";
+  if (!document.getElementById("note").textContent) document.getElementById("note").remove();
+  if (!SG.links.length) { document.getElementById("k-thick").hidden = true; document.getElementById("k-dash").hidden = true; document.getElementById("k-none").hidden = false; }
+  else if (!SG.links.some((l) => !l.declared)) document.getElementById("k-dash").hidden = true;
+
+  // ---------- State ----------
+  const MAXL = 36;
+  let obstacles = [];
+  let T = d3.zoomIdentity, hover = null, cutKey = null, pairs = [], raf = 0;
+  const openAmt = (n, k) => (n.kids.length ? clamp((k / n.openK - 1) / 0.1) : 0);
+
+  function rebuildLinks(open) {
+    const cut = SG.cut(open);
+    obstacles = cut.nodes.map((f) => N[f]).filter(Boolean);
+    const old = new Set(pairs.map((p) => p.key));
+    pairs = SG.pairs(cut.links.filter((l) => !l.nested)).map((p) => ({ ...p, key: p.a + "|" + p.b, A: N[p.a], B: N[p.b], declared: (p.ab?.declared || 0) + (p.ba?.declared || 0) })).filter((p) => p.A && p.B);
+    pairs.sort((a, b) => a.n - b.n);
+    gLk.selectAll("g").remove(); gHot.replaceChildren(); laneNo = 0;
+    for (const p of pairs) {
+      const g = gLk.append("g").attr("class", "lk" + (old.has(p.key) ? "" : " new")).datum(p);
+      p.w = Math.min(9, 0.9 + 1.05 * Math.sqrt(p.n));
+      p.ln = g.append("path").attr("class", "ln" + (p.declared ? "" : " men")).attr("stroke-width", p.w).node();
+      p.h1 = p.ab ? g.append("polygon").attr("class", "ah").node() : null;   // arrowhead at b (a uses b)
+      p.h0 = p.ba ? g.append("polygon").attr("class", "ah").node() : null;   // arrowhead at a (b uses a)
+      p.hit = g.append("path").attr("class", "hit").node();
+      g.append("title").text(`${SD.short(p.a)} ⇄ ${SD.short(p.b)}: ${p.n} reference${p.n > 1 ? "s" : ""} (${p.declared} declared, ${p.n - p.declared} mentioned). Click for the sentences.`);
+      p.g = g.node();
+    }
+  }
+
+  // Clip the segment c→o to the border of the box around c (so lines start at walls).
+  function wall(b, ox, oy) {
+    const cx = (b.sx0 + b.sx1) / 2, cy = (b.sy0 + b.sy1) / 2, dx = ox - cx, dy = oy - cy;
+    if (!dx && !dy) return [cx, cy];
+    const t = Math.min(dx ? (b.sx1 - b.sx0) / 2 / Math.abs(dx) : Infinity, dy ? (b.sy1 - b.sy0) / 2 / Math.abs(dy) : Infinity);
+    return [cx + dx * Math.min(t, 1), cy + dy * Math.min(t, 1)];
+  }
+  // ---------- Routing: shortest path that crosses no region other than the link's two ends ----------
+  // Corners of the other regions (pushed out into the gap around them) are the only turning
+  // points, so a detour runs along the gaps between regions. Each link takes its own lane.
+  const GAP = [22, 6, 2.4];
+  function segHits(ax, ay, bx, by, r) {
+    let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
+    const tests = [[-dx, ax - r[0]], [dx, r[2] - ax], [-dy, ay - r[1]], [dy, r[3] - ay]];
+    for (const [pp, q] of tests) {
+      if (pp === 0) { if (q <= 0) return false; }
+      else { const t = q / pp; if (pp < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; } }
+    }
+    return t1 - t0 > 1e-9;
+  }
+  const worldAnchor = (n) => (n.o >= 0.5 ? [n.x0 + Math.min(40, (n.x1 - n.x0) * 0.1), n.y0 + n.head * 0.5] : [(n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2]);
+  let laneNo = 0;
+  function route(p) {
+    const i = laneNo++, lane = [0.5, 0.28, 0.72, 0.39, 0.61][i % 5], lane2 = [0.5, 0.72, 0.28, 0.61, 0.39][(i * 2 + 1) % 5];
+    // Each link aims at its own spot inside a region, so several ends on one wall do not pile up.
+    const aim = (n) => { const c = worldAnchor(n); return n.o >= 0.5 ? c : [c[0] + (lane - 0.5) * 0.7 * (n.x1 - n.x0), c[1] + (lane2 - 0.5) * 0.7 * (n.y1 - n.y0)]; };
+    const a = aim(p.A), b = aim(p.B);
+    const bx0 = Math.min(a[0], b[0]) - 160, bx1 = Math.max(a[0], b[0]) + 160, by0 = Math.min(a[1], b[1]) - 160, by1 = Math.max(a[1], b[1]) + 160;
+    const obs = obstacles.filter((n) => n !== p.A && n !== p.B && n.x1 > bx0 && n.x0 < bx1 && n.y1 > by0 && n.y0 < by1);
+    const rects = obs.map((n) => { const m = GAP[n.depth - 1] * 0.1; return [n.x0 - m, n.y0 - m, n.x1 + m, n.y1 + m]; });
+    const clear = (u, v) => !rects.some((r) => segHits(u[0], u[1], v[0], v[1], r));
+    // 1. Two closed regions that face each other with nothing between: a short straight bridge.
+    const A = p.A, B = p.B;
+    if (A.o < 0.5 && B.o < 0.5) {
+      const span = (lo0, hi0, lo1, hi1) => { const lo = Math.max(lo0, lo1), hi = Math.min(hi0, hi1); return hi - lo >= 24 ? (lo + hi) / 2 + (lane - 0.5) * Math.min(hi - lo - 20, 90) : null; };
+      const x = span(A.x0, A.x1, B.x0, B.x1), y = span(A.y0, A.y1, B.y0, B.y1);
+      let br = null;
+      if (x != null) br = A.y1 <= B.y0 ? [[x, A.y1], [x, B.y0]] : [[x, A.y0], [x, B.y1]];
+      else if (y != null) br = A.x1 <= B.x0 ? [[A.x1, y], [B.x0, y]] : [[A.x0, y], [B.x1, y]];
+      if (br && clear(br[0], br[1])) { br.exact = true; return br; }
+    }
+    // 2. A straight line between the two, when it crosses nothing else.
+    if (clear(a, b)) return [a, b];
+    // 3. A short way round through the gaps; if the detour would be long, fly straight over.
+    const P = [a, b];
+    for (const n of [...obs, p.A, p.B]) { if (n.o >= 0.5) continue; const m = GAP[n.depth - 1] * lane; P.push([n.x0 - m, n.y0 - m], [n.x1 + m, n.y0 - m], [n.x1 + m, n.y1 + m], [n.x0 - m, n.y1 + m]); }
+    const V = P.length, dist = new Array(V).fill(Infinity), prev = new Array(V).fill(-1), done = new Array(V).fill(false);
+    dist[0] = 0;
+    for (;;) {                                           // Dijkstra; visibility is tested only when needed
+      let u = -1; for (let i = 0; i < V; i++) if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
+      if (u < 0 || dist[u] === Infinity || u === 1) break;
+      done[u] = true;
+      for (let v = 0; v < V; v++) {
+        if (done[v]) continue;
+        const c = dist[u] + Math.hypot(P[u][0] - P[v][0], P[u][1] - P[v][1]) + 6;   // + a small cost per bend
+        if (c < dist[v] && clear(P[u], P[v])) { dist[v] = c; prev[v] = u; }
+      }
+    }
+    const out = []; for (let v = 1; v >= 0; v = prev[v]) out.unshift(P[v]);
+    let len = 0; for (let i = 1; i < out.length; i++) len += Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]);
+    if (prev[1] < 0 || out.length > 4 || len > 1.22 * Math.hypot(a[0] - b[0], a[1] - b[1])) return [a, b];
+    return out;
+  }
+  // Where the segment from p (inside box b) towards o leaves the box.
+  function exit(b, p, o) {
+    const dx = o[0] - p[0], dy = o[1] - p[1];
+    const t = Math.min(dx > 0 ? (b.sx1 - p[0]) / dx : dx < 0 ? (b.sx0 - p[0]) / dx : Infinity, dy > 0 ? (b.sy1 - p[1]) / dy : dy < 0 ? (b.sy0 - p[1]) / dy : Infinity, 1);
+    return [p[0] + dx * Math.max(t, 0), p[1] + dy * Math.max(t, 0)];
+  }
+  const anchor = (n) => (n.o >= 0.5 ? [n.lx + Math.min(n.nameW, n.sx1 - n.sx0) / 2, n.ly + 9] : [(n.sx0 + n.sx1) / 2, (n.sy0 + n.sy1) / 2]);
+  const head = (el, x, y, ux, uy, s) => el.setAttribute("points", `${x},${y} ${x - ux * s - uy * s * 0.55},${y - uy * s + ux * s * 0.55} ${x - ux * s + uy * s * 0.55},${y - uy * s - ux * s * 0.55}`);
+
+  function draw() {
+    raf = 0;
+    const { x: tx, y: ty, k } = T;
+    // Pass 1: where is every region on screen and how open is it.
+    const open = new Set();
+    let nVis = 0, nOpen = 0, nSum = 0, nCt = 0;
+    for (const n of nodes) {
+      n.o = openAmt(n, k);
+      n.a = n.par ? n.par.a * n.par.o : 1;                    // children fade in as their parent opens
+      if (n.o >= 0.5 && (!n.par || open.has(n.par.f))) open.add(n.f);
+      n.sx0 = n.x0 * k + tx; n.sx1 = n.x1 * k + tx; n.sy0 = n.y0 * k + ty; n.sy1 = n.y1 * k + ty;
+      n.on = n.a > 0.02 && n.sx1 > 0 && n.sx0 < W && n.sy1 > 0 && n.sy0 < H;
+      const w = n.sx1 - n.sx0, h = n.sy1 - n.sy0;
+      // Summary appears when a closed region has room for a few lines of text.
+      n.u = n.summary ? clamp(Math.min((w - 205) / 12, (h - 70) / 8)) * (1 - clamp(n.o * 2.5)) : 0;
+      // The name slides to the header early in the opening, before the children's names show.
+      const up = clamp(n.u * 3), hdr = Math.max(18, n.head * k), oq = clamp(n.o * 4);
+      n.lx = lerp(lerp(n.sx0 + (w - Math.min(n.nameW, w - 6)) / 2, n.sx0 + 6, up), n.sx0 + 5, oq);
+      n.ly = lerp(lerp(n.sy0 + h / 2 - 9, n.sy0 + 7, up), n.sy0 + Math.max(1, (hdr - 18) / 2), oq);
+    }
+    const key = [...open].join(",");
+    if (key !== cutKey) { cutKey = key; rebuildLinks(open); }
+
+    // Pass 2: regions and their labels.
+    for (const n of nodes) {
+      const r = n.rect, w = n.sx1 - n.sx0, h = n.sy1 - n.sy0;
+      if (!n.on) { r.style.display = "none"; n.nm.style.display = "none"; n.sm.style.display = "none"; continue; }
+      nVis++; if (n.o >= 0.5) nOpen++;
+      r.style.display = ""; r.setAttribute("x", n.sx0); r.setAttribute("y", n.sy0); r.setAttribute("width", w); r.setAttribute("height", h);
+      r.setAttribute("rx", n.actor ? Math.min(18, h / 2) : Math.min(6, w / 6, h / 6));
+      // Closed regions sit above the connections (a line passing under an unrelated region shows
+      // only faintly); an opened region drops below them, so links between its children are crisp.
+      const isOpen = n.o >= 0.5, layer = isOpen ? gReg.node() : gTop;
+      if (r.parentNode !== layer) layer.appendChild(r);
+      r.setAttribute("fill", isOpen ? n.fillOpen : n.fillClosed); r.setAttribute("fill-opacity", 1);
+      r.style.opacity = n.a; r.setAttribute("stroke-opacity", lerp(0.8, 0.5, n.o));
+      const u = clamp((n.u - 0.4) / 0.6), lx = n.lx, ly = n.ly;
+      if (w < 30 || h < 15 || n.a < 0.4) n.nm.style.display = "none";
+      else {
+        n.nm.style.display = ""; n.nm.style.maxWidth = w - 6 + "px"; n.nm.style.opacity = clamp((n.a - 0.4) / 0.5);
+        n.nm.style.transform = `translate(${lx}px,${ly}px)`;
+        if (n.cnt) n.cnt.textContent = n.o < 0.5 && w > n.nameW + 54 ? n.kids.length + " inside" : "";
+      }
+      if (u > 0.03) {
+        nSum++;
+        const lines = Math.max(1, Math.floor((h - 36) / 17));
+        n.sm.style.display = ""; n.sm.style.opacity = u * clamp((n.a - 0.5) / 0.5); n.sm.style.width = w - 18 + "px"; n.sm.style.height = lines * 17 + "px";
+        const big = w > 250 && h > 150 && !n.kids.length;
+        if (big && !n.ct) {
+          const rec = SD.rec(n.f) || {}, KINDS = [["behavior", "behaviors"], ["must", "must"], ["must_not", "must not"], ["data", "data"], ["config", "settings"]];
+          const rows = KINDS.filter(([key]) => rec[key]?.length).map(([key, lab]) => `<div><b>${lab} ${rec[key].length}</b> ${rec[key].map((x) => SD.refChip(x, SD.E[x]?.name || x.split(".").pop())).join(" ")}</div>`).join("");
+          n.ct = document.createElement("div"); n.ct.className = "ct"; n.ct.innerHTML = rows || "<div><b>no entries of its own</b></div>"; n.sm.appendChild(n.ct);
+        }
+        if (n.ct) n.ct.style.display = big ? "" : "none";
+        if (big) nCt++;
+        n.sm.style.transform = `translate(${n.sx0 + 9}px,${n.sy0 + 29}px)`;
+      } else n.sm.style.display = "none";
+    }
+    for (const b of bandEls) b.el.style.transform = `translate(${b.x * k + tx}px,${b.y * k + ty - 19}px)`;
+
+    // Pass 3: connections. Like roads on a map, thin ones wait until their ends are big on
+    // screen; hovering a region shows all of its connections regardless.
+    let nDrawn = 0, nHl = 0, nView = 0, ei = 0;
+    const H_ = hover && N[hover], edgeBy = new Map();
+    const inView = (c) => c[0] > 0 && c[0] < W && c[1] > 0 && c[1] < H;
+    // Like roads on a map: of the connections with both ends in view, draw the ones with at
+    // least `need` references, where `need` is the lowest bar that leaves at most MAXL lines.
+    const cnt = [];
+    for (const p of pairs) { p.ca = anchor(p.A); p.cb = anchor(p.B); p.inv = p.A.a > 0.3 && p.B.a > 0.3 && inView(p.ca) && inView(p.cb); if (p.inv) { nView++; cnt[p.n] = (cnt[p.n] || 0) + 1; } }
+    let need = 1; for (let t = cnt.length - 1, acc = 0; t >= 1; t--) { acc += cnt[t] || 0; if (acc > MAXL) { need = t + 1; break; } }
+    for (const p of pairs) {
+      const A = p.A, B = p.B;
+      const hl = H_ && (SG.within(p.a, hover) !== SG.within(p.b, hover));
+      const ca = p.ca, cb = p.cb;
+      // Unhovered, a connection is drawn only when both ends are in view: no lines to nowhere.
+      const vis = hl ? A.a > 0.3 && B.a > 0.3 && (A.on || B.on) : p.inv && p.n >= need;
+      if (!vis) { p.g.style.display = "none"; continue; }
+      nDrawn++; if (hl) nHl++; p.g.style.display = ""; p.g.classList.toggle("on", !!hl);
+      const lay = hl ? gHot : gLk.node(); if (p.g.parentNode !== lay) lay.appendChild(p.g);
+      // The route is found once per level in map coordinates (it goes around every region
+      // that is not one of its two ends), then placed on screen and trimmed at the walls.
+      if (!p.route) p.route = route(p);
+      const pts = p.route.map(([x, y]) => [x * k + tx, y * k + ty]), L = pts.length;
+      if (p.route.exact) {                               // a bridge: let both ends reach a little into the regions so shaft and heads show
+        const dx = pts[1][0] - pts[0][0], dy = pts[1][1] - pts[0][1], l = Math.hypot(dx, dy) || 1, e = Math.max(0, (46 - l) / 2);
+        pts[0] = [pts[0][0] - (dx / l) * e, pts[0][1] - (dy / l) * e]; pts[1] = [pts[1][0] + (dx / l) * e, pts[1][1] + (dy / l) * e];
+      } else {
+        pts[0] = A.o >= 0.5 ? ca : exit(A, pts[0], pts[1]);
+        pts[L - 1] = B.o >= 0.5 ? cb : exit(B, pts[L - 1], pts[L - 2]);
+      }
+      const [x1, y1] = pts[0], [x2, y2] = pts[L - 1];
+      const s = 6 + p.w * 1.3;
+      const unit = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l, l]; };
+      const u2 = unit(pts[L - 2], pts[L - 1]), u1 = unit(pts[1], pts[0]);
+      if (p.h1) head(p.h1, x2, y2, u2[0], u2[1], s);
+      if (p.h0) head(p.h0, x1, y1, u1[0], u1[1], s);
+      if (p.h1) pts[L - 1] = [x2 - u2[0] * Math.min(s * 0.8, u2[2] * 0.6), y2 - u2[1] * Math.min(s * 0.8, u2[2] * 0.6)];
+      if (p.h0) pts[0] = [x1 - u1[0] * Math.min(s * 0.8, u1[2] * 0.6), y1 - u1[1] * Math.min(s * 0.8, u1[2] * 0.6)];
+      let d = `M${pts[0][0]},${pts[0][1]}`;
+      for (let i = 1; i < L - 1; i++) {                  // rounded corners
+        const a = unit(pts[i], pts[i - 1]), b = unit(pts[i], pts[i + 1]), r = Math.min(14, a[2] / 2, b[2] / 2);
+        d += `L${pts[i][0] + a[0] * r},${pts[i][1] + a[1] * r}Q${pts[i][0]},${pts[i][1]} ${pts[i][0] + b[0] * r},${pts[i][1] + b[1] * r}`;
+      }
+      d += `L${pts[L - 1][0]},${pts[L - 1][1]}`;
+      p.ln.setAttribute("d", d); p.hit.setAttribute("d", d);
+      // A highlighted connection that runs off screen gets a name where it leaves.
+      if (hl) {
+        const inH = SG.within(p.a, hover), far = inH ? B : A, fx = inH ? x2 : x1, fy = inH ? y2 : y1, nx = inH ? x1 : x2, ny = inH ? y1 : y2;
+        if (fx < 0 || fx > W || fy < 0 || fy > H) {
+          let t = 1; const ddx = fx - nx, ddy = fy - ny;
+          if (ddx > 0) t = Math.min(t, (W - 70 - nx) / ddx); if (ddx < 0) t = Math.min(t, (70 - nx) / ddx);
+          if (ddy > 0) t = Math.min(t, (H - 16 - ny) / ddy); if (ddy < 0) t = Math.min(t, (16 - ny) / ddy);
+          if (t > 0 && edgeBy.has(far.f)) { const el = edgeBy.get(far.f); el._n += p.n; el.textContent = SD.short(far.f) + " · " + el._n; }
+          else if (t > 0) {
+            const el = edgeEls[ei] || (edgeEls[ei] = labels.appendChild(Object.assign(document.createElement("div"), { className: "edge" })));
+            ei++; edgeBy.set(far.f, el); el._n = p.n; el.style.display = ""; el.textContent = SD.short(far.f) + " · " + p.n; el.dataset.go = far.f; el._y = ny + ddy * t - 8; el._x = nx + ddx * t;
+          }
+        }
+      }
+    }
+    // Keep edge names from stacking on each other.
+    const placed = [];
+    for (let i = 0; i < edgeEls.length; i++) {
+      const el = edgeEls[i]; if (i >= ei) { el.style.display = "none"; continue; }
+      const w = el.offsetWidth; let x = clamp(el._x - w / 2, 4, W - w - 4), y = el._y, tries = 0;
+      while (tries++ < 40 && placed.some((q) => x < q.x + q.w + 4 && x + w + 4 > q.x && Math.abs(y - q.y) < 18)) y += y > H / 2 ? -18 : 18;
+      placed.push({ x, y, w }); el.style.transform = `translate(${x}px,${y}px)`;
+    }
+    svg.classed("focus", !!H_);
+    // Where am I: the deepest region under the middle of the view.
+    let at = null; for (const n of nodes) if (n.a > 0.5 && n.sx0 <= W / 2 && n.sx1 >= W / 2 && n.sy0 <= H / 2 && n.sy1 >= H / 2 && (n.sx1 - n.sx0 > W * 0.45 || n.sy1 - n.sy0 > H * 0.45)) at = n;
+    const crumb = [SG.root, ...(at ? SG.path(at.f).slice(1) : [])].map((x) => `<a data-go="${SD.esc(x)}">${SD.esc(SG.name(x))}</a>`).join(" › ");
+    if (here._h !== crumb) { here._h = crumb; here.innerHTML = '<span>middle of view</span> ' + crumb; }
+    for (const n of nodes) n.rect.classList.toggle("hl", n.f === hover);
+    const stageNo = nCt || nodes.some((n) => n.on && n.depth > 1 && n.o >= 0.5) ? 2 : nOpen > 0 && nested ? 1 : 0;
+    document.querySelectorAll("#ladder .st").forEach((d) => d.classList.toggle("on", +d.dataset.s === stageNo));
+    document.getElementById("status").innerHTML = `zoom ${k.toFixed(1)}× · ${nVis} regions in view<br>` + (H_ ? (nHl ? `all ${nHl} link${nHl > 1 ? "s" : ""} of ${SD.esc(N[hover].name)}` : `${SD.esc(N[hover].name)} has no links at this level`) : need > 1 ? `links with ≥ ${need} references: ${nDrawn} of ${nView} in view` : nView ? `all ${nView} link${nView > 1 ? "s" : ""} in view` : "no links in view");
+  }
+  const redraw = () => { if (!raf) raf = requestAnimationFrame(draw); };
+
+  // ---------- Zoom ----------
+  const zoom = d3.zoom().scaleExtent([0.85, 30]).translateExtent([[-W * 0.25, -H * 0.25], [W * 1.25, H * 1.25]])
+    .on("start", () => stage.classList.add("drag"))
+    .on("zoom", (ev) => { T = ev.transform; hideTip(); redraw(); })
+    .on("end", () => { stage.classList.remove("drag"); const c = T.invert([W / 2, H / 2]); const q = new URLSearchParams(location.search); q.delete("focus"); q.delete("hl"); q.delete("v"); if (Math.abs(T.k - 1) > 0.01 || Math.abs(T.x) > 1 || Math.abs(T.y) > 1) q.set("v", `${c[0].toFixed(0)},${c[1].toFixed(0)},${T.k.toFixed(2)}`); history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q.toString().replace(/%2C/g, ",") : "")); });
+  const sel = d3.select(stage).call(zoom).on("dblclick.zoom", null);
+  const view = (cx, cy, k) => d3.zoomIdentity.translate(W / 2 - cx * k, H / 2 - cy * k).scale(k);
+  const fitNode = (n) => { let k = Math.min((W - 120) / (n.x1 - n.x0), (H - 90) / (n.y1 - n.y0), n.kids.length ? 30 : Math.max(1, 520 / (n.x1 - n.x0)), 30); if (n.kids.length) k = Math.min(30, Math.max(k, n.openK * 1.12)); /* far enough in that the region is open */ return view((n.x0 + n.x1) / 2, (n.y0 + n.y1) / 2, k); };
+  const go = (t, ms = 650) => sel.transition().duration(ms).call(zoom.transform, t);
+  document.getElementById("zin").onclick = () => sel.transition().duration(300).call(zoom.scaleBy, 1.6);
+  document.getElementById("zout").onclick = () => sel.transition().duration(300).call(zoom.scaleBy, 1 / 1.6);
+  document.getElementById("zfit").onclick = () => go(d3.zoomIdentity);
+  document.addEventListener("keydown", (ev) => { if (ev.target.closest("input")) return; if (ev.key === "+" || ev.key === "=") document.getElementById("zin").click(); if (ev.key === "-") document.getElementById("zout").click(); if (ev.key === "0") document.getElementById("zfit").click(); if (ev.key === "Escape") { SG.hideLink(); } });
+
+  // ---------- Interaction ----------
+  function showTip(n, ev) {
+    const out = new Map(), inn = new Map();        // other ends, at the level currently drawn
+    for (const p of pairs) {
+      const ia = SG.within(p.a, n.f), ib = SG.within(p.b, n.f); if (ia === ib) continue;
+      const other = ia ? p.b : p.a, uses = ia ? p.ab : p.ba, used = ia ? p.ba : p.ab;
+      if (uses) out.set(other, (out.get(other) || 0) + uses.n); if (used) inn.set(other, (inn.get(other) || 0) + used.n);
+    }
+    const list = (m) => { const a = [...m].sort((x, y) => y[1] - x[1]); return a.length ? a.slice(0, 7).map(([f, c]) => `${SD.esc(SD.short(f))} <span style="color:var(--faint)">${c}</span>`).join(" · ") + (a.length > 7 ? ` · +${a.length - 7} more` : "") : '<span style="color:var(--faint)">none stated</span>'; };
+    const sz = SG.size(n.f);
+    tip.innerHTML = `<div class="p">${SD.esc(SG.path(n.f).slice(0, -1).map(SG.name).join(" › "))}</div><h4><span class="sw" style="background:${n.color}"></span>${SD.esc(n.name)}${n.tag ? ` <span class="p">${n.tag}</span>` : ""}</h4>` +
+      (n.summary ? `<div class="prose">${SD.esc(n.summary)}</div>` : "") +
+      `<div class="row"><b>uses</b><span>${list(out)}</span></div><div class="row"><b>used by</b><span>${list(inn)}</span></div>` +
+      `<div class="hint">${n.kids.length ? n.kids.length + " units inside · " : ""}${sz.words.toLocaleString()} words written · click to zoom here · click the name for its source</div>`;
+    tip.style.display = "block";
+    const r = stage.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, th = tip.offsetHeight;
+    tip.style.left = (x + 340 > W ? x - 336 : x + 16) + "px"; tip.style.top = clamp(y + 14 + th > H ? y - th - 10 : y + 14, 4, H - th - 4) + "px";
+  }
+  function hideTip() { tip.style.display = "none"; }
+  const setHover = (f) => { if (hover !== f) { hover = f; redraw(); } };
+  // Regions and connections move between svg layers as they open or light up, so listen on the svg.
+  const regOf = (ev) => (ev.target.classList?.contains("reg") ? d3.select(ev.target).datum() : null);
+  svg.on("mousemove", (ev) => { if (ev.buttons) return; const n = regOf(ev); if (n) { setHover(n.f); showTip(n, ev); } else { hideTip(); if (!ev.target.closest?.(".lk")) setHover(null); } })
+     .on("mouseleave", () => { setHover(null); hideTip(); })
+     .on("click", (ev) => {
+       if (ev.defaultPrevented) return;
+       const lk = ev.target.closest?.(".lk"); if (lk) { const p = d3.select(lk).datum(); SG.showLink(p.a, p.b); return; }
+       const n = regOf(ev); if (n) { hideTip(); go(fitNode(n)); }
+     });
+  here.addEventListener("click", (ev) => { const a = ev.target.closest("a"); if (a) go(a.dataset.go === SG.root ? d3.zoomIdentity : fitNode(N[a.dataset.go])); });
+  labels.addEventListener("click", (ev) => {
+    const e = ev.target.closest(".edge"); if (e) { go(fitNode(N[SG.parent(e.dataset.go) !== SG.root ? SG.parent(e.dataset.go) : e.dataset.go])); return; }
+    const nm = ev.target.closest(".nm"); if (nm) SD.panel.open(nm.dataset.f);
+  });
+  labels.addEventListener("mousemove", (ev) => { const nm = ev.target.closest(".nm"); if (nm) { setHover(nm.dataset.f); hideTip(); } });
+  SD.wire();
+
+  // ---------- Initial view from the URL: ?v=cx,cy,k  ?focus=FQN  ?hl=FQN ----------
+  const q = new URLSearchParams(location.search);
+  let t0 = d3.zoomIdentity;
+  if (q.get("focus") && N[q.get("focus")]) t0 = fitNode(N[q.get("focus")]);
+  else if (q.get("v")) { const [cx, cy, k] = q.get("v").split(",").map(Number); if (k) t0 = view(cx, cy, k); }
+  if (q.get("hl") && N[q.get("hl")]) hover = q.get("hl");
+  sel.call(zoom.transform, t0);
+  draw();
+  window.__m13 = { N, go, fitNode, setHover, get pairs() { return pairs; } };
+})();
+</script>
+</body>
+</html>

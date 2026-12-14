@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M20 · Impact ripple</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  /* Hop colors. One ramp per direction, so the direction switch is visible at a glance. */
+  body.dir-in  { --h0: #1d1d1f; --h1: #b93a0a; --h2: #ee8433; --h3: #f6bd76; --h4: #fadfb3; --h5: #fdf1dc; }
+  body.dir-out { --h0: #1d1d1f; --h1: #1d4eb5; --h2: #5a8de0; --h3: #9dbdef; --h4: #cfdff7; --h5: #e8f0fb; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 348px; height: calc(100vh - 43px); }
+  .mapwrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .legend { display: flex; align-items: center; gap: 14px; padding: 6px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .legend .sw { display: inline-block; min-width: 18px; height: 16px; line-height: 16px; border-radius: 3px; text-align: center; font-size: 10.5px; font-weight: 650; margin-right: 3px; vertical-align: middle; padding: 0 4px; }
+  .legend .grp { display: inline-flex; align-items: center; gap: 3px; }
+
+  /* The map: every unit is one row, in a panel per top-level unit. It never moves. */
+  #map { position: relative; flex: 1; min-height: 0; display: flex; justify-content: safe center; gap: 10px; padding: 10px 12px; overflow: auto; }
+  .col { flex: 1 1 0; min-width: 0; max-width: 300px; display: flex; flex-direction: column; gap: var(--gap, 7px); }
+  .pn { border: 1px solid var(--line); border-left: 3px solid var(--sub); border-radius: 5px; background: var(--panel); padding: 2px 3px 3px; }
+  .pn.ext { border-style: dashed; border-left-style: solid; background: transparent; }
+  .u { display: flex; align-items: center; gap: 5px; height: var(--rh, 19px); padding: 0 4px 0 5px; border-radius: 3px; cursor: pointer; font-size: 11.5px; color: #55555b; white-space: nowrap; position: relative; transition: background-color 260ms ease, color 260ms ease; }
+  .u .nm { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .u.top { font-weight: 650; font-size: 12px; color: var(--ink); }
+  .u.d2 { padding-left: 15px; }
+  .u.d3 { padding-left: 27px; }
+  .u .tag { font-size: 10px; font-weight: 500; color: var(--faint); flex: none; }
+  .u .hop { flex: none; font-size: 10px; font-weight: 700; min-width: 15px; text-align: center; border-radius: 3px; background: rgba(255,255,255,0.75); color: #1d1d1f; line-height: 14px; display: none; }
+  .u:hover { outline: 1.5px solid var(--ink); outline-offset: -1px; }
+  .u[data-hop] .hop { display: block; }
+  .u[data-hop="0"] { background: var(--h0); color: #fff; }
+  .u[data-hop="1"] { background: var(--h1); color: #fff; }
+  .u[data-hop="2"] { background: var(--h2); color: #1d1d1f; }
+  .u[data-hop="3"] { background: var(--h3); color: #1d1d1f; }
+  .u[data-hop="4"] { background: var(--h4); color: #1d1d1f; }
+  .u[data-hop="5"] { background: var(--h5); color: #1d1d1f; }
+  .u[data-hop] .tag { color: inherit; opacity: 0.75; }
+  .u.sel { box-shadow: inset 0 0 0 1.5px #fff; outline: 2px solid var(--h0); outline-offset: 0; z-index: 2; }
+  .u.pulse { animation: pulse 620ms ease-out; }
+  @keyframes pulse { 0% { transform: scale(1.0); filter: brightness(1.5); } 35% { transform: scale(1.045); } 100% { transform: scale(1); filter: none; } }
+  .u.dim { opacity: 0.35; }
+  .u.onpath { outline: 2px solid var(--ink); outline-offset: -1px; opacity: 1; }
+  #wires { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 3; overflow: visible; }
+  #wires path { fill: none; stroke-linecap: round; }
+  #wires path.flash { stroke-width: 1.4; opacity: 0; animation: flash 900ms ease-out; }
+  @keyframes flash { 0% { opacity: 0.85; } 60% { opacity: 0.45; } 100% { opacity: 0; } }
+  #wires path.path { stroke: var(--ink); stroke-width: 2.2; }
+  #wires path.path.mentioned { stroke-dasharray: 5 4; }
+  #tip { position: fixed; z-index: 40; background: #1d1d1f; color: #fff; font-size: 12px; padding: 5px 9px; border-radius: 5px; pointer-events: none; display: none; max-width: 460px; line-height: 1.4; }
+  #tip .c { opacity: 0.7; }
+
+  /* Side: controls, the per-ring counts, then the list of each ring. */
+  aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .ctl { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+  .ctl .from { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+  .ctl .who { font-size: 17px; font-weight: 650; margin: 1px 0 2px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .ctl .who .src { font-size: 11.5px; font-weight: 500; }
+  .ctl .sum { font-size: 13px; color: #44444a; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .seg { display: flex; margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { flex: 1; border: 0; background: var(--bg); padding: 5px 4px; font-size: 12.5px; color: var(--muted); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--h1); color: #fff; font-weight: 600; }
+  .row2 { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 12.5px; color: var(--muted); }
+  .row2 button { white-space: nowrap; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; padding: 2px 9px; color: var(--ink); font-size: 12.5px; }
+  .row2 button:disabled { opacity: 0.35; cursor: default; }
+  .row2 .hn { font-weight: 700; color: var(--ink); min-width: 52px; text-align: center; }
+  .row2 label { margin-left: auto; display: flex; align-items: center; gap: 4px; cursor: pointer; }
+
+  .rings { padding: 10px 14px 10px; border-bottom: 1px solid var(--line); }
+  .rings h4 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 5px; display: flex; gap: 6px; align-items: center; }
+  .rg { display: grid; grid-template-columns: 50px 1fr 92px; align-items: center; gap: 8px; font-size: 12px; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+  .rg:hover { background: var(--line-soft); }
+  .rg .bar { height: 12px; background: var(--line-soft); border-radius: 2px; overflow: hidden; }
+  .rg .bar i { display: block; height: 100%; border-radius: 2px; }
+  .rg .cum { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rg.off .lb, .rg.off .cum { color: var(--faint); }
+  .rg.off .bar i { background: repeating-linear-gradient(135deg, #cfccc4 0 3px, #e9e6df 3px 6px) !important; }
+  .rg.stop { background: var(--line-soft); font-weight: 600; }
+  .rings .note { font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+
+  #lists { flex: 1; overflow: auto; padding: 4px 14px 40px; }
+  #lists h5 { font-size: 12px; margin: 12px 0 4px; display: flex; align-items: center; gap: 6px; position: sticky; top: 0; background: var(--panel); padding: 3px 0; z-index: 1; }
+  #lists h5 .sw { width: 18px; height: 14px; border-radius: 3px; display: inline-block; }
+  #lists h5 .n { color: var(--faint); font-weight: 500; }
+  .it { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; padding: 2px 4px; border-radius: 4px; cursor: default; }
+  .it:hover { background: var(--line-soft); }
+  .it .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--sub); align-self: center; }
+  .it .nm { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .it .nm .p { color: var(--faint); }
+  .it .via { margin-left: auto; flex: none; font-size: 11.5px; color: var(--accent); cursor: pointer; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+  .it .via:hover { text-decoration: underline; }
+  .it .via.m { text-decoration-style: dashed; }
+  .more { font-size: 12px; color: var(--muted); margin: 14px 0 0; padding: 8px 10px; background: var(--bg); border: 1px dashed var(--line); border-radius: 6px; line-height: 1.45; }
+  .more a { cursor: pointer; }
+</style>
+</head>
+<body class="dir-in">
+<div class="layout">
+  <div class="mapwrap">
+    <div class="legend" id="legend"></div>
+    <div id="map"><svg id="wires"></svg></div>
+  </div>
+  <aside>
+    <div class="ctl" id="ctl"></div>
+    <div class="rings" id="rings"></div>
+    <div id="lists"></div>
+  </aside>
+</div>
+<div id="tip"></div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M20 · Impact ripple", "Click a unit and watch what would feel it: the units that refer to it, then the units that refer to those, one ring at a time.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc, $ = (id) => document.getElementById(id);
+  const mapEl = $("map"), wires = $("wires"), tip = $("tip");
+  const top = SG.kids(SG.root);
+  const TOTAL = SG.nodes.length - 1;            // every unit and actor except the root
+
+  // ---- state (kept in the URL) -------------------------------------------------
+  const qs = new URLSearchParams(location.search);
+  const st = { unit: qs.get("unit"), dir: qs.get("dir") === "out" ? "out" : "in", hops: qs.has("hops") && +qs.get("hops") >= 0 ? Math.floor(+qs.get("hops")) : 2, declared: qs.get("declared") === "1" };
+  // Starting example, picked mechanically: the unit that the most other units refer to directly.
+  const directIn = (f) => new Set((SG.in[f] || []).map((l) => l.a)).size;
+  const DEFAULT = SG.nodes.filter((f) => f !== SG.root && SG.isLeaf(f)).sort((a, b) => directIn(b) - directIn(a) || SG.index[a] - SG.index[b])[0];
+  if (!DEFAULT) { document.querySelector(".layout").innerHTML = `<div class="empty" style="padding:40px">This layer of ${esc(SG.name(SG.root))} has no units under the root, so there is nothing to ripple through.</div>`; return; }
+  const isDefault = !st.unit || SG.index[st.unit] == null || st.unit === SG.root;
+  if (isDefault) st.unit = DEFAULT;
+  const pushUrl = () => { const q = new URLSearchParams(location.search); q.set("unit", st.unit); q.set("dir", st.dir); q.set("hops", st.hops); st.declared ? q.set("declared", "1") : q.delete("declared"); q.delete("hover"); history.replaceState(null, "", "?" + q); };
+
+  // ---- the ripple: breadth-first over unit-to-unit links ------------------------
+  // "in":  ring k+1 = units with a link TO a unit in ring k (they refer to it).
+  // "out": ring k+1 = units a ring-k unit has a link to (it refers to them).
+  // The origin is the clicked unit plus everything it owns. Beyond that each unit counts
+  // on its own: a parent is not lit because one of its parts is.
+  let R = null;
+  function ripple() {
+    const dist = {}, via = {}, rings = [[]];
+    for (const f of [st.unit, ...SG.descendants(st.unit)]) { dist[f] = 0; rings[0].push(f); }
+    for (let k = 0; rings[k].length; k++) {
+      const next = [];
+      for (const f of rings[k]) for (const l of (st.dir === "in" ? SG.in[f] : SG.out[f]) || []) {
+        if (st.declared && !l.declared) continue;
+        const g = st.dir === "in" ? l.a : l.b;
+        if (g === SG.root) continue;
+        if (!(g in dist)) { dist[g] = k + 1; via[g] = []; next.push(g); }
+        if (dist[g] === k + 1) via[g].push({ prev: f, link: l });
+      }
+      next.sort((a, b) => SG.index[a] - SG.index[b]);
+      rings.push(next);
+    }
+    rings.pop();
+    R = { dist, via, rings, max: rings.length - 1 };
+    if (st.hops > R.max) st.hops = R.max;
+  }
+  // One chain back to the origin (first-found link at each ring).
+  const chain = (f) => { const out = [f]; while (R.dist[f] > 0) { f = R.via[f][0].prev; out.push(f); } return out; };
+
+  // ---- the map (built once) ----------------------------------------------------
+  // Panels: one per top-level unit, in the order the sysdef lists them; external systems
+  // and actors after the rest. Rows inside a panel are the unit's parts, indented by depth.
+  const rowsOf = (t) => [t, ...SG.descendants(t)];
+  const inner = top.filter((f) => !SG.isExternal(f) && !SG.isActor(f));
+  const outer = top.filter((f) => SG.isExternal(f) || SG.isActor(f));
+  function buildMap() {
+    const H = mapEl.clientHeight - 20, W = mapEl.clientWidth - 24;
+    const panels = [...inner, ...outer].map((t) => ({ t, rows: rowsOf(t) }));
+    const need = panels.reduce((s, p) => s + p.rows.length + 0.75, 0) * 22;      // total height at the largest row size
+    const NC = Math.max(1, Math.min(Math.floor(W / 200) || 1, Math.ceil(need / Math.max(200, H * 0.5)), panels.length));
+    // Fill columns in order; find the smallest column height (in rows) that fits NC columns.
+    const cost = (p) => p.rows.length + 0.75;   // rows plus border, padding and gap, in row units
+    const pack = (cap) => { const cols = [[]]; let h = 0; for (const p of panels) { if (h + cost(p) > cap && cols[cols.length - 1].length) { cols.push([]); h = 0; } cols[cols.length - 1].push(p); h += cost(p); } return cols; };
+    let cap = Math.max(...panels.map(cost)); while (pack(cap).length > NC) cap += 0.25;
+    const cols = pack(cap);
+    const rh = Math.max(16, Math.min(22, Math.floor(H / cap)));
+    mapEl.style.setProperty("--rh", rh + "px");
+    mapEl.querySelectorAll(".col").forEach((c) => c.remove());
+    for (const c of cols) {
+      const el = document.createElement("div"); el.className = "col";
+      el.innerHTML = c.map((p) => `<div class="pn ${SG.isExternal(p.t) || SG.isActor(p.t) ? "ext" : ""}" style="--sub:${SD.color(p.t)}">${p.rows.map((f) => {
+        const d = SG.depth(f);
+        const tag = d === 1 ? (SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external" : "") : "";
+        return `<div class="u ${d === 1 ? "top" : "d" + d}" data-f="${esc(f)}" title="${esc(SD.short(f))}"><span class="nm">${esc(SG.name(f))}</span>${tag ? `<span class="tag">${tag}</span>` : ""}${d === 1 && p.rows.length > 1 ? `<span class="tag cnt" data-cnt="${esc(f)}"></span>` : ""}<span class="hop"></span></div>`;
+      }).join("")}</div>`).join("");
+      mapEl.appendChild(el);
+    }
+  }
+  const rowEl = {};
+  const indexRows = () => { for (const el of mapEl.querySelectorAll(".u")) rowEl[el.dataset.f] = el; };
+
+  // ---- painting ----------------------------------------------------------------
+  let token = 0;
+  const hopClass = (k) => Math.min(k, 5);
+  function paintRing(k, pulse) {
+    for (const f of R.rings[k] || []) { const el = rowEl[f]; if (!el) continue; el.dataset.hop = hopClass(k); el.querySelector(".hop").textContent = k === 0 ? "●" : k; if (pulse) { el.classList.remove("pulse"); void el.offsetWidth; el.classList.add("pulse"); } }
+  }
+  function clearFrom(k) { if (k === 0) for (const el of mapEl.querySelectorAll(".u[data-hop]")) { delete el.dataset.hop; el.classList.remove("pulse"); }   // a new ripple: forget the previous one entirely
+    for (let i = k; i <= R.max; i++) for (const f of R.rings[i]) { const el = rowEl[f]; if (el) { delete el.dataset.hop; el.classList.remove("pulse"); } } }
+  function counts(upTo) {
+    for (const el of mapEl.querySelectorAll("[data-cnt]")) {
+      const all = SG.descendants(el.dataset.cnt); const n = all.filter((f) => f in R.dist && R.dist[f] <= upTo).length;
+      el.textContent = n ? `${n}/${all.length}` : ""; el.title = n ? `${n} of its ${all.length} parts are lit` : "";
+    }
+  }
+  // Geometry for wires: a curve between two rows, leaving from the facing sides.
+  function curve(a, b) {
+    const m = mapEl.getBoundingClientRect(), ra = rowEl[a].getBoundingClientRect(), rb = rowEl[b].getBoundingClientRect();
+    const ox = mapEl.scrollLeft - m.left, oy = mapEl.scrollTop - m.top;
+    const ya = ra.top + ra.height / 2 + oy, yb = rb.top + rb.height / 2 + oy;
+    if (Math.abs(ra.left - rb.left) < 20) { const x = ra.left + ox + 2, bow = Math.min(26, 8 + Math.abs(ya - yb) / 12); return `M${x},${ya} C${x - bow},${ya} ${x - bow},${yb} ${x},${yb}`; }
+    const right = rb.left > ra.left; const xa = (right ? ra.right : ra.left) + ox, xb = (right ? rb.left : rb.right) + ox, dx = (xb - xa) * 0.45;
+    return `M${xa},${ya} C${xa + dx},${ya} ${xb - dx},${yb} ${xb},${yb}`;
+  }
+  const hopColor = (k) => getComputedStyle(document.body).getPropertyValue("--h" + hopClass(k)).trim();
+  function flashRing(k) {
+    if (k < 1) return;
+    const many = (R.rings[k] || []).length > 24;
+    const paths = (R.rings[k] || []).map((f) => `<path class="flash" ${many ? 'style="stroke-width:0.8"' : ""} stroke="${hopColor(Math.max(1, k - 1))}" d="${curve(R.via[f][0].prev, f)}"/>`).join("");
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g"); g.innerHTML = paths; wires.appendChild(g); setTimeout(() => g.remove(), 950);
+  }
+  // Show the rings up to st.hops. `from` = first ring to animate in (null: no animation).
+  function paint(from) {
+    const my = ++token; wires.innerHTML = "";
+    mapEl.querySelectorAll(".u.sel").forEach((e) => e.classList.remove("sel")); rowEl[st.unit]?.classList.add("sel");
+    if (from == null) { clearFrom(0); for (let k = 0; k <= st.hops; k++) paintRing(k, false); counts(st.hops); return; }
+    clearFrom(from);
+    for (let k = 0; k < from; k++) paintRing(k, false);
+    let k = from;
+    const step = () => { if (my !== token) return; paintRing(k, true); flashRing(k); counts(k); if (++k <= st.hops) setTimeout(step, 620); };
+    step();
+  }
+
+  // ---- side --------------------------------------------------------------------
+  const hasParts = top.some((t) => SG.kids(t).length);
+  const outerWord = [outer.some((f) => SG.isExternal(f) && !SG.isActor(f)) ? "external" : "", outer.some(SG.isActor) ? "actor" : ""].filter(Boolean).join(" or ");
+  const noun = SG.actors.length ? "units and actors" : "units";
+  const word = () => (st.dir === "in" ? "refer to it" : "it refers to");
+  function drawSide() {
+    document.body.className = "dir-" + st.dir;
+    const u = st.unit, inside = R.rings[0].length - 1;
+    $("ctl").innerHTML = `<div class="from">Ripple from${isDefault && st.unit === DEFAULT ? ' <span style="text-transform:none;letter-spacing:0;font-weight:400">· starting example: the unit most others refer to directly</span>' : ""}</div>
+      <div class="who"><span class="dot" style="--sub:${SD.color(u)}"></span>${esc(SD.short(u))} <span class="src">${SD.refChip(u, "read it")}</span></div>
+      <div class="sum prose" title="${esc(SG.summary(u))}">${esc(SG.summary(u))}</div>
+      <div class="seg"><button data-dir="in" class="${st.dir === "in" ? "on" : ""}">what depends on it</button><button data-dir="out" class="${st.dir === "out" ? "on" : ""}">what it depends on</button></div>
+      <div class="row2"><button id="less" ${st.hops <= 0 ? "disabled" : ""}>−</button><span class="hn">${st.hops} ${st.hops === 1 ? "hop" : "hops"}</span><button id="more" ${st.hops >= R.max ? "disabled" : ""}>+ 1 ring</button><button id="replay">replay</button></div>
+      <div class="row2" style="margin-top:6px"><label style="margin-left:0;display:block" title="Count only connections a unit lists in connects_to, not names in prose"><input type="checkbox" id="decl" ${st.declared ? "checked" : ""}> declared connections only <span style="color:var(--faint)">(ignore names in prose)</span></label></div>`;
+    let cum = 0; const others = TOTAL - R.rings[0].length;
+    const big = Math.max(1, ...R.rings.slice(1).map((r) => r.length));
+    const rows = R.rings.map((r, k) => {
+      if (k === 0) return "";
+      cum += r.length;
+      return `<div class="rg ${k > st.hops ? "off" : ""} ${k === st.hops ? "stop" : ""}" data-hops="${k}" title="Show up to ${k} ${k === 1 ? "hop" : "hops"}"><span class="lb">${k} ${k === 1 ? "hop" : "hops"}</span><span class="bar"><i style="width:${(r.length / big * 100).toFixed(1)}%;background:${hopColor(k)}"></i></span><span class="cum">+${r.length} · ${Math.round(cum / Math.max(1, others) * 100)}% lit</span></div>`;
+    }).join("");
+    const never = others - cum;
+    $("rings").innerHTML = `<h4>${SD.label("computed")} new units per ring</h4>${rows || `<div class="empty" style="font-size:12.5px;color:var(--muted)">No other unit ${st.dir === "in" ? "refers to it" : "is referred to by it"}${st.declared ? " in a declared connection" : ""}. The ripple stops at the origin.${SG.links.length ? "" : " This layer states no connections between units at all."}</div>`}
+      <div class="note">${others} other ${others === 1 ? "unit" : noun}. ${never ? `<b>${never}</b> ${never === 1 ? "is" : "are"} never reached, however many hops.` : rows ? `Every one is reached within ${R.max} ${R.max === 1 ? "hop" : "hops"}.` : ""}${inside ? ` The origin includes its ${inside} ${inside === 1 ? "part" : "parts"}.` : ""}</div>
+      <div class="note">${SD.label("computed")} How units count: the origin is the clicked unit plus everything it owns. After that every unit counts on its own${hasParts ? ": a parent is not lit because one of its parts is, nor a part because its parent is" : ""}. A link is a declared connection or a name in prose.</div>`;
+    let html = "";
+    for (let k = 1; k <= st.hops; k++) {
+      html += `<h5><span class="sw" style="background:${hopColor(k)}"></span>${k} ${k === 1 ? "hop" : "hops"} <span class="n">${R.rings[k].length} ${k === 1 ? (st.dir === "in" ? (R.rings[k].length === 1 ? "refers" : "refer") + " to it directly" : "referred to directly") : (st.dir === "in" ? (R.rings[k].length === 1 ? "refers" : "refer") + " to a ring-" + (k - 1) + " unit" : "referred to by a ring-" + (k - 1) + " unit")}</span></h5>`;
+      html += R.rings[k].map((f) => {
+        const v = R.via[f], a = v[0]; const path = SG.path(f).slice(1); const nm = path.pop();
+        return `<div class="it" data-it="${esc(f)}"><span class="dot" style="--sub:${SD.color(f)}"></span><span class="nm" data-go="${esc(f)}" title="Ripple from ${esc(SD.short(f))}"><span class="p">${esc(path.map(SG.name).join(" › "))}${path.length ? " › " : ""}</span>${esc(SG.name(nm))}</span>
+          <span class="via ${a.link.declared ? "" : "m"}" data-link="${esc(f)}|${esc(a.prev)}" title="Read the sentences that make this link (${a.link.declared ? "declared" : "mentioned only"})${v.length > 1 ? "; " + (v.length - 1) + " more ring-" + (k - 1) + " units also link it" : ""}">via ${esc(SG.name(a.prev))}${v.length > 1 ? " +" + (v.length - 1) : ""}</span></div>`;
+      }).join("");
+    }
+    if (st.hops < R.max) { const rest = R.rings.slice(st.hops + 1).reduce((s, r) => s + r.length, 0); html += `<div class="more">Stopped at ${st.hops} ${st.hops === 1 ? "hop" : "hops"}. ${rest} more ${rest === 1 ? "unit is" : "units are"} reachable in up to ${R.max} hops. <a data-hops="${st.hops + 1}">Show ring ${st.hops + 1}</a></div>`; }
+    if (!R.max) html = "";
+    $("lists").innerHTML = html;
+    $("legend").innerHTML = `<span>${SD.label("source")} row = unit · panel = top-level unit${hasParts ? " and its parts" : ""}${outer.length ? " · dashed = " + outerWord : ""}</span>
+      <span class="grp">${SD.label("computed")} <span class="sw" style="background:var(--h0);color:#fff">●</span>origin ${R.max ? [1, 2, 3, 4, 5].filter((k) => k <= R.max).map((k) => `<span class="sw" style="background:var(--h${k});${k === 1 ? "color:#fff;margin-left:6px" : ""}">${k === 5 && R.max > 5 ? "5+" : k}</span>`).join("") + (R.max === 1 ? " hop" : " hops") : ""}</span>
+      ${R.max ? "<span>hover a lit unit: its chain</span>" : ""}`;
+  }
+
+  // ---- hover: the chain from a lit unit back to the origin ----------------------
+  function showChain(f, x, y) {
+    hideChain();
+    if (!(f in R.dist) || R.dist[f] > st.hops) { tipAt(`<b>${esc(SD.short(f))}</b> <span class="c">· not within ${st.hops} ${st.hops === 1 ? "hop" : "hops"}${f in R.dist ? " (ring " + R.dist[f] + ")" : " (never reached)"}</span>`, x, y); return; }
+    const c = chain(f);
+    if (c.length > 1) {
+      mapEl.classList.add("chaining");
+      for (const el of mapEl.querySelectorAll('.u[data-hop]:not([data-hop="0"])')) el.classList.add("dim");
+      for (const g of c) rowEl[g]?.classList.remove("dim"), rowEl[g]?.classList.add("onpath");
+      let s = ""; for (let i = 0; i < c.length - 1; i++) { const l = R.via[c[i]][0].link; s += `<path class="path ${l.declared ? "" : "mentioned"}" d="${curve(c[i], c[i + 1])}"/>`; }
+      const g = document.createElementNS("http://www.w3.org/2000/svg", "g"); g.id = "chain"; g.innerHTML = s; wires.appendChild(g);
+    }
+    const arrow = st.dir === "in" ? " → " : " ← ";
+    tipAt(c.length > 1 ? `<span class="c">${c.length - 1} ${c.length === 2 ? "hop" : "hops"}:</span> ${c.map((g) => esc(SG.name(g))).join(arrow)} <span class="c">· arrow = refers to · solid = declared, dashed = named in prose</span>` : `<b>${esc(SD.short(f))}</b> <span class="c">· ${f === st.unit ? "the origin" : "part of the origin"}</span>`, x, y);
+  }
+  function hideChain() { document.getElementById("chain")?.remove(); for (const el of mapEl.querySelectorAll(".dim,.onpath")) el.classList.remove("dim", "onpath"); tip.style.display = "none"; }
+  function tipAt(html, x, y) { tip.innerHTML = html; tip.style.display = "block"; const w = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(x + 14, innerWidth - w - 8)) + "px"; tip.style.top = (y + 18 > innerHeight - 40 ? y - 34 : y + 18) + "px"; }
+
+  // ---- wiring ------------------------------------------------------------------
+  function go(change, animateFrom) { Object.assign(st, change); ripple(); pushUrl(); drawSide(); paint(animateFrom); }
+  mapEl.addEventListener("click", (e) => { const u = e.target.closest(".u"); if (!u) return; hideChain(); SG.hideLink(); go({ unit: u.dataset.f, hops: 2 }, 0); });
+  mapEl.addEventListener("mousemove", (e) => { const u = e.target.closest(".u"); if (!u) { if (mapEl.dataset.hover) { delete mapEl.dataset.hover; hideChain(); } return; } if (mapEl.dataset.hover === u.dataset.f) { tipAt(tip.innerHTML, e.clientX, e.clientY); return; } mapEl.dataset.hover = u.dataset.f; showChain(u.dataset.f, e.clientX, e.clientY); });
+  mapEl.addEventListener("mouseleave", () => { delete mapEl.dataset.hover; hideChain(); });
+  document.querySelector("aside").addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-dir]")) return go({ dir: t.closest("[data-dir]").dataset.dir, hops: 2 }, 0);
+    if (t.id === "less") return go({ hops: st.hops - 1 }, null);
+    if (t.id === "more") return go({ hops: st.hops + 1 }, st.hops + 1);
+    if (t.id === "replay") return go({}, 0);
+    if (t.id === "decl") return go({ declared: t.checked, hops: 2 }, null);
+    const h = t.closest("[data-hops]"); if (h) { const n = +h.dataset.hops; return go({ hops: n }, n > st.hops ? st.hops + 1 : null); }
+    const l = t.closest("[data-link]"); if (l) { const [a, b] = l.dataset.link.split("|"); return SG.showLink(a, b); }
+    const g = t.closest("[data-go]"); if (g) { hideChain(); return go({ unit: g.dataset.go, hops: 2 }, 0); }
+  });
+  $("lists").addEventListener("mouseover", (e) => { const it = e.target.closest("[data-it]"); if (!it) return; const r = rowEl[it.dataset.it]?.getBoundingClientRect(); if (r) showChain(it.dataset.it, r.left, r.bottom - 14); });
+  $("lists").addEventListener("mouseleave", hideChain);
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { buildMap(); indexRows(); paint(null); }, 150); });
+
+  buildMap(); indexRows(); ripple(); drawSide(); paint(null);
+  if (qs.get("hover")) { const r = rowEl[qs.get("hover")]?.getBoundingClientRect(); if (r) showChain(qs.get("hover"), r.left + 40, r.top + 8); }   // for a shareable/screenshot state
+})();
+</script>
+</body>
+</html>

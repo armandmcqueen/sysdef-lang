@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M06 · Layer cake</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  body { overflow: hidden; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 348px; height: calc(100vh - 43px); }
+  .left { display: flex; flex-direction: column; min-width: 0; }
+  .bar { padding: 8px 16px 6px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .scopes { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
+  .scopes .pill .dot { margin-right: 4px; }
+  .legend { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  .legend svg { vertical-align: middle; margin-right: 4px; }
+  .legend b { color: var(--ink); font-weight: 600; }
+  #stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #cake { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  #cake svg { position: absolute; left: 0; top: 0; }
+  #shelf { border-top: 1px solid var(--line); background: var(--panel); padding: 7px 16px 8px; font-size: 12px; color: var(--muted); display: flex; gap: 5px 7px; flex-wrap: wrap; align-items: center; }
+  #shelf:empty { display: none; }
+  #shelf .in { color: var(--accent); font-size: 10.5px; font-weight: 600; cursor: pointer; margin-left: -3px; }
+  .nolinks { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+
+  /* Rows of the cake */
+  .band { fill: #f4f1ea; }
+  .band.alt { fill: #faf8f3; }
+  .rowlbl { font-size: 11px; fill: var(--faint); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .axis { font-size: 10.5px; fill: var(--faint); }
+
+  /* Connections. Downward is quiet, upward is loud, within a row is amber. */
+  .lk { fill: none; stroke-linecap: round; }
+  .lk.down { stroke: #77746c; opacity: 0.26; }
+  .lk.up { stroke: var(--no); opacity: 0.88; }
+  .lk.side { stroke: var(--warn); opacity: 0.80; }
+  .lk.mentioned { stroke-dasharray: 5 4; }
+  .lk.up.mentioned { opacity: 0.6; }
+  .hit { fill: none; stroke: transparent; stroke-width: 11; cursor: pointer; pointer-events: stroke; }
+  .focusing .lk:not(.hot) { opacity: 0.045; }
+  .focusing .lk.hot { opacity: 1; }
+  .focusing .lk.down.hot { stroke: #2b2b2e; }
+  .lk.lit { opacity: 1 !important; stroke-width: 4px !important; }
+
+  /* Units */
+  .box { position: absolute; background: var(--panel); border: 1px solid #cfcabd; border-left: 5px solid var(--sub); border-radius: 6px; padding: 5px 8px 4px; cursor: pointer; transition: opacity 150ms, box-shadow 150ms; overflow: hidden; }
+  .box:hover { box-shadow: 0 2px 10px rgba(0,0,0,0.12); }
+  .box.ext { border-style: dashed; border-left-style: solid; background: #f7f5ef; }
+  .box.act { border-radius: 22px; padding-left: 12px; }
+  .box.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .box .nm { font-weight: 650; font-size: 13px; line-height: 1.25; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .box .nm .t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .box .nm .t:hover { color: var(--accent); text-decoration: underline; }
+  .box .tag { font-size: 10px; font-weight: 500; color: var(--faint); text-transform: uppercase; letter-spacing: 0.04em; }
+  .box .ct { font-size: 11px; color: var(--muted); white-space: nowrap; display: flex; gap: 7px; align-items: center; margin-top: 2px; }
+  .box .ct .u { color: var(--no); font-weight: 650; }
+  .box .ct .s { color: var(--warn); }
+  .box .in { margin-left: auto; flex: none; color: var(--accent); font-size: 10.5px; font-weight: 600; border: 1px solid #cdd9f7; border-radius: 9px; padding: 0 6px; background: var(--accent-soft); }
+  .box .in:hover { background: #dbe6ff; }
+  .box .sm { font-family: var(--serif); font-size: 12px; line-height: 1.3; color: #444; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .focusing .box { opacity: 0.28; }
+  .focusing .box.near, .focusing .box.sel { opacity: 1; }
+
+  /* Side panel */
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px 60px; font-size: 13px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 16px 0 6px; display: flex; gap: 6px; align-items: baseline; }
+  aside h2:first-child { margin-top: 0; }
+  aside h2 .n { color: var(--faint); font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .big { display: flex; gap: 6px; margin: 4px 0 8px; }
+  .big > div { flex: 1; border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; }
+  .big .v { font-size: 20px; font-weight: 650; line-height: 1.15; }
+  .big .k { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+  .big .up .v { color: var(--no); } .big .sd .v { color: var(--warn); }
+  .rule { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .rule ol { margin: 3px 0 0; padding-left: 1.3em; }
+  .lr { font-size: 12.5px; display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 5px; cursor: pointer; border-top: 1px solid var(--line-soft); }
+  .lr:hover { background: var(--line-soft); }
+  .lr .p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lr .p .ar { font-weight: 700; margin: 0 3px; }
+  .lr.up .ar { color: var(--no); } .lr.side .ar { color: var(--warn); } .lr.down .ar { color: #77746c; }
+  .lr .c { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .lr .c b { color: var(--ink); }
+  .nmk { font-weight: 600; } .nmk .dot { margin-right: 3px; width: 8px; height: 8px; }
+  .focus { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin-bottom: 4px; background: var(--bg); }
+  .focus .hd { display: flex; align-items: center; gap: 6px; }
+  .focus .hd button { margin-left: auto; border: 1px solid var(--line); background: var(--panel); border-radius: 5px; font-size: 11.5px; padding: 0 7px; color: var(--muted); }
+  .focus .prose { margin-top: 5px; }
+  .more { font-size: 12px; color: var(--accent); cursor: pointer; padding: 4px 6px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="left">
+    <div class="bar">
+      <div class="scopes" id="scopes"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div id="stage"><div id="cake"></div><div id="shelf"></div></div>
+  </div>
+  <aside id="side"></aside>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M06 · Layer cake", "Stack the units so that each one uses only what is below it; whatever still points upward is where the layering breaks.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc;
+  const stage = document.getElementById("stage"), cake = document.getElementById("cake"), shelf = document.getElementById("shelf"), side = document.getElementById("side");
+  // Row limits come from the window, not from any one sysdef: as many rows as fit at a
+  // readable height and as many units across as fit at a readable width. If the units
+  // do not fit in that many rows, rows are added and the cake scrolls.
+  const ROW_MIN = 120, ROW_FLOOR = 96, BOX_MIN = 146, GAP_MIN = 22, GUTTER = 64, PAD_R = 18;
+  let maxRows = 2, maxWide = 2;
+  const limits = (n) => {
+    maxWide = Math.max(2, Math.floor((cake.clientWidth - GUTTER - PAD_R - 16 + GAP_MIN) / (BOX_MIN + GAP_MIN)));
+    maxRows = Math.max(2, Math.floor(cake.clientHeight / ROW_MIN), Math.ceil(n / maxWide));
+  };
+  // A unit has a cake of its own only if its children reference each other.
+  const cakeMemo = {}; const hasCake = (f) => (f in cakeMemo ? cakeMemo[f] : (cakeMemo[f] = SG.kids(f).length > 1 && SG.linksAmong(SG.kids(f)).length > 0));
+
+  // ---- state, kept in the URL -------------------------------------------------
+  const q = new URLSearchParams(location.search);
+  let scope = SG.nodes.includes(q.get("in")) && hasCake(q.get("in")) ? q.get("in") : SG.root;
+  let pinned = q.get("focus"), hover = null, showAll = { up: false, side: false };
+  const sync = (push) => {
+    const p = new URLSearchParams(); if (scope !== SG.root) p.set("in", scope); if (pinned) p.set("focus", pinned);
+    const url = location.pathname + (p.toString() ? "?" + p : "");
+    push ? history.pushState(null, "", url) : history.replaceState(null, "", url);
+  };
+  window.addEventListener("popstate", () => { const p = new URLSearchParams(location.search); scope = p.get("in") || SG.root; pinned = p.get("focus"); build(); });
+
+  // ---- the layering rule ------------------------------------------------------
+  // 1. Order the units so that the total number of references pointing from a later
+  //    unit to an earlier one is as small as a local search can make it.
+  // 2. Cut that order into at most maxRows rows of at most maxWide units, choosing
+  //    the cuts that leave the fewest references inside a row.
+  function layering(nodes, links) {
+    const n = nodes.length, ix = Object.fromEntries(nodes.map((f, i) => [f, i]));
+    const w = Array.from({ length: n }, () => new Float64Array(n));
+    for (const l of links) w[ix[l.a]][ix[l.b]] = l.n;
+    const cost = (o) => { let c = 0; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) c += w[o[j]][o[i]]; return c; };
+    const improve = (o) => {
+      let best = cost(o), moved = true, sweeps = n > 60 ? 3 : 1e9;   // bounded on very wide levels
+      while (moved && sweeps-- > 0) {
+        moved = false;
+        for (let v = 0; v < n; v++) {
+          const from = o.indexOf(v); const rest = o.filter((x) => x !== v);
+          let bp = from, bc = best;
+          for (let p = 0; p <= rest.length; p++) { if (p === from) continue; const t = rest.slice(0, p).concat([v], rest.slice(p)); const c = cost(t); if (c < bc) { bc = c; bp = p; } }
+          if (bp !== from) { o = rest.slice(0, bp).concat([v], rest.slice(bp)); best = bc; moved = true; }
+        }
+      }
+      return o;
+    };
+    const net = (i) => { let s = 0; for (let j = 0; j < n; j++) s += w[i][j] - w[j][i]; return s; };
+    const idx = nodes.map((_, i) => i);
+    const starts = [idx.slice().sort((a, b) => net(b) - net(a) || a - b), idx.slice(), idx.slice().reverse()];
+    let order = null, oc = Infinity;
+    for (const s of n > 60 ? starts.slice(0, 1) : starts) { const o = improve(s); const c = cost(o); if (c < oc) { oc = c; order = o; } }
+    // Ties: actors float as high and external systems sink as low as they can
+    // without adding a single upward reference.
+    const slide = (v, dir) => {
+      const rest = order.filter((x) => x !== v); let bestP = -1;
+      for (let p = 0; p <= rest.length; p++) { const t = rest.slice(0, p).concat([v], rest.slice(p)); if (cost(t) <= oc && (bestP < 0 || dir > 0)) bestP = p; }
+      if (bestP >= 0) order = rest.slice(0, bestP).concat([v], rest.slice(bestP));
+    };
+    for (const v of order.slice().reverse()) if (SG.isExternal(nodes[v]) && !SG.isActor(nodes[v])) slide(v, +1);
+    for (const v of order.slice()) if (SG.isActor(nodes[v])) slide(v, -1);
+    // Cut into rows (dynamic programme over cut positions).
+    const K = Math.min(maxRows, n);
+    const inside = (i, j) => { let c = 0; for (let a = i; a < j; a++) for (let b = a + 1; b < j; b++) c += w[order[a]][order[b]] + w[order[b]][order[a]]; return c; };
+    const D = Array.from({ length: K + 1 }, () => new Array(n + 1).fill(Infinity)), P = Array.from({ length: K + 1 }, () => new Array(n + 1).fill(-1));
+    D[0][0] = 0;
+    for (let k = 1; k <= K; k++) for (let j = 1; j <= n; j++) for (let i = Math.max(0, j - maxWide); i < j; i++) {
+      if (D[k - 1][i] === Infinity) continue;
+      const c = D[k - 1][i] + inside(i, j) + 0.001;            // the 0.001 prefers fewer rows on a tie
+      if (c < D[k][j]) { D[k][j] = c; P[k][j] = i; }
+    }
+    let bk = 1; for (let k = 1; k <= K; k++) if (D[k][n] < D[bk][n] - 1e-9) bk = k;
+    const rows = []; for (let k = bk, j = n; k > 0; k--) { const i = P[k][j]; rows.unshift(order.slice(i, j).map((v) => nodes[v])); j = i; }
+    return rows;
+  }
+
+  // ---- build one cake ---------------------------------------------------------
+  let cur = null;   // {nodes, links, rows, rowOf, pos, ...}
+  function build() {
+    if (!SG.nodes.includes(scope) || !hasCake(scope)) scope = SG.root;
+    const all = SG.kids(scope), links = SG.linksAmong(all);
+    // Units with no reference to or from the others here cannot be placed in a row by
+    // the rule; they go on a shelf under the cake instead of being scattered through it.
+    const linked = new Set(links.flatMap((l) => [l.a, l.b]));
+    const nodes = all.filter((f) => linked.has(f)), loose = all.filter((f) => !linked.has(f));
+    shelf.innerHTML = loose.length ? `<span>${nodes.length ? "No references to or from the others here:" : "These units make no references to each other:"}</span>` + loose.map((f) => SD.refChip(f, SG.name(f)) + (hasCake(f) ? `<span class="in" data-scope="${esc(f)}" title="Re-do the cake inside ${esc(SG.name(f))}">${SG.kids(f).length} ▸</span>` : "")).join("") : "";
+    cur = { nodes, links, rows: [], loose }; drawScopes();        // pills and shelf first: they set the room the cake has
+    limits(nodes.length);
+    const rows = nodes.length ? layering(nodes, links) : [];
+    const rowOf = {}; rows.forEach((r, i) => r.forEach((f) => (rowOf[f] = i)));
+    for (const l of links) l.dir = rowOf[l.a] < rowOf[l.b] ? "down" : rowOf[l.a] > rowOf[l.b] ? "up" : "side";
+    if (pinned && !nodes.includes(pinned)) pinned = null;
+    // References that leave this scope (not drawn in a sub-cake).
+    const outside = scope === SG.root ? 0 : SG.refs.filter((x) => SG.within(x.a, scope) !== SG.within(x.b, scope)).length;
+    cur = { nodes, links, rows, rowOf, outside, loose };
+    drawLegend(); layout(); drawSide(); sync(false);
+  }
+
+  function drawScopes() {
+    const tops = SG.kids(SG.root).filter(hasCake), flat = SG.kids(SG.root).filter((f) => SG.kids(f).length > 1 && !hasCake(f));
+    const top = SG.path(scope)[1];
+    let h = `<span>Cake of</span><span class="pill ${scope === SG.root ? "on" : ""}" data-scope="${esc(SG.root)}">the whole system</span>${tops.length ? "<span>or inside</span>" : ""}` +
+      tops.map((f) => `<span class="pill ${f === top ? "on" : ""}" data-scope="${esc(f)}" title="${esc(SG.summary(f))}"><span class="dot" style="--sub:${SD.color(f)}"></span>${esc(SG.name(f))} <span style="opacity:.6">${SG.kids(f).length}</span></span>`).join("");
+    if (SG.depth(scope) > 1) h += `<span>›</span>` + SG.path(scope).slice(2).map((f) => `<span class="pill on" data-scope="${esc(f)}">${esc(SG.name(f))}</span>`).join("<span>›</span>");
+    if (scope === SG.root && flat.length) h += `<span style="color:var(--faint)" title="Their children make no references to each other, so there is nothing to layer inside them.">· no cake inside ${flat.map((f) => esc(SG.name(f))).join(", ")}</span>`;
+    document.getElementById("scopes").innerHTML = h;
+  }
+  // The legend only names what this cake actually contains.
+  function drawLegend() {
+    const { nodes, links } = cur;
+    if (!links.length) { document.getElementById("legend").innerHTML = ""; return; }
+    const has = (fn) => links.some(fn), plain = (f) => !SG.isActor(f) && !SG.isExternal(f);
+    const ln = (cls, dash) => `<svg width="30" height="10"><line x1="1" y1="5" x2="29" y2="5" class="lk ${cls}" style="opacity:1;stroke-width:2.2" ${dash ? 'stroke-dasharray="5 4"' : ""}/></svg>`;
+    const counts = new Set(links.map((l) => l.n)), tops = new Set(nodes.filter(plain).map((f) => SG.path(f)[1]));
+    const badge = nodes.find(hasCake);
+    document.getElementById("legend").innerHTML =
+      `<span><b>Higher rows use lower rows.</b></span>` +
+      (has((l) => l.dir === "down") ? `<span>${ln("down")}uses something below</span>` : "") +
+      (has((l) => l.dir === "up") ? `<span>${ln("up")}<b style="color:var(--no)">reaches upward</b></span>` : "") +
+      (has((l) => l.dir === "side") ? `<span>${ln("side")}within a row</span>` : "") +
+      (has((l) => !l.declared) ? `<span>${ln("down", true)}mentioned only${has((l) => l.declared) ? " (solid = declared)" : ""}</span>` : `<span>every link is declared</span>`) +
+      (counts.size > 1 ? `<span>thickness = references</span>` : "") +
+      (tops.size > 1 ? `<span>color = top-level unit</span>` : "") +
+      (badge ? `<span><span class="in" style="color:var(--accent);border:1px solid #cdd9f7;border-radius:9px;padding:0 6px;background:var(--accent-soft);font-size:10.5px;font-weight:600">${SG.kids(badge).length} ▸</span> cake inside</span>` : "");
+  }
+
+  // ---- geometry ---------------------------------------------------------------
+  function layout() {
+    const { nodes, links, rows, rowOf } = cur;
+    if (!rows.length) { cake.innerHTML = `<div class="nolinks empty">This layer states no connection among the units directly inside ${esc(SG.name(scope))}, so there is nothing to layer.</div>`; return; }
+    const W = cake.clientWidth, GUT = GUTTER, PADR = PAD_R, PADT = 8, PADB = 8;
+    const R = rows.length, H = Math.max(cake.clientHeight, R * ROW_FLOOR + PADT + PADB), widest = Math.max(...rows.map((r) => r.length));
+    const pitch = Math.min(170, (H - PADT - PADB) / R);
+    const rich = pitch >= 150 && widest <= 5;                  // room for the unit's summary
+    const bh = rich ? 88 : 48;
+    const availW = W - GUT - PADR;
+    const minGap = GAP_MIN;
+    const bw = Math.min(rich ? 230 : 172, (availW - (widest - 1) * minGap - 16) / widest);
+    const top0 = PADT + ((H - PADT - PADB) - pitch * R) / 2;
+    const rowY = (i) => top0 + i * pitch + (pitch - bh) / 2;     // top of the boxes in row i
+
+    // Horizontal order and position: pull each unit toward the units it is connected
+    // to in other rows (fewer crossings), keeping a minimum gap.
+    const x = {};
+    rows.forEach((r) => { const span = r.length * bw + (r.length - 1) * 60; r.forEach((f, i) => (x[f] = GUT + (availW - span) / 2 + i * (bw + 60) + bw / 2)); });
+    const adj = {}; for (const f of nodes) adj[f] = [];
+    for (const l of links) if (rowOf[l.a] !== rowOf[l.b]) { adj[l.a].push([l.b, l.n]); adj[l.b].push([l.a, l.n]); }
+    const place = (r) => {
+      const want = {}; for (const f of r) { let s = 0, t = 0; for (const [o, n] of adj[f]) { s += x[o] * n; t += n; } want[f] = t ? s / t : x[f]; }
+      r.sort((a, b) => want[a] - want[b] || SG.index[a] - SG.index[b]);
+      const lo = GUT + 8 + bw / 2, hi = W - PADR - 8 - bw / 2, step = bw + minGap;
+      const xs = r.map((f) => Math.max(lo, Math.min(hi, want[f])));
+      for (let i = 1; i < xs.length; i++) xs[i] = Math.max(xs[i], xs[i - 1] + step);
+      if (xs[xs.length - 1] > hi) { xs[xs.length - 1] = hi; for (let i = xs.length - 2; i >= 0; i--) xs[i] = Math.min(xs[i], xs[i + 1] - step); }
+      // spread a little toward even spacing so rows do not clump
+      const span = (r.length - 1) * (bw + 60), c = GUT + availW / 2;
+      r.forEach((f, i) => { const even = c - span / 2 + i * (bw + 60); x[f] = xs[i] * 0.55 + Math.max(lo, Math.min(hi, even)) * 0.45; });
+      for (let i = 1; i < r.length; i++) x[r[i]] = Math.max(x[r[i]], x[r[i - 1]] + step);
+      for (let i = r.length - 1; i >= 0; i--) { const cap = i === r.length - 1 ? hi : x[r[i + 1]] - step; x[r[i]] = Math.min(x[r[i]], cap); }
+    };
+    for (let it = 0; it < 12; it++) { if (it % 2) for (let i = R - 1; i >= 0; i--) place(rows[i]); else for (let i = 0; i < R; i++) place(rows[i]); }
+
+    // Ports: every link gets its own point on the edge of each box, ordered by where
+    // the other end is, so lines fan out instead of sharing one point.
+    const ports = {}; // box -> {top:[], bot:[]}
+    for (const f of nodes) ports[f] = { top: [], bot: [] };
+    const vert = links.filter((l) => l.dir !== "side");
+    for (const l of vert) {
+      const hi_ = l.dir === "down" ? l.a : l.b, lo_ = l.dir === "down" ? l.b : l.a;   // hi_ = the end in the higher row
+      ports[hi_].bot.push({ l, other: lo_ }); ports[lo_].top.push({ l, other: hi_ });
+    }
+    const px = new Map();
+    for (const f of nodes) for (const s of ["top", "bot"]) {
+      const ps = ports[f][s].sort((p, q2) => x[p.other] - x[q2.other] || (p.l.dir === "up") - (q2.l.dir === "up"));
+      const usable = bw - 26, stepP = Math.min(9, usable / Math.max(1, ps.length - 1));
+      ps.forEach((p, i) => px.set(p.l.a + "|" + p.l.b + "|" + s + "|" + f, x[f] + (i - (ps.length - 1) / 2) * stepP));
+    }
+    // Long links run through the gaps between the boxes of the rows they pass.
+    const gaps = rows.map((r) => { const g = []; let left = GUT + 4; for (const f of r) { g.push([left, x[f] - bw / 2 - 3]); left = x[f] + bw / 2 + 3; } g.push([left, W - 6]); return g.map(([a, b]) => ({ a, b, use: [] })); });
+    const routes = new Map();
+    for (const l of vert) {
+      const hiN = l.dir === "down" ? l.a : l.b, loN = l.dir === "down" ? l.b : l.a;
+      const x0 = px.get(l.a + "|" + l.b + "|bot|" + hiN), x1 = px.get(l.a + "|" + l.b + "|top|" + loN);
+      const r0 = rowOf[hiN], r1 = rowOf[loN], via = [];
+      for (let r = r0 + 1; r < r1; r++) {
+        const want = x0 + (x1 - x0) * ((r - r0) / (r1 - r0));
+        let best = null, bd = Infinity;
+        for (const g of gaps[r]) { if (g.b - g.a < 5) continue; const d = want < g.a ? g.a - want : want > g.b ? want - g.b : 0; if (d < bd) { bd = d; best = g; } }
+        const v = { r, g: best, want, x: want }; best.use.push(v); via.push(v);
+      }
+      routes.set(l, { x0, x1, r0, r1, via });
+    }
+    for (const gr of gaps) for (const g of gr) {
+      if (!g.use.length) continue;
+      g.use.sort((p, q2) => p.want - q2.want);
+      const m = g.use.length, wdt = g.b - g.a, sp = Math.min(5, (wdt - 6) / Math.max(1, m - 1));
+      const mean = g.use.reduce((s, v) => s + v.want, 0) / m;
+      const half = ((m - 1) * sp) / 2, c = Math.max(g.a + 3 + half, Math.min(g.b - 3 - half, mean));
+      g.use.forEach((v, i) => (v.x = c + (i - (m - 1) / 2) * sp));
+    }
+    const wd = (n) => Math.max(1.1, Math.min(5, 0.6 + Math.sqrt(n) * 0.85));
+    const seg = (xa, ya, xb, yb) => { const m = (ya + yb) / 2; return `C${xa},${m} ${xb},${m} ${xb},${yb}`; };
+    const pathOf = (l) => {
+      if (l.dir === "side") {
+        // an arc that dips under the row, between the two boxes' bottom corners
+        const aLeft = x[l.a] < x[l.b], y = rowY(rowOf[l.a]) + bh, off = bw / 2 - 9;
+        const xa = x[l.a] + (aLeft ? off : -off), xb = x[l.b] + (aLeft ? -off : off);
+        const dip = Math.min((pitch - bh) / 2 - 3, 12 + Math.abs(xb - xa) * 0.04) + (aLeft ? 0 : 5);
+        return { d: `M${xa},${y} C${xa},${y + dip * 1.35} ${xb},${y + dip * 1.35} ${xb},${y + 1.5}`, end: [xb, y] };
+      }
+      const rt = routes.get(l);
+      const pts = [[rt.x0, rowY(rt.r0) + bh]];
+      for (const v of rt.via) { pts.push([v.x, rowY(v.r) - 7]); pts.push([v.x, rowY(v.r) + bh + 7]); }
+      pts.push([rt.x1, rowY(rt.r1)]);
+      if (l.dir === "up") pts.reverse();
+      let d = `M${pts[0][0]},${pts[0][1]}`;
+      for (let i = 1; i < pts.length; i++) { const [xa, ya] = pts[i - 1], [xb, yb] = pts[i]; d += xa === xb ? `L${xb},${yb}` : seg(xa, ya, xb, yb); }
+      return { d };
+    };
+
+    // ---- draw
+    const order = { down: 0, side: 1, up: 2 };
+    const drawn = links.slice().sort((p, q2) => order[p.dir] - order[q2.dir] || p.n - q2.n);
+    let svg = `<svg width="${W}" height="${H}"><defs>` +
+      [["up", "#b3261e"], ["side", "#b4530a"], ["ink", "#2b2b2e"]].map(([id, c]) => `<marker id="ah-${id}" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L9.5,5 L0,9 z" fill="${c}"/></marker>`).join("") + `</defs>`;
+    rows.forEach((r, i) => {
+      svg += `<rect class="band ${i % 2 ? "alt" : ""}" x="0" y="${top0 + i * pitch}" width="${W}" height="${pitch}"/>` +
+        `<text class="rowlbl" x="12" y="${top0 + i * pitch + pitch / 2 + 4}">row ${i + 1}</text>`;
+    });
+    for (const l of drawn) {
+      const p = pathOf(l), key = esc(l.a + "|" + l.b);
+      svg += `<path class="lk ${l.dir} ${l.declared ? "" : "mentioned"}" d="${p.d}" stroke-width="${wd(l.n)}" data-k="${key}" ${l.dir !== "down" ? `marker-end="url(#ah-${l.dir})"` : ""}/>`;
+    }
+    for (const l of drawn) svg += `<path class="hit" d="${pathOf(l).d}" data-k="${esc(l.a + "|" + l.b)}"><title>${esc(SG.name(l.a))} → ${esc(SG.name(l.b))}: ${l.n} reference${l.n > 1 ? "s" : ""} (${l.declared} declared, ${l.mentioned} mentioned). Click for the sentences.</title></path>`;
+    svg += `</svg>`;
+    const tally = (f) => { const t = { down: 0, up: 0, side: 0 }; for (const l of links) if (l.a === f) t[l.dir] += l.n; return t; };
+    const boxes = nodes.map((f) => {
+      const t = tally(f), k = SG.kids(f).length, sm = SG.summary(f);
+      const tag = SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external" : "";
+      return `<div class="box ${SG.isActor(f) ? "act" : ""} ${SG.isExternal(f) && !SG.isActor(f) ? "ext" : ""}" data-node="${esc(f)}" style="--sub:${SD.color(f)};left:${x[f] - bw / 2}px;top:${rowY(rowOf[f])}px;width:${bw}px;height:${bh}px" title="${esc(SG.name(f) + ": " + sm)}">` +
+        `<div class="nm"><span class="t" data-open="${esc(f)}">${esc(SG.name(f))}</span>${hasCake(f) ? `<span class="in" data-scope="${esc(f)}" title="${k} units inside. Click to re-do the cake inside ${esc(SG.name(f))}">${k} ▸</span>` : ""}</div>` +
+        (rich ? `<div class="sm">${esc(sm)}</div>` : "") +
+        `<div class="ct">${tag ? `<span class="tag">${tag}</span>` : ""}<span title="references to units in lower rows">↓ ${t.down}</span>${t.up ? `<span class="u" title="references to units in higher rows">↑ ${t.up}</span>` : ""}${t.side ? `<span class="s" title="references to units in the same row">↔ ${t.side}</span>` : ""}</div></div>`;
+    }).join("");
+    cake.innerHTML = svg + boxes;
+    paint();
+  }
+
+  // ---- focus (hover or pinned unit) ---------------------------------------------
+  function paint() {
+    const f = hover || pinned;
+    stage.classList.toggle("focusing", !!f);
+    const near = new Set();
+    stage.querySelectorAll(".lk").forEach((p) => {
+      const [a, b] = p.dataset.k.split("|"); const hot = !!f && (a === f || b === f);
+      p.classList.toggle("hot", hot); if (hot) { near.add(a); near.add(b); }
+      if (p.classList.contains("down")) hot ? p.setAttribute("marker-end", "url(#ah-ink)") : p.removeAttribute("marker-end");
+    });
+    stage.querySelectorAll(".box").forEach((b) => { b.classList.toggle("near", near.has(b.dataset.node)); b.classList.toggle("sel", b.dataset.node === f); });
+  }
+  const lit = (k, on) => stage.querySelectorAll(`.lk[data-k="${CSS.escape(k)}"]`).forEach((p) => p.classList.toggle("lit", on));
+
+  // ---- side panel ---------------------------------------------------------------
+  const nm = (f) => `<span class="nmk"><span class="dot" style="--sub:${SD.color(f)}"></span>${esc(SG.name(f))}</span>`;
+  const row = (l, arrow) => `<div class="lr ${l.dir}" data-k="${esc(l.a + "|" + l.b)}" title="${esc(SG.name(l.a))} → ${esc(SG.name(l.b))}. Click for the sentences behind this connection."><span class="p">${nm(l.a)}<span class="ar">${arrow || { up: "↑", down: "↓", side: "↔" }[l.dir]}</span>${nm(l.b)}</span><span class="c"><b>${l.n}</b> ref${l.n > 1 ? "s" : ""} · ${l.declared ? l.declared + " declared" : "mentioned"}</span></div>`;
+  function drawSide() {
+    const { nodes, links, rows, outside, loose } = cur;
+    const by = (d) => links.filter((l) => l.dir === d).sort((a, b) => b.n - a.n || b.declared - a.declared || SG.index[a.a] - SG.index[b.a]);
+    const up = by("up"), sd = by("side"), dn = by("down");
+    const pl = (v, w) => v + " " + w + (v === 1 ? "" : "s");
+    const sum = (ls) => ls.reduce((s, l) => s + l.n, 0), tot = sum(links) || 1, pct = (v) => Math.round((100 * v) / tot);
+    const f = pinned;
+    if (!links.length) {
+      side.innerHTML = `<h2>${scope === SG.root ? "The whole system" : "Inside " + esc(SG.name(scope))} ${SD.label("computed")}</h2><div class="rule">${pl(loose.length, "unit")} directly inside ${esc(SG.name(scope))}, and this layer states no reference between any two of them. A layer cake needs at least one; the units are listed under the canvas.</div>`;
+      return;
+    }
+    let h = "";
+    if (f) {
+      const mine = links.filter((l) => l.a === f || l.b === f).sort((a, b) => ({ up: 0, side: 1, down: 2 }[a.dir] - { up: 0, side: 1, down: 2 }[b.dir]) || (a.a === f ? 0 : 1) - (b.a === f ? 0 : 1) || b.n - a.n);
+      h += `<div class="focus"><div class="hd">${SD.refChip(f, SG.name(f))}<span class="muted small">row ${cur.rowOf[f] + 1}</span><button data-unpin>clear</button></div><div class="prose small">${esc(SG.summary(f))}</div></div>` +
+        `<h2>Its connections here <span class="n">${mine.length}</span></h2>` + (mine.map((l) => row(l)).join("") || `<div class="empty">The sysdef states no connection between this unit and the others shown.</div>`);
+    }
+    h += `<h2>${f ? "The whole cake" : (scope === SG.root ? "The whole system" : "Inside " + esc(SG.name(scope)))} ${SD.label("computed")}</h2>` +
+      `<div class="rule">${pl(nodes.length, "unit")} in ${pl(rows.length, "row")}${loose.length ? ` (${loose.length} more on the shelf below, unconnected)` : ""}, ${pl(sum(links), "reference")} between them${outside ? ` (${outside} more leave or enter ${esc(SG.name(scope))} and are not drawn)` : ""}.</div>` +
+      `<div class="big"><div><div class="v">${pct(sum(dn))}%</div><div class="k">${pl(sum(dn), "ref")} point${sum(dn) === 1 ? "s" : ""} down<br>${pl(dn.length, "link")}</div></div><div class="up"><div class="v">${pct(sum(up))}%</div><div class="k">${pl(sum(up), "ref")} point${sum(up) === 1 ? "s" : ""} up<br>${pl(up.length, "link")}</div></div><div class="sd"><div class="v">${pct(sum(sd))}%</div><div class="k">${pl(sum(sd), "ref")} stay${sum(sd) === 1 ? "s" : ""} in a row<br>${pl(sd.length, "link")}</div></div></div>`;
+    const list = (ls, key, title, empty) => {
+      const cap = 14, shown = showAll[key] ? ls : ls.slice(0, cap);
+      return `<h2>${title} <span class="n">${ls.length}</span></h2>` + (shown.map((l) => row(l)).join("") || `<div class="empty">${empty}</div>`) +
+        (ls.length > cap ? `<div class="more" data-more="${key}">${showAll[key] ? "show fewer" : `show the other ${ls.length - cap}`}</div>` : "");
+    };
+    h += list(up, "up", "Upward: what breaks the layering", "Nothing points upward: these units form clean layers.");
+    h += list(sd, "side", "Within a row", "No references stay inside a row.");
+    const anyActor = SG.actors.length > 0, anyExt = SG.units.some((f) => SG.isExternal(f));
+    const tie = anyActor && anyExt ? "actors go as high and external systems as low as they can" : anyActor ? "actors go as high as they can" : anyExt ? "external systems go as low as they can" : "";
+    if (links.length) h += `<h2>How the rows were made</h2><div class="rule"><ol><li>Order the units so that as few references as possible point from a later unit to an earlier one (local search: move one unit at a time until nothing improves).</li><li>Cut that order into at most ${maxRows} rows of at most ${maxWide} units (what fits this window), with the cuts that leave the fewest references inside a row.</li>${tie ? `<li>On ties, ${tie}.</li>` : ""}</ol>Left-to-right position inside a row only reduces crossings.</div>`;
+    side.innerHTML = h;
+  }
+
+  // ---- events -------------------------------------------------------------------
+  const setScope = (f) => { scope = f; pinned = null; hover = null; showAll = { up: false, side: false }; sync(true); build(); };
+  document.getElementById("scopes").addEventListener("click", (e) => { const s = e.target.closest("[data-scope]"); if (s) setScope(s.dataset.scope); });
+  stage.addEventListener("click", (e) => {
+    const s = e.target.closest("[data-scope]"); if (s) { setScope(s.dataset.scope); return; }
+    const o = e.target.closest("[data-open]"); if (o) { SD.panel.open(o.dataset.open); return; }
+    const h = e.target.closest(".hit"); if (h) { const [a, b] = h.dataset.k.split("|"); SG.showLink(a, b); return; }
+    const b = e.target.closest(".box");
+    pinned = b ? (pinned === b.dataset.node ? null : b.dataset.node) : null; sync(false); paint(); drawSide();
+  });
+  stage.addEventListener("mouseover", (e) => {
+    const b = e.target.closest(".box"); const f = b ? b.dataset.node : null;
+    if (f !== hover) { hover = f; paint(); }
+    const h = e.target.closest(".hit"); stage.querySelectorAll(".lk.lit").forEach((p) => p.classList.remove("lit")); if (h) lit(h.dataset.k, true);
+  });
+  cake.addEventListener("mouseleave", () => { hover = null; paint(); });
+  side.addEventListener("click", (e) => {
+    if (e.target.closest("a.ref")) return;
+    if (e.target.closest("[data-unpin]")) { pinned = null; sync(false); paint(); drawSide(); return; }
+    const m = e.target.closest("[data-more]"); if (m) { showAll[m.dataset.more] = !showAll[m.dataset.more]; drawSide(); return; }
+    const r = e.target.closest(".lr"); if (r) { const [a, b] = r.dataset.k.split("|"); SG.showLink(a, b); }
+  });
+  side.addEventListener("mouseover", (e) => { const r = e.target.closest(".lr"); stage.querySelectorAll(".lk.lit").forEach((p) => p.classList.remove("lit")); if (r) lit(r.dataset.k, true); });
+  side.addEventListener("mouseleave", () => stage.querySelectorAll(".lk.lit").forEach((p) => p.classList.remove("lit")));
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(build, 120); });
+
+  build();
+})();
+</script>
+</body>
+</html>
