@@ -2,7 +2,7 @@
 
 A work-in-progress language for describing software to coding agents. A person writes down what they want built, at whatever level of detail they care about, and an agent records how it will build it. Programs are trees of small YAML units that are mostly natural language, with just enough structure to name things, reference them and draw them.
 
-This is an early design, currently version 0.3.1. Expect it to change.
+This is an early design, currently version 0.3.2. Expect it to change.
 
 ## What is here
 
@@ -27,7 +27,7 @@ Each example has two trees. `hl/` is the high-level layer, which holds the human
 
 One Go binary. Download it for macOS, Linux or Windows from the [releases page](https://github.com/armandmcqueen/sysdef-lang/releases), or build it with `go build ./cmd/sysdef`.
 
-To cut a release, set `VERSION`, then push the matching tag (`v0.3.1`); the `release` workflow builds every platform with goreleaser and publishes them.
+To cut a release, set `VERSION`, then push the matching tag (`v0.3.2`); the `release` workflow builds every platform with goreleaser and publishes them.
 
 | Command | What it does |
 | --- | --- |
@@ -37,6 +37,22 @@ To cut a release, set `VERSION`, then push the matching tag (`v0.3.1`); the `rel
 | `sysdef maps <folder>` | Opens pictures of the structure in the browser: which unit owns which, and how the units connect. Takes the same `--port` and `--no-open`. See [Maps](#maps). |
 
 `<folder>` is the folder that holds `hl/` and `fsl/`.
+
+### Tools for an agent to read with
+
+An agent can read every file of a sysdef, but it has to assemble the structure itself. These commands print it, as plain text meant to be read whole.
+
+| Command | What it does |
+| --- | --- |
+| `sysdef agent skill` | Prints the instructions for reading a sysdef with the commands below, as a `SKILL.md`. Give it to any agent, or save it as a skill. |
+| `sysdef agent tree <folder> [name]` | Every unit, one line each: how many parts it has, how many other units it refers to and is referred to by, and the first sentence of its description. `--depth N` stops at a level. |
+| `sysdef agent show <folder> <name>` | Everything the sysdef says about one thing, the HL and then the FSL: text, parts, requirements, behaviors, data, settings, what it refers to, what refers to it, and the sentence behind each connection. |
+| `sysdef agent find <folder> <text>` | Every name and sentence holding the text, in both layers. |
+| `sysdef agent rules <folder> [name]` | Every requirement in full, of the system or of one unit. `--must-not` shows only what must never happen. |
+| `sysdef agent links <folder> [name]` | The connections between the top-level units, or between the parts of one unit and out of it, strongest first. With two names, every sentence that connects them. |
+| `sysdef agent flow <folder> <name>` | One behavior, step by step, opening each behavior its steps name. Marks where a step names a unit but not a behavior, which is where the sysdef stops saying what happens. |
+
+`tree` and `links` show one layer, the HL unless `--layer fsl` is given. A name can be shortened to its tail (`Access` for `OpenClaw.Gateway.Access`) when it is not ambiguous.
 
 ### Tools that use a coding agent
 

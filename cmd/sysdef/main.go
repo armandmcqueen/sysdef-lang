@@ -17,6 +17,8 @@ import (
 const usage = `sysdef: tools for the sysdef language
 
   sysdef check <folder>          validate field names, names and references
+  sysdef agent <command>         for coding agents: the structure as plain text. Start with
+                                 "sysdef agent skill"; "sysdef agent help" lists the rest
   sysdef spine <folder>          read the sysdef in a browser: the HL as one document,
                                  each part opening its FSL in place
       --port N                   listen on this port (default: any free port)
@@ -51,6 +53,8 @@ func main() {
 		err = spineCmd(os.Args[2:])
 	case "maps":
 		err = mapsCmd(os.Args[2:])
+	case "agent":
+		err = agentCmd(os.Args[2:])
 	case "version", "--version":
 		fmt.Println(sysdeflang.Version)
 	case "help", "-h", "--help":
