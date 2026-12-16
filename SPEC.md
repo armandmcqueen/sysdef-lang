@@ -4,7 +4,7 @@ Last updated 6 December 2026.
 
 ## Status
 
-This is version 0.3.1 of a language for describing software to coding agents. The language has no name yet.
+This is version 0.3.2 of a language for describing software to coding agents. The language has no name yet.
 
 The document records what has been decided and is updated whenever a decision changes. Anything undecided is listed under "Deliberately left out" and "Open questions".
 
@@ -14,6 +14,7 @@ The document records what has been decided and is updated whenever a decision ch
 | 0.2 | Adds `data`, `behavior` and `config` | The same subset of OpenClaw |
 | 0.3 | Adds `actors` | The same subset of OpenClaw |
 | 0.3.1 | No change to the language. The toolchain adds `sysdef maps` | |
+| 0.3.2 | No change to the language. The toolchain adds `sysdef agent` | |
 
 ## Purpose and layers
 

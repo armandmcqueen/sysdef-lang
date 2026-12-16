@@ -378,3 +378,81 @@ func TestMapsServes(t *testing.T) {
 		run(t, nil, "maps", "--no-open", t.TempDir()).expect(t, 1, "", "no hl/ or fsl/ folder")
 	})
 }
+
+func TestCommandsForAgents(t *testing.T) {
+	claw := repo("examples", "openclaw")
+	run(t, nil, "agent", "tree", claw).expect(t, 0, "OpenClaw (HL, the intent): 19 units, 2 actors", "")
+	run(t, nil, "agent", "tree", claw, "--layer", "fsl", "--depth", "1").expect(t, 0, "Gateway [10 parts, not shown", "")
+	run(t, nil, "agent", "tree", "--depth", "1", claw, "Gateway").expect(t, 0, "\nOpenClaw.Gateway [8 parts", "")
+	run(t, nil, "agent", "show", claw, "Access").expect(t, 0, "source: fsl/OpenClaw/Gateway/Access.yaml:1", "")
+	run(t, nil, "agent", "links", claw, "Gateway", "--min", "2").expect(t, 0, "Queue -> Agent", "")
+	run(t, nil, "agent", "links", claw, "Queue", "Agent").expect(t, 0, "Starts runs, steers them and aborts them.", "")
+
+	run(t, nil, "agent", "rules", claw, "Access", "--layer", "hl").expect(t, 0, "must approval-is-explicit: A sender becomes approved only", "")
+	run(t, nil, "agent", "find", claw, "command", "owner").expect(t, 0, "== FSL, the implementation ==", "")
+	run(t, nil, "agent", "find", claw).expect(t, 1, "", "find needs some text")
+	for _, c := range []string{"tree", "show", "links", "find", "rules", "flow", "skill"} {
+		run(t, nil, "agent", "help").expect(t, 0, "sysdef agent "+c, "")
+	}
+
+	run(t, nil, "agent", "show", claw).expect(t, 1, "", "show needs a name")
+	run(t, nil, "agent", "show", claw, "Nope").expect(t, 1, "", `nothing is named "Nope"`)
+	run(t, nil, "agent", "tree", claw, "--layer", "il").expect(t, 1, "", `--layer is hl or fsl, not "il"`)
+	run(t, nil, "agent", "tree", claw, "approval-is-explicit").expect(t, 1, "", "is a must, not a unit")
+	run(t, nil, "agent", "links", claw, "Queue", "Agent", "Tools").expect(t, 1, "", "too many names")
+	run(t, nil, "agent", "flow", claw, "check").expect(t, 0, "OpenClaw.Gateway.Access.check", "")
+	run(t, nil, "agent", "flow", claw, "Access").expect(t, 1, "", "flow needs one of its behaviors:\n  OpenClaw.Gateway.Access.check")
+	run(t, nil, "agent").expect(t, 2, "", "sysdef agent tree")
+	run(t, nil, "agent", "nope").expect(t, 2, "", `unknown command "agent nope"`)
+	run(t, nil, "tree", claw).expect(t, 2, "", `unknown command "tree"`)
+	run(t, nil, "help").expect(t, 0, "sysdef agent skill", "")
+	root := kioskCopy(t)
+	os.RemoveAll(filepath.Join(root, "fsl"))
+	run(t, nil, "agent", "tree", root, "--layer", "fsl").expect(t, 1, "", "has no FSL layer. Use --layer hl")
+	run(t, nil, "agent", "show", root, "Till").expect(t, 0, "== HL, the intent ==", "")
+}
+
+// The skill is what an agent acts on, so every command in it has to work as written.
+func TestSkillCommandsWork(t *testing.T) {
+	r := run(t, nil, "agent", "skill")
+	r.expect(t, 0, "---\nname: read-a-sysdef\ndescription: ", "")
+	n := 0
+	for _, line := range strings.Split(r.stdout, "\n") {
+		if !strings.HasPrefix(line, "sysdef agent ") {
+			continue
+		}
+		line, _, _ = strings.Cut(line, "   ") // the explanation beside it
+		args := strings.Fields(strings.ReplaceAll(line, "<folder>", repo("examples", "openclaw")))[1:]
+		if got := run(t, nil, args...); got.code != 0 || got.stdout == "" {
+			t.Errorf("%s: exit %d, %s", line, got.code, got.stderr)
+		}
+		n++
+	}
+	if n < 8 {
+		t.Errorf("found only %d commands in the skill", n)
+	}
+}
+
+func TestAgentCommandsShowOnlyWhatWasAskedFor(t *testing.T) {
+	kiosk := repo("testdata", "kiosk")
+	for _, c := range [][]string{{"show", kiosk, "Till"}, {"find", kiosk, "ticket"}, {"rules", kiosk}} {
+		both := run(t, nil, append([]string{"agent"}, c...)...).stdout
+		if !strings.Contains(both, "== HL") || !strings.Contains(both, "== FSL") {
+			t.Errorf("%s should cover both layers:\n%s", c[0], both)
+		}
+		one := run(t, nil, append(append([]string{"agent"}, c...), "--layer", "fsl")...).stdout
+		if strings.Contains(one, "== HL") || !strings.Contains(one, "== FSL") {
+			t.Errorf("%s --layer fsl should show only the FSL:\n%s", c[0], one)
+		}
+	}
+	r := run(t, nil, "agent", "rules", kiosk, "Till")
+	r.expect(t, 0, "refund_on_failure", "")
+	if strings.Contains(r.stdout, "ticket_for_every_payment") {
+		t.Errorf("the rules of one unit include another's:\n%s", r.stdout)
+	}
+	// A requirement is its exact words, however long: nothing is cut.
+	root := kioskCopy(t)
+	long := "It holds " + strings.Repeat("in every case ", 30) + "without exception."
+	writeFile(t, filepath.Join(root, "hl", "Kiosk", "Till.yaml"), "component: Kiosk.Till\ndescription: Takes payment.\nmust:\n  always: "+long+"\n")
+	run(t, nil, "agent", "show", root, "Till").expect(t, 0, "  always: "+long+"\n", "")
+}
