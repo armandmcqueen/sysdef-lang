@@ -1,0 +1,526 @@
+{
+ "items": [
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Core.interrupt-always-works",
+   "quote": "An interrupt or an approval answer is handled promptly however busy the thread is.",
+   "why": "The User interrupts running work and answers approvals, and this promises those actions take effect promptly."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Core.one-turn-at-a-time",
+   "quote": "Input that arrives during a turn steers it or waits; it never starts a second turn alongside.",
+   "why": "The User steers a running task with new input, and this defines what happens to that input."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Core.Session.loop-never-blocks-on-a-turn",
+   "quote": "so `Interrupt` and approval answers are always serviced while a turn is running",
+   "why": "The User's interrupts and approval decisions are guaranteed to be handled during a running turn."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Core.Turn.steer-lands-between-steps",
+   "quote": "Input steered into a running turn is sent to the model at the next step boundary",
+   "why": "The User steers running tasks, and this says when the steered input reaches the model."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.resumable",
+   "quote": "Any conversation can be resumed or forked after a restart with its full history.",
+   "why": "The User is promised their conversations survive restarts and can be resumed or forked."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.every-request-answered",
+   "quote": "Every approval or question the server asks gets exactly one answer.",
+   "why": "The User answers approvals in the TUI, and each request gets exactly one such answer."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.input-not-lost",
+   "quote": "Text typed while the app is starting, reconnecting or mid-turn is kept",
+   "why": "The User types prompts into the TUI, and this protects that typed text from being lost."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.decide-safety",
+   "quote": "It renders what [Codex.Safety.Approvals] asks and routes the choice back.",
+   "why": "The User's approval choice is what the TUI relays, rather than the TUI deciding itself."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Approvals.human-checkpoint",
+   "quote": "always get a fresh human decision, whatever else is configured",
+   "why": "The User is the human whose fresh decision these checkpointed actions require."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.human-checkpoints-need-a-human",
+   "quote": "runs only after a fresh human decision; hooks, Guardian and remembered approvals cannot satisfy it",
+   "why": "Only the User's own fresh approval can let such a command run."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tools.Orchestrator.no-silent-unsandboxing",
+   "quote": "the command is never rerun unsandboxed without asking",
+   "why": "The User, as approver, is protected from commands being rerun outside the sandbox without being asked."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Persistence.History.owner-only",
+   "quote": "The file is created and kept with mode 0600 on Unix, because prompts can contain secrets.",
+   "why": "The User's prompt history is protected from other users of the machine."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Observability.content-needs-opt-in",
+   "quote": "The text of prompts and responses leaves the machine as telemetry only after a specific opt-in",
+   "why": "The User's prompts are protected from leaving the machine as telemetry without an opt-in."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Core.Realtime.voice-has-no-shortcut",
+   "quote": "Work requested by voice goes through ordinary turns, with the same approvals and sandbox.",
+   "why": "Work the User requests by voice gets the same approvals and sandbox as typed work."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Exec.prompt-for-approval",
+   "quote": "Exec never waits on a human.",
+   "why": "The User starts one-shot exec runs from scripts and is never asked for approval during them."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Exec.clean-output",
+   "quote": "Standard output carries only the final answer, or only valid JSON lines when JSON output was asked for, so it can be piped.",
+   "why": "The User runs exec from scripts and CI and can rely on piping its output."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Auth.api-key-in-argv",
+   "quote": "An API key or access token is never accepted as a command-line argument",
+   "why": "The User logs in with `codex login`, and this keeps their secrets off the command line."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.ChatWidget.submit",
+   "step": "2",
+   "quote": "Enter while a turn runs sends `turn/steer`, adding the input to the running turn.",
+   "why": "This is how the User steers a running task from the TUI."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.ChatWidget.submit",
+   "step": "3",
+   "quote": "Tab while a turn runs queues the input as a follow-up",
+   "why": "This is how the User queues the next request while a turn runs."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.ChatWidget.submit",
+   "step": "4",
+   "quote": "A leading `!` makes a shell command run directly via `thread/shellCommand`, outside the model.",
+   "why": "The User can run their own shell command directly from the composer."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.ChatWidget.submit",
+   "step": "5",
+   "quote": "Esc or Ctrl+C while a turn runs sends `turn/interrupt`",
+   "why": "This is how the User interrupts a running task from the TUI."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.AppLoop.backtrack",
+   "step": "2",
+   "quote": "Enter on a prompt sends `thread/revert` to cut the thread before that turn and reopens the prompt in the composer for editing.",
+   "why": "The User can rewind the conversation and edit an earlier prompt."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.BottomPane.approval-modal",
+   "step": "2",
+   "quote": "The approval overlay shows the command (highlighted), patch diff, requested permissions or form, plus the reason",
+   "why": "This is what the User is shown when asked to approve an action."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.BottomPane.approval-modal",
+   "step": "3",
+   "quote": "The choice is converted to the protocol decision",
+   "why": "The User's approval choice is turned into the decision sent to the server."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Tui.ServerConnection.select-target",
+   "step": "3",
+   "quote": "an explicit daemon failure is fatal with a hint to rerun with `--no-daemon`",
+   "why": "The User is told how to rerun when an explicit daemon connection fails."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Exec.run-turn",
+   "step": "4",
+   "quote": "Ctrl+C sends `turn/interrupt`",
+   "why": "The User can interrupt a headless exec run with Ctrl+C."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Approvals.route-request",
+   "step": "2",
+   "quote": "A hook allow approves, except for human checkpoints, which still go to a person.",
+   "why": "The User, as the person, must decide human checkpoints even when a hook allows them."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Approvals.route-request",
+   "step": "3",
+   "quote": "if Guardian declines to decide, ask the person",
+   "why": "The User is asked when the automatic reviewer does not decide."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Approvals.route-request",
+   "step": "4",
+   "quote": "Ask the person: emit an exec, patch or permissions approval request",
+   "why": "This is the point where the User is asked to approve an action."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Approvals.human-checkpoint",
+   "step": "3",
+   "quote": "Each execution attempt, including an escalated retry, needs its own decision.",
+   "why": "The User must decide each attempt of a human-checkpointed command separately."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+   "step": "3",
+   "quote": "The question is skipped when a person or hook already approved this call",
+   "why": "The User's earlier approval of a call can spare them being asked again on retry."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Guardian.review",
+   "step": "1",
+   "quote": "Otherwise return \"no decision\" and the person is asked.",
+   "why": "The User answers the approval when automatic review does not apply."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.Permissions.request-permissions",
+   "step": "2",
+   "quote": "if no automatic reviewer handles it, ask the person",
+   "why": "The User is asked to grant the model's request for extra permissions."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Safety.NetworkProxy.network-approval",
+   "step": "5",
+   "quote": "so [Codex.Safety.Guardian] or the person answers",
+   "why": "The User may be asked whether a command can reach an unlisted host."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Persistence.History.recall",
+   "step": "2",
+   "quote": "Each up-arrow press looks up the entry at an offset from the end",
+   "why": "This is how the User recalls earlier prompts in the composer."
+  },
+  {
+   "role": "Codex.User",
+   "fqn": "Codex.Core.Review.exit-review",
+   "step": "3",
+   "quote": "Please re-run /review and wait for it to complete.",
+   "why": "The User is told to re-run an interrupted review."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.requirements-widened",
+   "quote": "No layer, profile or override widens what requirements allow.",
+   "why": "Requirements are the Administrator's policy, and this keeps any configuration layer from loosening them."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.noncompliant-falls-back",
+   "quote": "A configured value that requirements forbid is replaced by a permitted one",
+   "why": "Values that break the Administrator's requirements are replaced, so the policy stays enforced."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Requirements.fail-closed-on-bad-policy",
+   "quote": "A requirement that cannot be parsed, or a cloud bundle an eligible account cannot obtain, is a startup error, not a silent no-op.",
+   "why": "The Administrator's policy cannot be silently lost when it is broken or cannot be fetched."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.managed-policy-is-a-floor",
+   "quote": "users and the model can tighten them but never loosen them.",
+   "why": "The Administrator's managed settings act as a floor that others cannot loosen."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.human-checkpoints-need-a-human",
+   "quote": "A command matched by a managed `prompt-user` rule runs only after a fresh human decision",
+   "why": "This guarantees the human checkpoints the Administrator sets through managed rules."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.AppServer.remote-control-against-policy",
+   "quote": "Remote control must not run when managed requirements set `allow_remote_control = false`",
+   "why": "The Administrator's managed requirement can forbid remote control."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.AppServer.Daemon.updates-respect-policy",
+   "quote": "Managed requirement `features.daemon_updates = false` ([Codex.Config.Requirements], local or MDM only) prohibits both automatic and explicit daemon updates.",
+   "why": "The Administrator's managed requirement controls whether the daemon may update."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Core.model-chooses-policy",
+   "quote": "those come only from the host, config and requirements.",
+   "why": "Sandbox and approval settings come from the Administrator's requirements and never from the model."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Features.pinning",
+   "step": "1",
+   "quote": "The `features` table in requirements pins keys to true or false.",
+   "why": "The Administrator can pin feature flags through requirements."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Features.pinning",
+   "step": "3",
+   "quote": "so a pinned flag cannot be flipped for the life of the session.",
+   "why": "Feature pins set by the Administrator hold for the whole session."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Requirements.violations-fall-back",
+   "step": "1",
+   "quote": "Exact fields: the requirement value overwrites the configured one;",
+   "why": "Values the Administrator pins override what the configuration says."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Requirements.violations-fall-back",
+   "step": "2",
+   "quote": "and use the first allowed value.",
+   "why": "A configured value outside the Administrator's allowed set falls back to a value the Administrator permits."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Requirements.violations-fall-back",
+   "step": "3",
+   "quote": "MCP servers not on the allowlist are dropped; managed-only hooks mode ignores user, project and session hook configs.",
+   "why": "The Administrator's server allowlist and managed-hooks setting are enforced."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.Requirements.compose-requirements",
+   "step": "2",
+   "quote": "so the highest-priority source wins a scalar.",
+   "why": "This sets how the Administrator's requirement sources (file, MDM, cloud) combine."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.build-config",
+   "step": "5",
+   "quote": "Overwrite exact-value fields with their requirement values",
+   "why": "The Administrator's requirements are applied to every thread's configuration."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Config.runtime-refresh",
+   "step": "3",
+   "quote": "Re-validate against the session's requirements.",
+   "why": "The Administrator's requirements are checked again whenever configuration is reloaded at runtime."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.Permissions.resolve-profile",
+   "step": "2",
+   "quote": "an explicit disallowed choice is an error.",
+   "why": "Permission profiles and sandbox modes are checked against what the Administrator allows."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Extensibility.Mcp.startup",
+   "step": "2",
+   "quote": "When requirements list `mcp_servers`, every server whose identity does not match is disabled, with a recorded reason.",
+   "why": "The Administrator's MCP server allowlist decides which servers may run."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Extensibility.Hooks.discovery",
+   "step": "1",
+   "quote": "Add managed hooks from requirements. They are always trusted, and a required managed hook that fails to load is a startup error.",
+   "why": "Hooks the Administrator adds through requirements always run, and a required one is enforced."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Extensibility.Connectors.tool-policy",
+   "step": "1",
+   "quote": "Approval mode is the first one set among: a managed requirement, the tool's `approval_mode`",
+   "why": "The Administrator's managed requirement takes precedence when an app tool's approval mode is chosen."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.Approvals.route-request",
+   "step": "1",
+   "quote": "a managed reviewer requirement that forbids `user`",
+   "why": "The Administrator's reviewer requirement decides how approvals are routed and can force a rejection."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.Approvals.route-request",
+   "step": "2",
+   "quote": "A hook allow approves, except for human checkpoints, which still go to a person.",
+   "why": "Human checkpoints, which the Administrator sets through managed `prompt-user` rules, cannot be satisfied by a hook."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.Approvals.human-checkpoint",
+   "step": "3",
+   "quote": "Each execution attempt, including an escalated retry, needs its own decision.",
+   "why": "Every attempt at a command under a managed human checkpoint gets a fresh human decision."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.Safety.Guardian.review",
+   "step": "1",
+   "quote": "managed requirements (a reviewer allowlist without `user`, or a model that requires review) force it.",
+   "why": "The Administrator's requirements can force automatic review of approvals."
+  },
+  {
+   "role": "Codex.Administrator",
+   "fqn": "Codex.AppServer.RemoteControl.relay-loop",
+   "step": "1",
+   "quote": "and managed requirement `allow_remote_control`",
+   "why": "The Administrator's requirement is part of deciding whether remote control is enabled."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.pinned-binary",
+   "quote": "An SDK runs the Codex version it was released with, not whatever happens to be on the PATH.",
+   "why": "Integrators build through the SDKs and are promised the Codex version their SDK release pins."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.binary-matches-sdk",
+   "quote": "unless the caller gives an explicit path",
+   "why": "The integrator calling the SDK can choose to override which binary is run."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.thread-continuity",
+   "quote": "A thread object keeps the server thread id, so later turns continue the same conversation",
+   "why": "Integrators driving threads through the SDK are promised that later turns continue the same conversation."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.TypeScript.run-streamed",
+   "step": "3",
+   "quote": "Spawn with the caller's env (or `env` option), set",
+   "why": "The integrator's environment or `env` option decides the environment the Codex process runs with."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.TypeScript.run-streamed",
+   "step": "5",
+   "quote": "a nonzero exit or a signal throws an error that includes the captured stderr. Aborting the signal kills the child.",
+   "why": "This states how failures reach the integrator's program and how the integrator can abort a turn."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.Python.start",
+   "step": "1",
+   "quote": "Resolve the binary: `codex_bin` if given, else the bundled",
+   "why": "The integrator's `codex_bin` setting decides which binary the Python SDK runs."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.Python.route-messages",
+   "step": "2",
+   "quote": "so several readers see every event and none is lost",
+   "why": "Integrators consuming a turn's events through the Python SDK are promised that no event is missed."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.Sdk.Python.route-messages",
+   "step": "3",
+   "quote": "The default handler accepts command and file-change approvals and returns an empty result for anything else.",
+   "why": "This is the default approval answer an integrator's program gives unless it supplies its own handler."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.one-contract",
+   "quote": "Every transport, including the in-process one, has the same request semantics.",
+   "why": "An integrator speaking the app-server protocol directly gets the same semantics whatever transport it uses."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.ordered-per-thread",
+   "quote": "A client sees a thread's events in the order they happened.",
+   "why": "An integrator acting as an app-server client is promised ordered thread events."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.Protocol.initialize-first",
+   "quote": "The first request on a connection must be `initialize`; any other request before it fails with `Not initialized`",
+   "why": "An integrator speaking the protocol directly must start every connection with this handshake."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.Protocol.experimental-opt-in",
+   "quote": "only usable by a connection that initialized with `capabilities.experimentalApi = true`.",
+   "why": "An integrator's client decides at initialize whether it can use experimental methods and fields."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.Protocol.completed-item-is-authoritative",
+   "quote": "The payload in `item/completed` is the source of truth and may differ from the concatenated deltas.",
+   "why": "This tells an integrator's client which payload to rely on when it renders items."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.Protocol.bindings-match-wire",
+   "quote": "so clients cannot drift from the server",
+   "why": "Integrators building on the generated bindings are promised that the bindings match the wire format."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.Processor.turn-submission",
+   "step": "3",
+   "quote": "`turn/steer` requires `expectedTurnId` to match the running turn.",
+   "why": "An integrator steering a turn over the protocol must name the running turn."
+  },
+  {
+   "role": "Codex.Integrator",
+   "fqn": "Codex.AppServer.Transport.ingress-backpressure",
+   "step": "2",
+   "quote": "the transport answers it directly with error -32001 \"Server overloaded; retry later.\"",
+   "why": "An integrator's client receives this error and is told to retry later when the server is overloaded."
+  }
+ ],
+ "meta": {
+  "task": "roles",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "built_at": "2026-12-12T07:47:45Z",
+  "source_hash": "1f63c74bb5741265",
+  "kept": 77,
+  "dropped": 0,
+  "citations_dropped": 0,
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 489060,
+   "input_tokens": 1806,
+   "output_tokens": 17424
+  },
+  "seconds": 108
+ }
+}

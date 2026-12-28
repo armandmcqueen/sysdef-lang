@@ -1,0 +1,200 @@
+component: Codex.Models.ModelClient
+description: >
+  The Responses API client. `ModelClient` lives for a session and holds the
+  stable state: the resolved provider, auth, thread id, and the session-wide
+  transport fallback state. A `ModelClientSession` is created per turn; it
+  caches the turn's WebSocket connection, the last request and response (for
+  incremental continuation) and the sticky-routing token. Implemented in
+  `core/src/client.rs`, `core/src/responses_retry.rs` and crates `codex-api`
+  (endpoints, SSE and WebSocket parsing), `codex-client` (generic retry) and
+  `codex-http-client` (the one place reqwest clients are built: custom CA via
+  `CODEX_CA_CERTIFICATE` / `SSL_CERT_FILE`, system/PAC proxy resolution,
+  connection pooling).
+
+  The main call streams [Codex.Models.ModelClient.response-event]s. The same
+  client also serves remote compaction ([Codex.Core.Compaction]),
+  `/memories/trace_summarize`, `/realtime/calls` and `/models`.
+
+must:
+  continuation-is-provably-safe: >
+    A WebSocket request is sent as a delta only when every non-input field is
+    identical to the previous request and the new input starts with exactly
+    the previous input followed by the previous response's output items.
+    Anything else sends the full input.
+  retry-respects-server-advice: >
+    When the server supplies retry advice (Retry-After or an overload
+    deadline), the client never retries earlier than that deadline, even when
+    it switches transport.
+
+data:
+  responses-request:
+    description: >
+      The body of `POST {base_url}/responses` (or the payload of a WebSocket
+      `response.create`). Routing fields are serialized first because
+      gateways inspect bodies incrementally before multi-megabyte input.
+    fields:
+      model: The catalog slug.
+      stream: Always true.
+      service_tier: Optional; see [Codex.Models.service-tier].
+      input: >
+        The conversation as Responses items (messages, reasoning, function
+        and custom tool calls and outputs, compaction items). The base
+        instructions are not sent in an `instructions` field; they are
+        prepended as a developer-role message with a content-derived id, so
+        caching and continuation treat them like any other prefix item.
+      tools: >
+        JSON tool specs from [Codex.Tools.Router]. For models with
+        `use_responses_lite`, tools instead travel inside an
+        `additional_tools` input item and parallel tool calls are disabled.
+      tool_choice: Always `auto`.
+      parallel_tool_calls: From the prompt, false for responses-lite models.
+      reasoning: "`{effort, summary}` per the model's capabilities."
+      store: Always false.
+      include: >
+        Always `reasoning.encrypted_content`; also `output.encrypted_content`
+        for OpenAI when output-token replay is enabled.
+      prompt_cache_key: >
+        Defaults to a key derived from the session (sub-agents reuse the
+        parent thread's), so every request of a conversation hits the same
+        prompt cache.
+      text: "`verbosity` and, for structured output, a JSON-schema `format`."
+  request-headers: >
+    Beyond auth and provider headers: `session-id` and `thread-id`;
+    `originator` (default `codex_cli_rs`, hosts override it);
+    `x-codex-turn-state`, a sticky-routing token returned on a turn's first
+    response and replayed on every later request of that turn (discarded
+    when the auth owner changes); `x-openai-subagent` for sub-agent requests
+    (`review`, `compact`, ...); and attribution headers
+    (`x-codex-installation-id`, `x-codex-window-id`, `x-codex-parent-thread-id`).
+  response-event:
+    description: >
+      What a stream yields, parsed from SSE `data:` frames or WebSocket text
+      messages with the same JSON shapes.
+    fields:
+      mapping: >
+        `response.created`, `response.output_item.added|done`,
+        `response.output_text.delta`, `response.custom_tool_call_input.delta`,
+        `response.reasoning_summary_text.delta|done`,
+        `response.reasoning_text.delta`, `response.completed`. Unknown
+        `*.delta` and bookkeeping events are ignored.
+      completed: >
+        Carries `response_id`, token usage and `end_turn`. A stream that ends
+        without `response.completed` is an error ("stream closed before
+        response.completed") and is retried.
+      failed: >
+        `response.failed` becomes a typed error from its `error.code`
+        (context window exceeded, quota, usage limit, rate limit with parsed
+        "try again in Ns", server overloaded, invalid prompt, ...).
+      incomplete: >
+        `response.incomplete` with reason `content_filter` is a content-filter
+        error; reason `interrupted` is treated as completed with
+        `end_turn: false`; any other reason is a terminal
+        ResponseIncomplete error that keeps the partial output.
+      server-model: >
+        From the `OpenAI-Model` response header; can differ from the
+        requested model when backend safety routing applies.
+  rate-limit-snapshot: >
+    Usage windows parsed from response headers (`x-codex-primary-used-percent`
+    and siblings for a primary and secondary window) or a `codex.rate_limits`
+    WebSocket event; forwarded to clients for the status display.
+
+config:
+  request-max-retries:
+    description: >
+      Provider key `request_max_retries`. Transport-level retries of the
+      initial HTTP request on 5xx and connection errors (not 429), with
+      200 ms base exponential backoff and 10 percent jitter. Capped at 100.
+    type: integer
+    default: 4
+  stream-max-retries:
+    description: >
+      Provider key `stream_max_retries`. Turn-level retries of a whole
+      sampling request after a retryable failure. Capped at 100.
+    type: integer
+    default: 5
+  stream-idle-timeout:
+    description: >
+      Provider key `stream_idle_timeout_ms`. Silence on an open stream for
+      this long is a retryable "idle timeout waiting for SSE" error.
+    type: duration
+    default: 300000 ms
+  websocket-connect-timeout:
+    type: duration (provider key `websocket_connect_timeout_ms`)
+    default: 15000 ms
+
+behavior:
+  stream: |
+    Called by [Codex.Core.Turn] once per sampling request.
+    1. If the provider has `supports_websockets` and the session is not in
+       HTTP fallback, try [Codex.Models.ModelClient.websocket-stream]; if it
+       reports fallback, continue with step 2.
+    2. HTTP: build [Codex.Models.ModelClient.responses-request], attach auth
+       from [Codex.Auth] and [Codex.Models.ModelClient.request-headers]
+       (zstd-compress the body when the request-compression feature is on
+       and the auth is a ChatGPT/Codex-backend login), `POST
+       {base_url}/responses` with `Accept: text/event-stream`, retrying the
+       connection per [Codex.Models.ModelClient.request-max-retries].
+    3. On 401, run [Codex.Models.ModelClient.unauthorized-recovery] and
+       resend; otherwise map the status to a typed error.
+    4. Record `x-codex-turn-state`, rate-limit headers and `OpenAI-Model`,
+       then parse SSE frames into events, enforcing
+       [Codex.Models.ModelClient.stream-idle-timeout], and hand them to the
+       turn through a bounded channel (capacity 1600).
+  websocket-stream: |
+    The Responses-over-WebSocket transport (`wss://.../responses`).
+    1. Reuse the turn's cached connection, or open one (upgrade with
+       `OpenAI-Beta: responses_websockets=2026-02-06`, auth headers, and
+       [Codex.Models.ModelClient.websocket-connect-timeout]). An upgrade
+       rejected with HTTP 426 disables WebSockets for the rest of the
+       session and the request goes over HTTP.
+    2. Try to continue: if the previous response completed with an id and
+       the request passes [Codex.Models.ModelClient.continuation-is-provably-safe],
+       send `response.create` with `previous_response_id` and only the new
+       input items; otherwise send the full request.
+    3. Read events until `response.completed`; remember this request and the
+       response's output items as the next baseline.
+    Before the first request of a turn, a best-effort prewarm sends
+    `response.create` with `generate=false` to open the socket and obtain a
+    `previous_response_id`; a failed prewarm counts as the turn's first
+    connection attempt.
+  retry-decision: |
+    Run by [Codex.Core.Turn] when a stream fails (`handle_response_stream_error`).
+    1. Classify the error. Never retried: usage limit reached, quota or
+       spend limit exceeded, context window exceeded, invalid request or
+       prompt, content policy, model not found, refresh-token failure,
+       interrupted, response incomplete. Server-directed only: server
+       overloaded and 429-retry-limit (retried only if the server gave a
+       delay). Backoff: stream errors, idle timeouts, 5xx, connection
+       failures, rate-limit errors with a parsed delay, content filter.
+    2. On a content-filter error during sampling, first append the model's
+       content-filter guidance message to history.
+    3. With the UnboundedConnectionRetries feature, connection failures in
+       user sessions retry forever with "Reconnecting... waiting for
+       network", 5 s doubling to a 60 s cap.
+    4. If the error requires HTTP (WebSocket message too large) or retries
+       are exhausted on WebSocket, switch the session to HTTP for a 5-minute
+       cooldown (or longer if server advice says so), warn the user
+       "Falling back from WebSockets to HTTPS transport", reset the retry
+       count and retry.
+    5. Otherwise, while under [Codex.Models.ModelClient.stream-max-retries],
+       emit "Reconnecting... n/max" and sleep until the server deadline or
+       backoff of 200 ms doubling with 10 percent jitter, then retry.
+    6. Else surface the error; a final 429 message includes "Try again at
+       <UTC time>" when the server gave a delay.
+  unauthorized-recovery: |
+    On HTTP 401 (or a provider-specific auth failure shape).
+    1. If the provider owns its auth (Bedrock, command or gateway auth), ask
+       it to recover once.
+    2. Otherwise step through [Codex.Auth.unauthorized-recovery], one step
+       per 401, resending after each successful step.
+    3. When no steps remain, surface the 401.
+    Cached WebSocket connections, continuation state and the turn-state
+    token are discarded whenever the auth owner changes, so a request never
+    continues a response made under another account.
+
+connects_to:
+  Codex.ModelProvider: >
+    Streams Responses requests over HTTPS+SSE or WebSocket and receives
+    response events.
+  Codex.Models.Providers: Resolves base URL, headers, retry settings and capability flags.
+  Codex.Observability: Emits request, retry and transport-fallback telemetry.

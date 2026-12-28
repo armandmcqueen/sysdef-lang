@@ -1,0 +1,22 @@
+component: Codex.Cli
+description: >
+  The `codex` command. One native binary carries every Codex program:
+  run with no subcommand it opens [Codex.Tui]; `exec` and `review` run
+  [Codex.Exec]; `app-server` runs [Codex.AppServer]; the rest manage
+  login, MCP servers, plugins, sessions, sandboxes, features and the
+  local daemon. The same binary also re-runs itself under other names as
+  the sandbox helper and the patch tool, so installing Codex means
+  installing one file. It is installed directly, through Homebrew, or
+  through an npm package that picks the right binary for the platform.
+
+must:
+  one-binary: >
+    Everything Codex needs at runtime, including its sandbox helpers,
+    ships in the single `codex` executable.
+
+connects_to:
+  Codex.Tui: Starts it for interactive use.
+  Codex.Exec: Starts it for headless runs.
+  Codex.AppServer: Starts it as a server or manages its daemon.
+  Codex.Auth: Logs in and out.
+  Codex.Config.Layers: Passes command-line overrides and the selected profile.

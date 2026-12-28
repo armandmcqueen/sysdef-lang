@@ -1,0 +1,93 @@
+component: Codex.Safety
+description: >
+  Everything that decides whether an action the model asks for may happen,
+  and under what containment. Two orthogonal settings drive it: the
+  permission profile (what a command can touch once it runs, enforced by an
+  OS sandbox, see [Codex.Safety.Permissions]) and the approval policy (when
+  a reviewer is asked, see [Codex.Safety.Approvals]). Between them sit
+  command rules ([Codex.Safety.ExecPolicy]), the per-OS enforcement
+  mechanisms ([Codex.Safety.Sandbox]), a filtering egress proxy
+  ([Codex.Safety.NetworkProxy]) and an optional model-based reviewer that
+  answers approval requests instead of the person ([Codex.Safety.Guardian]).
+
+  Abstraction level chosen for this subtree: the decision logic is specified
+  down to the branch level (which input combinations yield allow, prompt or
+  reject), because that is what a compatible reimplementation must reproduce
+  exactly; OS mechanisms are specified at the level of "which kernel/OS
+  feature, configured how"; Guardian's model-side machinery (pooling, budget
+  accounting, v2/v3 experiments) is summarised, since it is under active
+  experimentation and not part of the safety contract.
+
+  Tool dispatch and the per-tool runtimes that call into this subsystem are
+  owned by [Codex.Tools.Router]; this unit owns the policy each runtime
+  consults and the sandbox/escalation sequence around an attempt.
+
+must:
+  sandbox-by-default: >
+    With no configuration, commands run read-only under the platform sandbox
+    with network restricted; an untrusted or unconfigured project never
+    starts with write access.
+  deny-wins: >
+    Wherever allow and deny sources are combined (execpolicy rules,
+    filesystem entries, network domains, hook vs reviewer verdicts) the more
+    restrictive answer wins.
+  managed-policy-is-a-floor: >
+    Settings from [Codex.Config.Requirements] constrain every lower layer;
+    users and the model can tighten them but never loosen them.
+  human-checkpoints-need-a-human: >
+    A command matched by a managed `prompt-user` rule runs only after a fresh
+    human decision; hooks, Guardian and remembered approvals cannot satisfy it.
+
+must_not:
+  model-widens-own-authority: >
+    The model never gains permissions by asking alone; every widening
+    (escalation, extra writable roots, network hosts, persistent rules) passes
+    through a reviewer chosen by the approval policy, or is rejected.
+  write-agent-metadata: >
+    Commands and patches do not write the protected workspace metadata
+    directories (`.git`, `.agents`, `.codex`, `.aws` at a writable root)
+    unless the profile explicitly reopens them.
+
+behavior:
+  decide-command: |
+    How one model-requested command (shell / unified exec) is admitted. The
+    caller is the tool runtime reached through [Codex.Tools.Router].
+    1. Lower the argv: a `bash|zsh -lc` script made only of plain words joined
+       by `&&`, `||`, `;`, `|` becomes several commands; a Windows PowerShell
+       `-Command` body is lowered the same way; otherwise the argv is one
+       command.
+    2. Evaluate the commands against the merged rule set of
+       [Codex.Safety.ExecPolicy]. Unmatched commands get a heuristic verdict
+       from [Codex.Safety.ExecPolicy.unmatched-fallback]. The strictest
+       verdict over all commands wins.
+    3. Map the verdict to an approval requirement under the approval policy
+       ([Codex.Safety.Approvals.requirement-mapping]): skip (optionally
+       bypassing the sandbox), needs approval, needs human approval, or
+       forbidden.
+    4. If approval is needed, route it ([Codex.Safety.Approvals.route-request])
+       to hooks, then [Codex.Safety.Guardian] or the person.
+    5. Run the first attempt under the sandbox chosen by
+       [Codex.Safety.Sandbox.select-sandbox] for the turn's permission
+       profile, with network routed through [Codex.Safety.NetworkProxy] when
+       managed networking is active.
+    6. If the attempt fails and looks like a sandbox denial, run
+       [Codex.Safety.Approvals.escalate-on-denial]: possibly ask again and
+       retry once without the sandbox, or return the denial to the model.
+
+components:
+  Permissions:
+  Approvals:
+  Sandbox:
+  ExecPolicy:
+  NetworkProxy:
+  Guardian:
+
+connects_to:
+  Codex.Config.Requirements: >
+    Reads managed constraints: allowed approval policies, sandbox modes,
+    permission profiles and reviewers; managed exec-policy rules; network and
+    Windows sandbox requirements.
+  Codex.Observability: >
+    Emits `codex.approval.requested`, tool-decision (source config | user |
+    automated reviewer) and sandbox-outcome (denied | escalated) metrics, and
+    network-proxy policy audit events.

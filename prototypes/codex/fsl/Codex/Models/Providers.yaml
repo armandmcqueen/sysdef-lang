@@ -1,0 +1,105 @@
+component: Codex.Models.Providers
+description: >
+  The provider registry and the runtime provider abstraction. Crate
+  `codex-model-provider-info` holds the serializable provider definition and
+  the built-in table; crate `codex-model-provider` turns a definition plus auth
+  into a runtime `ModelProvider` (an interface whose default implementation is
+  "OpenAI-compatible Responses endpoint", with overrides for Amazon Bedrock
+  and Google Cloud Vertex AI). A provider resolves to a base URL, a header
+  map, a retry policy and capability flags; everything else is shared
+  [Codex.Models.ModelClient] code.
+
+must:
+  built-ins-are-not-replaceable: >
+    A `model_providers.<id>` table whose id collides with a built-in does
+    not replace it. For `openai` only `model_catalog_url` may be set, and only
+    to an HTTPS allowed-ChatGPT host. For Bedrock and `gcp` only a short
+    whitelist of fields may be overridden (base URL, auth, AWS settings,
+    extra headers; project, location and credential file for GCP). Everything
+    else is an error.
+  one-credential-source: >
+    A provider has at most one credential source: `auth` (command) cannot be
+    combined with `env_key`, `experimental_bearer_token` or
+    `requires_openai_auth`, and `aws` cannot be combined with the others.
+
+data:
+  provider-definition:
+    description: >
+      One entry of the provider map, table `model_providers.<id>` in
+      config.toml (unknown fields rejected).
+    fields:
+      name: Display name. Built-in behavior is keyed off the built-in names.
+      base_url: OpenAI-compatible base; `/responses` and `/models` are appended.
+      wire_api: Only `responses`.
+      env_key: Environment variable holding an API key, sent as Bearer. `env_key_instructions` explains how to get one.
+      experimental_bearer_token: Literal bearer token (discouraged).
+      auth: >
+        Command-backed bearer token: `command`, `args`, `cwd`, `timeout_ms`
+        (default 5000), `refresh_interval_ms` (default 300000; 0 means only
+        rerun after a 401). The command runs directly, not through a shell.
+      gateway_oauth: >
+        Credentials for an enterprise gateway in front of the provider: OAuth
+        login (with optional device endpoint) or a credential export command,
+        delivered in Authorization or a custom header alongside the
+        provider's own credential.
+      aws: "`profile`, `region`, `credential_export` command, `auth_refresh` (must be the `aws` CLI)."
+      requires_openai_auth: Uses the [Codex.Auth] login (ChatGPT or API key) and shows the login screen on first run.
+      http_headers / env_http_headers: Static headers, or headers whose values come from named environment variables (omitted when unset or empty).
+      query_params: Appended to every URL (e.g. Azure `api-version`).
+      request_max_retries / stream_max_retries / stream_idle_timeout_ms / websocket_connect_timeout_ms: See [Codex.Models.ModelClient].
+      supports_websockets: Enables the WebSocket transport. Default false.
+      supports_standalone_web_search: Enables the separate web-search endpoint.
+      capabilities: Optional overrides for a custom Responses provider (e.g. remote compaction support).
+      model_catalog_url / usage_url: Codex-format catalog endpoint and spend endpoint for this provider.
+  built-in-providers:
+    description: The providers present without configuration.
+    fields:
+      openai: >
+        Requires OpenAI auth; WebSockets and standalone web search on. Base
+        URL depends on the auth mode: ChatGPT-family logins (ChatGPT, external
+        tokens, headers, agent identity, personal access token) go to
+        `https://chatgpt.com/backend-api/codex`; an API key goes to
+        `https://api.openai.com/v1` (`https://gov.api.openai.com/v1` for
+        FedRAMP keys). Sends `version`, and `OpenAI-Organization` /
+        `OpenAI-Project` from `OPENAI_ORGANIZATION` / `OPENAI_PROJECT`.
+      amazon-bedrock: >
+        OpenAI models on Bedrock's Mantle endpoint (default
+        `https://bedrock-mantle.us-east-1.api.aws/openai/v1`, region from
+        config). Requests are SigV4-signed by crate `codex-aws-auth` using
+        the AWS SDK credential chain, an exported credential command, or a
+        Bedrock API key / access keys stored by [Codex.Auth]. Model ids are
+        prefixed, e.g. `openai.gpt-5.5`. No WebSockets.
+      amazon-bedrock-runtime: The same, against the Bedrock Runtime endpoint with `global.` model ids.
+      gcp: >
+        Google Cloud Vertex AI's OpenAI-compatible endpoint, built from
+        `project_id` / `location` (or `GOOGLE_CLOUD_PROJECT`,
+        `GOOGLE_CLOUD_LOCATION`, default location `global`) with Google ADC
+        credentials (`credential_file` overrides
+        `GOOGLE_APPLICATION_CREDENTIALS`).
+      ollama / lmstudio: Local providers; see [Codex.Models.LocalModels].
+  residency-header: >
+    When managed requirements ([Codex.Config.Requirements]) demand US data
+    residency, every API provider request carries
+    `x-openai-internal-codex-residency: us`. Process-wide.
+
+behavior:
+  resolve-provider: |
+    At session start.
+    1. Start from the built-in table, with `openai_base_url` applied.
+    2. Merge the `model_providers` table from config under
+       [Codex.Models.Providers.built-ins-are-not-replaceable] and validate
+       [Codex.Models.Providers.one-credential-source].
+    3. Pick the entry named by [Codex.Models.model-provider]; with `--oss`
+       pick [Codex.Models.oss-provider].
+    4. Build the runtime provider: base URL (auth-mode dependent for
+       `openai`), headers (static, env-derived, residency), retry policy, and
+       an auth provider that yields per-request headers or signs requests.
+  command-token-refresh: |
+    For providers with `auth`.
+    1. Run the command and cache its stdout (trimmed) as the bearer token.
+    2. Rerun when the cache is older than `refresh_interval_ms`.
+    3. On a 401, rerun once and resend before surfacing the error.
+
+connects_to:
+  Codex.Auth: Uses the shared AuthManager for `requires_openai_auth` providers and stored Bedrock credentials.
+  Codex.Config: Reads `model_providers`, `model_provider` and `openai_base_url`.

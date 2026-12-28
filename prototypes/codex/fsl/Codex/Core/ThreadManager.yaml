@@ -1,0 +1,117 @@
+component: Codex.Core.ThreadManager
+description: |
+  The in-process registry of live threads (`ThreadManager`, thread_manager.rs).
+  One exists per host process (app-server, TUI, exec). It owns the services
+  every thread shares — auth manager, models manager, MCP manager, skills and
+  plugins managers, environment manager, thread store, attachment store —
+  and creates, resumes, forks and removes threads. Each live thread is a
+  `CodexThread` handle (codex_thread.rs) over one [Codex.Core.Session].
+
+  A thread's identity is a `ThreadId` (UUID). A "warm" resume of a thread that
+  is still registered returns the live handle; a "cold" resume rebuilds the
+  session from its rollout.
+
+must:
+  fork-never-shares-state: >
+    A fork is a new thread with a new id and its own rollout; nothing the fork
+    does is visible to the source thread.
+  bounded-shutdown: >
+    Shutting down all threads completes within a caller-given timeout and
+    reports, per thread, whether it completed, could not be asked, or timed out.
+
+data:
+  registry: >
+    Map from `ThreadId` to `CodexThread`, plus a broadcast channel announcing
+    each created thread id (`subscribe_thread_created`). Removal is explicit
+    (`remove_thread`, or `remove_thread_if_matches` to avoid removing a
+    replacement registered under the same id).
+  start-options:
+    description: >
+      `StartThreadOptions`, the inputs to creating any thread. The important
+      fields are below; host-owned providers (thread instructions) must be
+      supplied again on cold resume because Core does not persist them.
+    fields:
+      config: The resolved config snapshot for this thread.
+      initial_history: >
+        `InitialHistory`: `New`, `Cleared`, `Resumed` (rollout items plus the
+        rollout path) or `Forked` (rollout items copied from another thread).
+      session_source: Who started it (CLI, VS Code, exec, app-server, sub-agent kind).
+      environments: Which execution environments the thread may run in.
+      dynamic_tools: Host-defined tools the model may call and the host answers.
+      prompt_cache_key: >
+        `SessionDerived` (default; derived from the thread so a thread's
+        requests share the provider prompt cache), `Custom`, or `Omit`.
+      thread_instructions_provider: >
+        Host-owned extra instructions, composed after the global user
+        instructions and before AGENTS.md (see [Codex.Core.Context]).
+  fork-snapshot:
+    description: Which prefix of the source history a fork copies.
+    type: TruncateBeforeNthUserMessage(n) | Interrupted
+    fields:
+      TruncateBeforeNthUserMessage: >
+        Cut before the 0-based nth user message. If n is out of range and the
+        source is mid-turn, cut before the active turn's opening message so
+        the unfinished turn is dropped; if at a boundary, copy everything.
+        This is also how "edit an earlier message and retry" is done.
+      Interrupted: >
+        Copy the current persisted history as if interrupted now: if it ends
+        mid-turn, append the same `<turn_aborted>` marker a real interrupt adds.
+  codex-thread:
+    description: >
+      The handle hosts hold (`CodexThread`). It hides the SQ behind methods that
+      return the engine's decision. Key methods:
+    fields:
+      start_or_steer_turn: >
+        Start a regular turn if idle, else steer the active one. Returns
+        `Started{turn_id}`, `Steered{turn_id}`, `Accepted` (agent mail) or
+        `NotSubmitted{reason}`.
+      start_turn_if_idle: Start only when idle; otherwise decline without recording.
+      steer_turn: Steer only if the named turn is still the active regular turn.
+      continue_turn_if_idle: >
+        Internal continuation, rejected if any newer turn has started since
+        the expected previous turn.
+      recover_turn_if_idle: Resume a suspended turn under its original turn id.
+      suspend_turn_and_shutdown: >
+        Root threads only. Stop the active turn without a terminal event,
+        flush history, close the writer and shut down the local agent tree, so
+        another worker can recover the turn.
+      submit: Send any protocol Op; returns the submission id.
+      next_event: Read the next EQ event.
+      update_thread_settings: Persistent settings overrides, ordered with turn starts.
+
+behavior:
+  start-thread: |
+    1. Reserve a `ThreadId` (or use the caller's reserved one).
+    2. Spawn a [Codex.Core.Session] with the options and shared services; the
+       session creates or opens its rollout through [Codex.Persistence.ThreadStore].
+    3. The session builds its initial state (see
+       [Codex.Core.Session.initialize]) and emits `SessionConfigured`.
+    4. Register the handle, announce the id, and return `NewThread` (id,
+       handle, the `SessionConfigured` event).
+  resume-thread: |
+    1. If the id is registered, return the live handle (warm resume).
+    2. Otherwise load the rollout and start a thread with
+       `InitialHistory::Resumed`; the session rebuilds model history by
+       [Codex.Core.Session.reconstruct-history].
+  fork-thread: |
+    1. Take the source's rollout items (from disk, or a live snapshot).
+    2. Cut them per the [Codex.Core.ThreadManager.fork-snapshot].
+    3. Start a new thread with `InitialHistory::Forked` and record
+       `forked_from_thread_id`.
+  rollback: |
+    There is no live rollback operation any more. Rollouts may still contain
+    legacy `ThreadRolledBack{num_turns}` markers; replay honours them by
+    dropping the newest N user turns (and the contextual messages just above
+    each cut). New rewinds are forks with `TruncateBeforeNthUserMessage`.
+  shutdown-all: |
+    `shutdown_all_threads_bounded(timeout)`: submit `Shutdown` to every thread
+    in parallel, wait for each to finish up to the timeout, and return a
+    `ThreadShutdownReport` (completed / submit_failed / timed_out). This is how
+    [Codex.Core.ThreadManager.bounded-shutdown] is met.
+
+connects_to:
+  Codex.Core.Session: Spawns one per thread and wraps it in the `CodexThread` handle.
+  Codex.Persistence.ThreadStore: Creates, opens and lists thread records and rollouts.
+  Codex.Models: Shares one models manager (catalog, model info) across threads.
+  Codex.Auth: Shares one auth manager across threads.
+  Codex.Extensibility.Mcp: Shares the MCP manager; invalidates MCP runtimes on account or plugin changes.

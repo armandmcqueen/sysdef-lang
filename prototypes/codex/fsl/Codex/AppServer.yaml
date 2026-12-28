@@ -1,0 +1,119 @@
+component: Codex.AppServer
+description: >
+  The service boundary of Codex. A long-lived async Rust process (crate
+  `codex-app-server`, binary entry `codex app-server`) that hosts the agent
+  engine of [Codex.Core] and exposes it to clients as a JSON-RPC API over
+  threads, turns and items. Every first-party front end is an app-server
+  client: the IDE extension, desktop and mobile apps ([Codex.ClientApp]),
+  [Codex.Tui] and [Codex.Exec] (in process), and the SDKs ([Codex.Sdk]).
+
+  Abstraction level chosen for this FSL: the protocol is modelled as method
+  families plus the key objects and the event contract (what a client can
+  rely on), not as a method catalogue; the server internals are modelled as
+  the handful of mechanisms that make the contract hold (per-connection
+  sessions, request serialization keys, one listener per loaded thread,
+  bounded queues, drain on shutdown). Core, persistence and config are
+  referenced, not specified. Most of `README.md` in the crate is a log of
+  per-feature contracts (attachments, sections, Daybreak, gateway OAuth,
+  Bedrock auth...); only cross-cutting ones are lifted here.
+
+  Startup (`run_main_with_transport_options`): parse `-c` overrides, find
+  CODEX_HOME, load the effective config through [Codex.AppServer.ConfigService]
+  (falling back to defaults with a `configWarning` unless `--strict-config`),
+  build the auth manager ([Codex.Auth]) and the environment manager
+  ([Codex.Environments]), start OTel ([Codex.Observability]), open the SQLite
+  state DB ([Codex.Persistence.StateDb], rebuilt from scratch with a warning if
+  corrupt), start the configured transport acceptor and remote control, then
+  run two long-lived tasks: the processor loop
+  ([Codex.AppServer.Processor]) and the outbound router
+  ([Codex.AppServer.Transport]).
+
+must:
+  one-execution-contract: >
+    In-process, stdio, socket, websocket, remote-control and cloud clients get
+    the same request semantics. Met by every transport producing the same
+    transport events into one [Codex.AppServer.Processor], and in-process
+    callers going through the same `handle_client_request` path with typed
+    values instead of JSON.
+  ordered-thread-events: >
+    For one thread, notifications reach each subscribed connection in the
+    order Core produced them, and a server request's `serverRequest/resolved`
+    is ordered among them. Met by [Codex.AppServer.Processor.thread-listener].
+  approvals-never-hang: >
+    A server-initiated request (approval, user input, dynamic tool call) is
+    always eventually answered, resolved, or failed back into Core: on
+    disconnect, turn transition, overload or shutdown it is cancelled with an
+    error rather than left pending.
+  graceful-drain: >
+    A restart signal stops new turns but lets running turns finish before
+    connections are dropped. Met by [Codex.AppServer.Processor.shutdown-drain].
+  stale-auth-cannot-act: >
+    Work queued by a connection established under one signed-in account is
+    rejected once the account owner changes. Met by
+    [Codex.AppServer.Transport.connection-auth].
+
+must_not:
+  unauthenticated-remote-listener: >
+    Never listen on a non-loopback websocket address without authentication.
+    Met by [Codex.AppServer.Transport.WebSocket].
+  browser-reachable: >
+    A web page in the user's browser must not be able to drive the server.
+    Met by rejecting any HTTP request carrying an `Origin` header on the
+    websocket listener.
+  remote-control-against-policy: >
+    Remote control must not run when managed requirements set
+    `allow_remote_control = false` ([Codex.Config.Requirements]); an explicit
+    request to enable it then fails startup.
+
+components:
+  Protocol:
+  Transport:
+  RemoteControl:
+  Processor:
+  Daemon:
+  ConfigService:
+    description: >
+      `ConfigManager` plus `config_manager_service`: the app-server's single
+      entry point to layered configuration ([Codex.Config.Layers]). Loads the
+      startup config and the managed (cloud/MDM) loader, resolves per-thread
+      settings for start, resume and fork, and serves the `config/*` family.
+      `config/read` returns the effective config plus, per key, the origin
+      layer, and optionally all layers (with `cwd` to include project layers).
+      Writes (`config/value/write`, `config/batchWrite`) may only target the
+      user `config.toml` (else `ConfigLayerReadonly`), carry an
+      `expectedVersion` of the user layer for optimistic concurrency (mismatch
+      gives `ConfigVersionConflict`), and refuse legacy `profile`/`profiles`
+      keys. `configRequirements/read` exposes [Codex.Config.Requirements].
+    connects_to:
+      Codex.Config.Layers: Loads and edits layered TOML config.
+      Codex.Config.Requirements: Reads managed requirements; they gate writes and remote control.
+  Clients:
+    description: >
+      Client libraries that speak to an app-server (crates
+      `codex-app-server-client`, `codex-app-server-remote-client`). One
+      `AppServerClient` enum with three backends sharing one `AppServerEvent`
+      surface, so [Codex.Tui] can switch between them without changing session
+      logic. InProcess: starts the server's in-process runtime (connection id
+      0, typed requests, bounded command queue, unbounded local event queue so
+      unread notifications can never block a response; shutdown bounded at 5 s
+      plus a 35 s ack window for the analytics flush). Remote: a websocket
+      client over `ws://`/`wss://` or a Unix socket, doing the
+      initialize/initialized handshake, routing responses and server requests,
+      with optional zstd compression; bearer tokens are only sent to endpoints
+      that can carry them. Cloud: a channel-backed client for threads hosted
+      by the Codex cloud backend ([Codex.Cloud]). The TUI attaches to a running
+      local daemon socket when one is verified, else embeds a server; an
+      explicit `--remote` endpoint is authoritative.
+    connects_to:
+      Codex.AppServer.Transport: Remote clients connect as websocket or Unix-socket connections.
+      Codex.AppServer.Processor: The in-process backend submits typed requests directly.
+      Codex.Cloud: The cloud backend speaks the same requests to the Codex cloud service.
+
+connects_to:
+  Codex.Core.ThreadManager: >
+    Creates, resumes, forks and shuts down threads; subscribes to its
+    thread-created broadcast to attach listeners to threads Core spawns itself
+    (for example sub-agents).
+  Codex.Auth: Shares one auth manager; account methods and login flows act on it.
+  Codex.Persistence.StateDb: Opens the SQLite state DB; thread listings, remote-control enrollment and logs live there.
+  Codex.Observability: Exports traces, metrics and logs as service `codex-app-server`.

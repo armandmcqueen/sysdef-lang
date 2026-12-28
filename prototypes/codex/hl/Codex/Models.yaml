@@ -1,0 +1,28 @@
+component: Codex.Models
+description: >
+  How Codex talks to models. Codex speaks one wire protocol, the OpenAI
+  Responses API, streamed over HTTPS or a websocket; providers differ
+  only in where they are, how they authenticate and what they support.
+  OpenAI is built in, as are Amazon Bedrock, Google Vertex and local
+  Ollama and LM Studio; users can add more in config. This component
+  also owns retries and timeouts, and the catalog of models and their
+  limits.
+
+must:
+  history-in-every-request: >
+    Every request carries the conversation it needs. Anything the
+    provider keeps between requests is only an optimization.
+  respectful-retries: >
+    Transient failures are retried, never sooner than the provider asks
+    and never for errors that cannot succeed, such as an exhausted usage
+    limit or an over-long prompt.
+
+must_not:
+  internal-metadata-to-third-parties: >
+    Requests to providers other than OpenAI carry no OpenAI-internal
+    metadata.
+
+connects_to:
+  Codex.ModelProvider: Streams requests out and responses back.
+  Codex.ChatGptBackend: Fetches the model catalog.
+  Codex.Auth: Gets credentials for each request.

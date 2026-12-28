@@ -1,0 +1,42 @@
+component: Codex.Persistence
+description: >
+  Everything Codex remembers lives under one home directory (`~/.codex`
+  by default). Each thread is an append-only JSON-lines file, its
+  rollout; those files are the truth. SQLite databases hold indexes and
+  projections built from them, for fast listing, search and paging, and
+  can be rebuilt.
+
+must:
+  files-are-truth: >
+    A thread's rollout file is its source of truth. Anything else is
+    derived from it.
+  append-only: >
+    History is only appended to. Rewinding or forking a thread writes a
+    new record; it does not rewrite the old one.
+  works-without-index: >
+    Codex keeps working if the databases are missing or corrupt.
+
+components:
+  Rollout:
+    description: >
+      The per-thread file: session metadata, then every message, tool
+      call and result, settings change and compaction checkpoint, in
+      order. Resuming a thread replays it.
+    must:
+      one-writer: Only one process writes a thread at a time.
+  ThreadStore:
+    description: >
+      The storage interface the engine uses to create, resume, fork,
+      archive and delete threads, so storage can live elsewhere than
+      local files.
+  StateDb:
+    description: >
+      SQLite databases for thread metadata, paged history, logs, queued
+      messages, goals and memories.
+  History:
+    description: >
+      The User's past prompts across all sessions, for recall in the
+      composer. Readable only by the User, and never sent to the model.
+
+connects_to:
+  Codex.Host: Reads and writes files under the Codex home directory.

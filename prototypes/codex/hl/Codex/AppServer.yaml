@@ -1,0 +1,51 @@
+component: Codex.AppServer
+description: >
+  The service boundary of Codex. It hosts [Codex.Core] and exposes it as
+  a JSON-RPC API over [Codex.thread], [Codex.turn] and [Codex.item]:
+  clients start and resume threads, start, steer and interrupt turns,
+  and receive a stream of item notifications. When the agent needs a
+  human decision, the server sends the request to the client and waits
+  for the answer.
+
+  Every first-party surface is a client. The TUI and headless runs embed
+  it in the same process; the SDKs and IDE extension run it over stdio;
+  it can also listen on a local socket or a websocket, and can run as a
+  per-user daemon so that terminal sessions and the desktop and mobile
+  apps share the same threads. Remote control lets the apps reach a
+  daemon through a relay in the ChatGPT backend without opening a port.
+  The protocol is published as TypeScript and JSON Schema bindings.
+
+must:
+  one-contract: >
+    Every transport, including the in-process one, has the same request
+    semantics.
+  approvals-never-hang: >
+    Every question sent to a client is eventually answered, withdrawn or
+    failed back to the agent.
+  ordered-per-thread: >
+    A client sees a thread's events in the order they happened.
+
+must_not:
+  open-to-the-network: >
+    It never accepts connections from beyond the machine without
+    authentication, and a web page in a browser can never reach it.
+
+components:
+  Protocol:
+    description: >
+      The generated JSON-RPC contract: methods grouped into families
+      (threads, turns, accounts, config, models, MCP, plugins, files and
+      more), notifications, and requests the server makes of the client.
+  Transport:
+    description: Stdio, unix socket, websocket and in-process connections.
+  Daemon:
+    description: The managed per-user server, its lifecycle and updates.
+  RemoteControl:
+    description: Reaching a daemon through the ChatGPT backend's relay.
+
+connects_to:
+  Codex.Core.ThreadManager: Starts, loads and drives threads.
+  Codex.Auth: Serves account and login methods.
+  Codex.Config: Reads and writes configuration for clients.
+  Codex.Persistence.ThreadStore: Lists, reads and pages stored threads.
+  Codex.ChatGptBackend: Connects out to the remote-control relay.

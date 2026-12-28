@@ -1,0 +1,228 @@
+component: Codex.Tui
+description: >
+  The interactive terminal UI (crate `codex-tui`, ratatui + crossterm). It is a
+  pure client of [Codex.AppServer]: every thread, turn, approval, config write
+  and login goes through app-server JSON-RPC methods via
+  [Codex.Tui.ServerConnection], never by calling the agent engine directly (a
+  `legacy_core` re-export survives only for startup config loading). The TUI owns
+  presentation and input: the transcript, the composer, slash commands, modal
+  approvals, pickers, onboarding and local UI settings. This spec stops at
+  architecture; rendering details (markdown, diff and syntax highlighting,
+  animations, pets, themes, voice) are out of scope.
+
+must:
+  every-request-answered: >
+    Every server request (approval, elicitation, user-input question) receives
+    exactly one reply: the user's decision, or a rejection when the thread is
+    not shown, its backend is gone or the request is stale. A dismissed MCP
+    elicitation replies Cancel, never "continue without info".
+  input-not-lost: >
+    Text typed while the app is starting, reconnecting or mid-turn is kept: a
+    provisional composer accepts input during startup and hands the draft over;
+    submissions made while a turn runs are steered or queued, and a draft
+    displaced by an interrupt or a failed steer is restored.
+must_not:
+  decide-safety: >
+    The TUI never judges whether an action is safe. It renders what
+    [Codex.Safety.Approvals] asks and routes the choice back.
+
+components:
+  ServerConnection:
+    description: >
+      Chooses and holds the app-server backend. Built on crate
+      `codex-app-server-client`, whose `AppServerClient` is one of InProcess,
+      Remote or Cloud and gives one API for typed requests, notifications,
+      server requests and an ordered event stream. The TUI identifies itself as
+      client `codex-tui` with the experimental API enabled.
+    data:
+      target: >
+        `Embedded` (an in-process app-server inside the TUI), `LocalDaemon`
+        (the shared background app-server at
+        `$CODEX_HOME/app-server-control/app-server-control.sock`), `Remote`
+        (explicit `--remote`), or `Cloud` (`--cloud`, a hosted backend, see
+        [Codex.Cloud]). Several backends can be open at once (feature
+        `tui_multi_backend`); each event is tagged with the backend that owns it.
+    config:
+      daemon-auto-start:
+        description: >
+          Feature flag `daemon_auto_start`, see [Codex.Config.Features]. When on
+          and nothing excludes it, the TUI attaches to or starts the local daemon
+          instead of embedding a server.
+        default: "true (stable)"
+      no-daemon:
+        description: CLI flag `--no-daemon`; forces the embedded target.
+        default: "false"
+    behavior:
+      select-target: |
+        1. `--cloud` gives Cloud. An explicit `--remote` naming the default
+           daemon socket gives LocalDaemon without fallback; any other `--remote`
+           gives Remote.
+        2. With no endpoint, use LocalDaemon with embedded fallback unless
+           something excludes the shared daemon: `--no-daemon`, workload identity,
+           `CODEX_EXEC_SERVER_URL`, `--profile`, `--strict-config`,
+           `--dangerously-bypass-hook-trust`, `--oss` with a custom endpoint, a
+           custom config loader, or any `-c` override other than boolean
+           `features.*` and `tui.fullscreen_transcript`. The reason: a shared
+           daemon serves many clients and cannot adopt one invocation's private
+           configuration.
+        3. Connect. If an implicit LocalDaemon connection fails, fall back to
+           Embedded silently; an explicit daemon failure is fatal with a hint to
+           rerun with `--no-daemon`.
+        4. Embedded mode opens [Codex.Persistence.StateDb] itself and starts the
+           runtime with `InProcessAppServerClient::start`, which performs the
+           `initialize` handshake internally.
+      in-process-transport: >
+        The facade puts a worker task between caller and runtime. Requests and
+        the runtime's queues are bounded
+        (`DEFAULT_IN_PROCESS_CHANNEL_CAPACITY`); the consumer event queue is
+        unbounded and ordered, so unread notifications can never block delivery
+        of a request's response. Messages stay typed (no JSON on the hot path)
+        but responses still use the JSON-RPC result envelope, so in-process and
+        socket clients see one contract. Shutdown is graceful within 5 s (45 s
+        for the embedded drain and analytics flush), then aborts. A thread's
+        richer metadata can arrive after the `thread/start` response, so
+        clients reconcile during a short bootstrap phase.
+  AppLoop:
+    description: >
+      `App` (src/app.rs and src/app/*) is the top-level state machine. One
+      `tokio::select!` loop multiplexes four sources: internal `AppEvent`s (the
+      widget tree's mailbox, via `AppEventSender`), buffered events of the
+      displayed thread, terminal input (keys, paste, resize, draw ticks) and
+      app-server events from every open backend. Handlers return Continue or
+      Exit. Transport errors that can be recovered put the UI into an offline
+      reconnecting state instead of quitting, and only commands marked
+      available-when-disconnected (`/warnings`, `/config`, `/rc`, `/feedback`,
+      `/quit`) run while offline.
+    behavior:
+      route-server-event: |
+        1. Server notifications for the displayed thread go to
+           [Codex.Tui.ChatWidget]; events for other threads (subagents, side
+           conversations, background sessions) are buffered per thread and
+           replayed when the user switches to it.
+        2. A server request for a non-displayed thread is still handled (its
+           approval is queued for display), or rejected with JSON-RPC error
+           -32000 if its backend's configuration is gone.
+        3. `Disconnected` marks the backend offline and cancels its dynamic
+           tools and overview refreshes.
+      backtrack: |
+        1. Esc in an idle composer primes backtrack; a second Esc browses
+           earlier user prompts in the transcript.
+        2. Enter on a prompt sends `thread/revert` to cut the thread before that
+           turn and reopens the prompt in the composer for editing.
+        3. Revert is refused mid-turn.
+  ChatWidget:
+    description: >
+      The main chat surface (src/chatwidget.rs and src/chatwidget/*). Turns
+      server notifications (`turn/started`, `item/started`, item deltas,
+      `item/completed`, `turn/completed`, token usage, warnings and errors) into
+      history cells. Finished cells are committed to the transcript; one mutable
+      active cell holds in-flight streaming output or a coalesced group of tool
+      calls. `Ctrl+T` shows the full transcript including that live tail. A
+      single derived "task running" flag drives the spinner and interrupt hint.
+      It is true while a turn runs or MCP servers are starting.
+    behavior:
+      submit: |
+        1. Enter on an idle, configured thread sends `turn/start` with the
+           structured user input (text with element ranges, local and remote
+           images, file, skill, plugin and app mentions).
+        2. Enter while a turn runs sends `turn/steer`, adding the input to the
+           running turn. The steer shows as pending until its echo arrives, and
+           a rejected steer is restored to the composer.
+        3. Tab while a turn runs queues the input as a follow-up, sent as a new
+           turn when the current one ends. Queued and pending inputs are
+           previewed above the composer.
+        4. A leading `!` makes a shell command run directly via
+           `thread/shellCommand`, outside the model.
+        5. Esc or Ctrl+C while a turn runs sends `turn/interrupt`; a second
+           Ctrl+C on an idle composer quits.
+  BottomPane:
+    description: >
+      The interactive footer: the `ChatComposer` plus a stack of
+      `BottomPaneView`s (approval modals, selection lists, forms) that replace
+      it while active. Input goes only to the top view; Ctrl+C first dismisses
+      the view, then cancels history search, then is the parent's interrupt or
+      quit.
+    data:
+      composer: >
+        A text-area state machine: multiline editing, optional Vim mode,
+        undo, a paste-burst detector that buffers fast keystroke bursts on
+        terminals without bracketed paste (`tui.disable_paste_burst`), image
+        paste, `@` mentions (files, plugins, skills) and `$` mentions (skills,
+        apps) with fuzzy completion popups, `/` command popup, Up and Down recall
+        of history from [Codex.Persistence.History], and `!` shell mode.
+    behavior:
+      approval-modal: |
+        1. A server request arrives: `item/commandExecution/requestApproval`,
+           `item/fileChange/requestApproval`, `item/permissions/requestApproval`,
+           `mcpServer/elicitation/request` or `item/tool/requestUserInput`.
+        2. The approval overlay shows the command (highlighted), patch diff,
+           requested permissions or form, plus the reason, with options such as
+           approve once, approve for the session, approve and persist an
+           execpolicy amendment or a network-host rule, decline, or cancel the
+           turn.
+        3. The choice is converted to the protocol decision (Accept,
+           AcceptForSession, an amendment variant, Decline, Cancel) and replied
+           to the server request. Denying a permission request answers only that
+           request.
+  SlashCommands:
+    description: >
+      `SlashCommand` enum (src/slash_command.rs); the composer parses, the
+      widget accepts. Each command declares whether it takes inline args, may
+      run while a task is running, works in a side conversation, works with no
+      writable thread, or works offline. A command that is not available right
+      now is rejected with a message and the draft is kept.
+    data:
+      commands: |
+        Session: /new, /clear, /resume, /fork, /rename, /archive, /delete,
+        /compact (`thread/compact/start`), /recap, /review (`review/start`, see
+        [Codex.Core.Review]), /init (writes AGENTS.md), /side and /btw (side
+        conversation), /goal, /plan (Plan collaboration mode), /agents and
+        /multi-agents, /worktree, /cd, /pwd, /copy, /export, /diff, /mention.
+        Settings: /model, /permissions, /config, /experimental, /memories,
+        /skills, /hooks, /mcp, /apps, /plugins, /keymap, /vim, /theme,
+        /statusline, /title, /tui, /presets.
+        Status and ops: /status, /usage, /debug-config, /warnings, /ps and /stop
+        (background terminals), /daemon, /rc (remote control), /rollout,
+        /feedback, /logout, /quit and /exit.
+        Not available while a turn runs: /new, /clear, /fork, /delete,
+        /worktree, /init, /compact, /recap, /review, /plan, /cd, /logout, among
+        others.
+  Pickers:
+    description: >
+      Resume and fork pickers (`codex resume`, `codex fork`, `/resume`). They
+      page through `thread/list` 25 at a time by cursor. By default they show
+      threads for the current cwd and only interactive sources; `--all` drops
+      the cwd filter and `--include-non-interactive` adds exec threads. They
+      offer search, transcript preview (`thread/read`) and archive or unarchive.
+      `--last` skips the picker. A session id or exact name resumes directly.
+      Selecting resumes (`thread/resume`) or forks (`thread/fork`) on the backend
+      that owns the thread. The agents overview (`codex agents`) is a command
+      center that lists live threads across backends.
+  Onboarding:
+    description: >
+      A small state machine shown before the first chat, with steps welcome,
+      sign-in, directory trust and provider setup (GCP, Bedrock, gateway).
+      Sign-in uses `account/login/start` for ChatGPT browser, device code or
+      API key, and waits for the completion notification (see [Codex.Auth]).
+      Trust: for an untrusted folder the user chooses to trust it or not; the
+      answer is written through `config/batchWrite` as the project's
+      `trust_level`, which decides the default permissions
+      ([Codex.Safety.Permissions]). While an API key is being typed, a printable
+      `q` is text, not quit.
+
+config:
+  tui-settings: >
+    The `tui` table in config.toml, read only by the TUI. Examples:
+    `animations` (default true), `show_tooltips` (true),
+    `fullscreen_transcript` (true; the TUI owns scrolling and selection in the
+    alternate screen), `collapse_turn_details` (true), `raw_output_mode`
+    (false), `vim_mode_default` (false), `auto_recap` (true), notification
+    settings, and `--no-alt-screen` for inline mode that keeps native
+    scrollback.
+
+connects_to:
+  Codex.AppServer: >
+    Sends v2 JSON-RPC requests (`thread/*`, `turn/*`, `review/start`,
+    `config/*`, `account/*`, `skills/list`, ...) and consumes its notifications
+    and server requests, in-process, over the daemon socket or over WebSocket.
+  Codex.Persistence.History: Reads and appends composer prompt history.

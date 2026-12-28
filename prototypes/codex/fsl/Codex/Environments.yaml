@@ -1,0 +1,118 @@
+component: Codex.Environments
+description: >
+  Where a thread's commands and file operations actually run. An environment is
+  a named executor: a process-spawning backend plus a filesystem backend plus an
+  HTTP client, all bound to one machine. The agent loop, model calls, config and
+  auth always stay in the Codex process (the "harness"); only execution and file
+  access move. The id `local` names the machine Codex runs on and uses in-process
+  backends; every other environment is reached through
+  [Codex.Environments.ExecServer], a JSON-RPC server that exposes the same two
+  backends over a WebSocket or stdio. Because both shapes implement one interface
+  (`ExecBackend` and `ExecutorFileSystem`), tools such as [Codex.Tools.Shell] and
+  [Codex.Tools.ApplyPatch] never branch on local versus remote, which is how
+  [Codex.Environments.tools-are-location-blind] is met.
+
+  Abstraction level chosen for this subtree: mechanisms, data shapes, method
+  names, defaults and timeouts that a compatible reimplementation would need;
+  not every RPC field or every capability flag. Implemented mainly in crates
+  `codex-exec-server`, `codex-exec-server-protocol`, `codex-file-system` and
+  `core/src/environment_selection.rs`.
+
+must:
+  tools-are-location-blind: >
+    Shell, patch and file tools address an environment by id and work the same
+    whether it is local or remote. Paths cross the boundary as `file:` URIs that
+    the executor interprets with its own path rules.
+  sandbox-on-the-executor: >
+    Sandbox enforcement happens on the machine that runs the command. The harness
+    sends portable sandbox intent; the executor resolves it to concrete wrapper
+    argv for its own OS, through [Codex.Safety.Sandbox].
+  no-environment-no-tools: >
+    When no environment is selected, the model is not offered shell or
+    filesystem tools at all.
+
+data:
+  environment:
+    description: >
+      One per environment id in the process-wide `EnvironmentManager` registry,
+      shared by every thread that selects it.
+    fields:
+      id: >
+        `local`, `remote` (the legacy single `CODEX_EXEC_SERVER_URL` target), or
+        an id from environments.toml or `environment/add` (at most 64 bytes).
+      exec_backend: LocalProcess (in-process PTY spawning) or RemoteProcess (JSON-RPC client).
+      filesystem: LocalFileSystem or RemoteFileSystem.
+      connection_state: Connected | Recovering | Disconnected (remote only).
+      provisioning: >
+        Absent for ordinary environments. For provisioned ones a watch value that
+        is Pending, Ready or Failed; provisioned environments start connecting
+        only once a thread selects them.
+      ready_info: Ordered capability roots (at most 256) reported by the owner when ready.
+      required_skills: Skill names the environment says must be available, checked before inference.
+      info: >
+        Cached `environmentInfo` from the executor: shell name and path,
+        executorVersion (`0.0.0` if unknown), providerId build identity, cwd,
+        userHomeDir, platformOs, PATH dirs to prepend, temp directories.
+
+config:
+  environments-toml:
+    description: >
+      `$CODEX_HOME/environments.toml`. When present it fully defines the set:
+      top-level `default` (an id, or `none`) and `include_local` (default true),
+      plus an `environments` array of tables, each with `id` and either `url` (ws:// or wss://,
+      optional `auth_bearer_token`, `connect_timeout_sec`,
+      `initialize_timeout_sec`) or `program` with `args`, `env`, `cwd` (an
+      exec-server launched over stdio), and per-environment `skills`
+      requirements. Unknown keys and duplicate ids are errors.
+  exec-server-url:
+    description: >
+      Env var `CODEX_EXEC_SERVER_URL`, used only when environments.toml is
+      absent. Unset or empty means local only, default `local`. A URL adds one
+      environment `remote`, makes it the default and drops `local`. The value
+      `none` disables environments entirely, which is how
+      [Codex.Environments.no-environment-no-tools] is reached.
+    type: string
+  connect-timeouts:
+    description: WebSocket connect and initialize timeouts for remote executors.
+    default: 10 s each; environment/info 30 s
+
+behavior:
+  build-registry: |
+    At startup of a Codex process.
+    1. Read environments.toml if it exists, else the legacy env var provider.
+    2. Produce a snapshot: ordered environment entries, the default id (or
+       disabled), and whether to include `local`.
+    3. Create one Environment per entry. Ordinary remote environments begin
+       connecting immediately in the background; failures surface later per turn.
+    4. Hosts add environments at runtime with app-server `environment/add`
+       (id, execServerUrl, optional authBearerToken requiring wss:// or loopback).
+
+components:
+  ExecServer:
+  Selection:
+  LocalBackends:
+    description: >
+      The in-process implementations used by `local` and by the exec-server
+      itself. Processes are spawned through `codex-utils-pty`, as a PTY or as
+      plain pipes, in their own process group so terminate can signal the group.
+      Each process keeps a retained output buffer of 1 MiB or 50,000 chunks for
+      `process/read` catch-up. Filesystem operations that carry a ReadOnly or
+      WorkspaceWrite sandbox run in a hidden helper process re-entered through
+      arg0 dispatch of the `codex` binary, so file access obeys the same sandbox
+      as commands.
+  Worktrees:
+    description: >
+      Managed git worktrees (crate `codex-worktree`) that give a thread its own
+      checkout. `codex exec --worktree` creates one from the current repository
+      at HEAD or a given base under `$CODEX_HOME/worktrees/<4-hex
+      bucket>/<repo name>` (the root is configurable through Desktop settings),
+      and the thread starts in the matching subdirectory. The layout is shared
+      with the desktop app so either can find the other's worktrees.
+  FileWatcher:
+    description: >
+      Coarse path-change notifications over `notify` (crate
+      `codex-file-watcher`), used to rediscover skills and capability roots.
+
+connects_to:
+  Codex.Config: Reads environments.toml from the Codex home and per-environment requirements.
+  Codex.Cloud: Remote environments registered with the cloud environment registry are reached through its rendezvous relay.

@@ -1,0 +1,101 @@
+component: Codex.Environments.Selection
+description: >
+  How a thread chooses which environments its turns use and turns those choices
+  into live attachments. Selection lives in core (`environment_selection.rs`,
+  `session/environment*.rs`); the registry it selects from is
+  [Codex.Environments.environment]. A thread may select zero, one or several
+  environments. Selections are sticky thread settings that later turns inherit;
+  a turn may override them, and a running turn can gain an environment through
+  [Codex.Environments.Selection.attach-mid-turn].
+
+must:
+  selection-is-by-identity: >
+    A turn resolves an environment by its id within the turn's own selection,
+    never by consulting the live registry, so a turn cannot reach an environment
+    it did not select.
+  unresolved-is-not-full-access: >
+    Full Access (approval policy `never` plus a disabled permission profile) is
+    granted only when every selected environment's configuration agrees. An
+    attachment whose configuration is Pending or Failed never counts as Full
+    Access.
+
+data:
+  environment-request:
+    description: >
+      What a caller asks for: `TurnEnvironmentRequest`. Becomes a
+      `TurnEnvironmentSelection` once the receiving thread attaches its own
+      capability roots for that environment, so reusing an environment from
+      another thread never reuses that thread's root choices. Selections are kept
+      sorted by environment id so caller order does not matter.
+    fields:
+      environment_id: string
+      cwd: A `file:` URI on that environment, at most 8 KiB.
+      workspace_roots: Additional roots the thread may treat as its workspace.
+      config: >
+        `FromThread` (use the thread's own permission profile, approval and
+        shell policy), `Pending` (the environment's owner will supply it),
+        `Ready(EnvironmentConfig)` or `Failed(message)`.
+      selected_capability_roots: Roots whose skills, plugins and MCP servers this thread uses there.
+  environment-config:
+    description: >
+      Per thread-and-environment policy supplied by an owner, typically a host
+      app running managed environments. Includes the resolved permission
+      profile, shell environment policy, workspace roots, whether login shells
+      are allowed, Windows sandbox level and type, environment hooks, MCP and
+      network policy, exec-policy requirements, and plugin activation. It is
+      validated by the same checks as thread configuration before use.
+  turn-environment-state:
+    description: >
+      Per turn, per selected environment.
+    type: Ready | Starting | Failed
+
+behavior:
+  choose: |
+    Inputs come from the app-server: `thread/start.environments`,
+    `thread/settings/update.environments`, and per-turn overrides.
+    1. Omitted: select the registry's default environment if environments are
+       enabled. A new `cwd` without environments reselects the defaults for that
+       directory.
+    2. An empty list: no environment, so no shell or filesystem tools for turns
+       without their own override.
+    3. A list: exactly those ids. Only a sole selection acts as the default
+       target for tools.
+    4. A settings update replaces the selection for future turns and never
+       changes the running turn.
+  resolve-for-turn: |
+    At the start of each turn, per selection, concurrently.
+    1. If config is Failed, the state is Failed.
+    2. Otherwise wait both for the shared executor connection and, if config is
+       Pending, for the owner to deliver it. Meanwhile the state is Starting.
+    3. For a remote environment read `environmentInfo`: its shell, home
+       directory, temp directories and platform; for local use the host shell.
+    4. Capture or reuse a shell snapshot (the user's login-shell environment) so
+       commands start with the same variables without rerunning startup files.
+    5. The state becomes Ready, or Failed with the error. Failed selections stay
+       in the turn for permission evaluation and required-skill checks.
+    6. The model sees each environment's id, cwd and status in
+       `<environment_context>`. For a Starting environment it gets the
+       `wait_for_environment` tool, which blocks until that id is ready or
+       failed; it should not wait if other tools can finish the task.
+  target-environment: |
+    When a tool call names an environment, or not.
+    1. A named id must be in the turn's selection, otherwise NotSelected.
+    2. No id and no selection: NoSelection. No id and one selection: that one.
+       No id and several: TargetRequired, so the model must name one.
+    3. The resolved environment must be Ready.
+  attach-mid-turn: |
+    App-server `thread/environment/attach` {threadId, turnId, environmentId, cwd}.
+    1. The environment is added to the running turn's next step.
+    2. It is also added to the thread's settings, so later turns keep it.
+    3. An attachment ends when its environment leaves the selection; selecting
+       the same executor again creates a new attachment.
+  discover-capabilities: >
+    Each attached environment's capability discovery runs over the thread's
+    selected roots; inventories are cached per thread across turns until an
+    explicit refresh, and feed [Codex.Extensibility.Skills],
+    [Codex.Extensibility.Plugins] and [Codex.Extensibility.Mcp].
+
+connects_to:
+  Codex.Core.Session: Supplies each turn's resolved environments and their shells.
+  Codex.Safety.Permissions: Evaluates permission profiles per selected environment.
+  Codex.Tools.Router: Hides shell and filesystem tools when no environment is selected; adds wait_for_environment while one is starting.

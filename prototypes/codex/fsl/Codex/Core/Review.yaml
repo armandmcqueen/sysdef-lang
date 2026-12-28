@@ -1,0 +1,100 @@
+component: Codex.Core.Review
+description: |
+  Code review mode, the `/review` command (`Op::Review`; session/review.rs,
+  tasks/review.rs, review prompts in crate `codex-prompts`). A review runs as
+  a turn of the parent thread, but the reviewing is done by a separate
+  one-shot sub-agent thread with its own fresh history, a fixed review rubric
+  as its base instructions, and a structured JSON answer. Only the result is
+  written back into the parent's history, so the reviewer is not biased by
+  the conversation that produced the change and the parent can act on the
+  findings afterwards.
+
+must:
+  reviewer-cannot-escalate: >
+    The reviewer runs with approval policy `never` and with web search,
+    goals and multi-agent tools disabled, whatever the parent
+    allows; it can only read the workspace and run commands within the
+    parent's sandbox.
+  review-always-exits: >
+    Every review ends with an `ExitedReviewMode` item, with the findings on
+    success and without them on interruption, so the UI always leaves review
+    mode.
+
+data:
+  review-target:
+    type: uncommitted_changes | base_branch(branch) | commit(sha, title) | custom(instructions)
+  review-prompt:
+    description: >
+      The first user message given to the reviewer, chosen by target.
+    fields:
+      uncommitted_changes: >
+        "Review the current code changes (staged, unstaged, and untracked
+        files) and provide prioritized findings."
+      base_branch: >
+        The merge base with the branch is computed up front and the reviewer
+        is told to run `git diff <merge_base_sha>`. If it cannot be computed,
+        the prompt instead tells the reviewer how to find it with
+        `git merge-base` against the branch's upstream.
+      commit: Review the changes introduced by the commit (with its title if given).
+      custom: The user's instructions verbatim; empty is an error.
+  review-rubric: >
+    The reviewer's base instructions (templates/review/rubric.md): flag only
+    discrete, actionable bugs introduced by the change that the author would
+    fix; one-paragraph comments; priority tags P0 to P3; an overall
+    correctness verdict; and the exact output schema below, with no prose or
+    markdown fences around it.
+  review-output:
+    description: The reviewer's final message, parsed as JSON.
+    fields:
+      findings:
+        description: List of findings.
+        fields:
+          title: At most 80 characters, imperative.
+          body: Markdown explaining why it is a problem.
+          confidence_score: float 0.0-1.0
+          priority: int 0-3, optional
+          code_location: absolute_file_path plus an inclusive line_range, overlapping the diff.
+      overall_correctness: '"patch is correct" | "patch is incorrect"'
+      overall_explanation: 1-3 sentences.
+      overall_confidence_score: float 0.0-1.0
+
+behavior:
+  review: |
+    1. Resolve the target into a prompt and a user-facing hint; a bad target
+       emits `Error` and nothing starts.
+    2. Pick the model: `review_model` from config, else the parent's model;
+       pick a reasoning effort the review model supports.
+    3. Abort any active turn (reason `Replaced`) and emit an
+       `EnteredReviewMode` item with the target and hint.
+    4. Start a `Review` task on the parent. It spawns the reviewer as a
+       one-shot sub-agent thread (session source `SubAgent(Review)`, no
+       initial history) with the restrictions in
+       [Codex.Core.Review.reviewer-cannot-escalate] and the rubric as base
+       instructions, and submits the review prompt.
+    5. Forward the reviewer's events to the parent's EQ (command executions,
+       reasoning, token counts) except its assistant messages, which are held
+       back. The review turn cannot be steered.
+    6. On the reviewer's `TurnComplete`, parse its last message: as JSON; else
+       the first `{` to the last `}` as JSON; else wrap the raw text as
+       `overall_explanation`.
+    7. Run [Codex.Core.Review.exit-review].
+  exit-review: |
+    1. Record in parent history a user message from the exit template: on
+       success an `<user_action>` block saying the user ran a review, with the
+       explanation and formatted findings; on interruption the interrupted
+       template.
+    2. Emit `ExitedReviewMode` with the parsed output (or none).
+    3. Record an assistant message rendering the review (or "Review was
+       interrupted. Please re-run /review and wait for it to complete.").
+    This also runs from the task's abort hook, which is how
+    [Codex.Core.Review.review-always-exits] is met.
+
+config:
+  review-model:
+    description: Model used for reviews.
+    type: string
+    default: the thread's current model
+
+connects_to:
+  Codex.Core.ThreadManager: Spawns the reviewer as a one-shot sub-agent thread.
+  Codex.Core.Session: Runs as a `Review` task on the parent session and records the result into its history.

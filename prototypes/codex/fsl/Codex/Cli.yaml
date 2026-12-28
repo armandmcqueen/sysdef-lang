@@ -1,0 +1,148 @@
+component: Codex.Cli
+description: >
+  The single native `codex` executable (crate `codex-cli`, binary built from
+  `codex-rs/cli/src/main.rs`) and the npm package `@openai/codex` that launches it.
+  One binary plays many roles: with no subcommand it runs [Codex.Tui]; `exec`
+  and `review` run [Codex.Exec]; `app-server` runs [Codex.AppServer]; the rest are
+  management commands. The same binary is also re-executed by Codex itself under
+  other names (the arg0 trick) to act as the Linux sandbox helper, `apply_patch`,
+  the exec-server helpers and the Windows sandbox wrapper, so Codex ships as one
+  file. Scope: argument parsing, process bootstrap and dispatch. The commands'
+  real work lives in the units they dispatch to.
+
+must:
+  one-binary: >
+    Every helper Codex needs at runtime (sandbox launcher, patch applier, fs and
+    exec helpers) is reachable by re-executing the current binary, never a second
+    installed file. Met by [Codex.Cli.Arg0Dispatch].
+  helpers-before-threads: >
+    Environment mutation (removing credentials, loading `.env`, editing PATH)
+    happens while the process is still single-threaded, before the Tokio runtime
+    starts, because `setenv` is not thread-safe.
+must_not:
+  dotenv-sets-codex-vars: >
+    `$CODEX_HOME/.env` must not create or change any variable whose name starts
+    with `CODEX_` (case-insensitive), nor the terminal resume token variables, so
+    a writable dotfile cannot redirect Codex's own control knobs.
+  leak-resume-token: >
+    The pane-scoped terminal resume credential (`OSC7577_TOKEN`, legacy
+    `PROGRAM_RESUME_TOKEN`) is removed from the environment before any helper or
+    child process can inherit it. Only the interactive TUI keeps a private copy.
+
+components:
+  NpmLauncher:
+    description: >
+      `codex-cli/bin/codex.js`, the `bin` of npm package `@openai/codex`. It maps
+      Node's platform and arch to a Rust target triple (linux x64/arm64 use the
+      `-unknown-linux-musl` triples, plus darwin and win32 x64/arm64) and resolves
+      the matching optional dependency, e.g. `@openai/codex-linux-x64`, falling
+      back to the package's own `vendor/` dir. The binary lives at
+      `vendor/<triple>/bin/codex(.exe)`. A missing platform package is a hard
+      error that prints the reinstall command for the detected package manager.
+    behavior:
+      launch: |
+        1. Detect the package manager that owns the install (Vite+, pnpm via
+           `.modules.yaml`, bun, else npm) by walking ancestor directories and
+           user-agent variables.
+        2. Set exactly one of `CODEX_MANAGED_BY_NPM|BUN|PNPM|VITE_PLUS=1` and
+           `CODEX_MANAGED_PACKAGE_ROOT`, so `codex update` and the update banner
+           know which command upgrades this install.
+        3. On Unix with `process.execve` available, replace the Node process with
+           the native binary, so signals and exit codes are the binary's own.
+        4. Otherwise spawn it with inherited stdio, strip the resume-token
+           variables from its environment, forward SIGINT/SIGTERM/SIGHUP (not
+           SIGINT on Windows, where the console already delivers it), and mirror
+           the child's exit: same code, or re-raise the same signal with
+           128+signo as fallback exit code.
+  Arg0Dispatch:
+    description: >
+      Crate `codex-arg0`. Wraps every binary `main` in the workspace
+      (`arg0_dispatch_or_else`). Decides from argv0 or argv1 whether this process
+      is really a helper, and otherwise prepares the process for the real main.
+    behavior:
+      dispatch: |
+        1. Strip the resume-token variables (on Linux, first disable core dumps so
+           procfs cannot leak them).
+        2. If argv0's file name is `codex-linux-sandbox`, run the Linux sandbox
+           helper (see [Codex.Safety.Sandbox]); if it is `apply_patch` or
+           `applypatch`, run the standalone patch CLI (see
+           [Codex.Tools.ApplyPatch]). These never return.
+        3. If argv1 is one of the hidden helper flags (Windows MXC launcher, the
+           exec-server exec helper and fs helper, the Windows sandbox wrapper, or
+           `--codex-run-as-apply-patch PATCH`), run that helper and exit.
+        4. Load `$CODEX_HOME/.env`, honouring
+           [Codex.Cli.dotenv-sets-codex-vars].
+        5. Create a private per-process alias directory under
+           `$CODEX_HOME/tmp/arg0-<os>/codex-arg0XXXX` (parent chmod 0700) holding
+           an `apply_patch` symlink (a `.bat` on Windows) to the current binary,
+           plus a `.lock` file held for the process lifetime, and prepend it to
+           PATH so model-issued shell commands can call `apply_patch`. A janitor
+           deletes sibling dirs whose lock is no longer held. Failure only warns.
+           Release builds refuse a `CODEX_HOME` inside the system temp dir.
+        6. Start a multi-thread Tokio runtime on a named thread with an enlarged
+           stack and call the real main with the helper paths
+           (`codex_self_exe`, `codex_linux_sandbox_exe`), which later reach config
+           so children can re-invoke the sandbox.
+  Subcommands:
+    description: >
+      Clap `MultitoolCli`: root flags are config overrides (`-c key=value`),
+      feature toggles (`--enable`/`--disable FEATURE`), remote options and all
+      TUI flags. Root flags are prepended to a subcommand's own overrides.
+      Commands that only make sense locally (`review`, `mcp`, `update`, login
+      and others) reject `--remote`.
+    data:
+      command-set: |
+        Session use: (none) interactive TUI, `exec` (alias `e`), `review`,
+        `resume`, `fork`, `agents` (opens the TUI agent command center), `queue`
+        (queue a message for an existing thread by id or name, optionally resuming
+        it on the daemon), `archive`, `unarchive`, `delete`.
+        Account and setup: `login` (browser OAuth by default, `--device-auth`,
+        `--with-api-key` or `--with-access-token` read from stdin; a key on argv
+        is refused), `logout`, `app` (Desktop app), `update`, `doctor`,
+        `completion`, `features`.
+        Extensibility: `mcp` (add, list, remove, login to MCP servers), `plugin`.
+        Servers and plumbing: `app-server` (plus daemon management),
+        `remote-control`, `exec-server`, `sandbox` (run a command under the Codex
+        sandbox), `debug` (models catalog, prompt-input, app-server tools),
+        hidden `execpolicy check`, `responses-api-proxy`, `tcp-tunnel`,
+        `git-credential`, migration helpers for rollouts and SQLite.
+      config-override: >
+        `-c key=value`, repeatable. Split on the first `=`; the value is parsed as
+        TOML and, if that fails, taken as a bare string with surrounding quotes
+        trimmed, so `-c model=o3` works. Keys are dotted paths, validated against
+        known config fields. These form the highest-precedence session layer of
+        [Codex.Config.Layers].
+      shared-session-flags: >
+        Common to TUI and exec: `-m/--model`, `--oss` and `--local-provider`
+        (lmstudio or ollama), `-p/--profile NAME` (layers
+        `$CODEX_HOME/NAME.config.toml`), `-s/--sandbox`, `--approve-for-me` (route approvals to auto-review),
+        `--dangerously-bypass-approvals-and-sandbox` (alias `--yolo`), `-C/--cd`,
+        `--add-dir`, `--worktree` (new managed git worktree), `-i/--image`.
+      remote-endpoint: >
+        `--remote ADDR` accepts `ws://host:port`, `wss://host:port`, `unix://` or
+        `unix://PATH`. `--remote-auth-token-env VAR` names the env var holding a
+        bearer token and is only allowed for `wss://` or loopback `ws://`.
+    behavior:
+      run: |
+        1. Parse argv. Reject combinations early (e.g. `--cloud` only with the
+           TUI, `agents`, `resume` and `exec`; conflicting `--remote` values on
+           root and subcommand).
+        2. With no subcommand, or `agents`, `resume`, `fork`: build the TUI CLI
+           (picker flags for resume and fork, `--last`, `--all`) and return the
+           TUI future, which `main` awaits after the dispatcher's stack frame has
+           been dropped.
+        3. `exec` and `review`: fold root options into an `ExecCli` (`review` is
+           `exec review`) and call the exec entry point; an error prints to
+           stderr and exits 1.
+        4. Others run their command module and exit.
+      update: >
+        `codex update` maps the detected install method (npm, bun, pnpm, Vite+,
+        Homebrew, standalone) to its upgrade command and runs it; unavailable in
+        debug builds.
+
+connects_to:
+  Codex.Tui: Runs it for the default, `agents`, `resume` and `fork` commands.
+  Codex.Exec: Runs it in-process for `exec` and `review`.
+  Codex.AppServer: Runs it for `app-server`; manages its daemon and remote control.
+  Codex.Auth: The `login`, `logout` and `git-credential` commands.
+  Codex.Config.Layers: Supplies `-c`, `--enable/--disable` and `--profile` overrides.

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P7 · Invariant ledger</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .page { max-width: 1400px; margin: 0 auto; padding: 12px 24px 120px; }
+  .lede { font-size: 13.5px; color: var(--muted); margin: 0 0 6px; max-width: 1100px; }
+  .lede b { color: var(--ink); font-weight: 600; }
+  details.legend { font-size: 12.5px; color: var(--muted); margin: 0 0 6px; max-width: 1100px; }
+  details.legend summary { cursor: pointer; color: var(--accent); }
+  details.legend p { margin: 5px 0; }
+  details.legend b { color: var(--ink); font-weight: 600; }
+
+  /* Sticky controls: coverage strip + filters + column heads */
+  .controls { position: sticky; top: 43px; z-index: 15; background: var(--bg); padding: 6px 0 6px; border-bottom: 1px solid var(--line); }
+  .cov { display: flex; height: 30px; border-radius: 7px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); margin-bottom: 6px; }
+  .cov .seg { display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; overflow: hidden; cursor: pointer; min-width: 190px; border-right: 1px solid var(--panel); user-select: none; }
+  .cov .seg b { font-size: 15px; }
+  .s-stated { background: #ddd6c3; color: #403d33; }
+  .s-full { background: #dcc8f5; color: #5a2a9c; }
+  .s-partial { background: var(--llm-soft); color: var(--llm); }
+  .s-none { background: var(--no-soft); color: var(--no); }
+  .cov .seg.dim { opacity: 0.35; }
+  .cov .seg.on { box-shadow: inset 0 0 0 2px currentColor; }
+  .filters { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .filters .grp { display: flex; gap: 4px; align-items: center; }
+  .filters select { padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); font-size: 12.5px; }
+  .filters input.search { width: 210px; padding: 4px 9px; font-size: 13px; }
+  .filters .sp { flex: 1; }
+  .filters button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 2px 9px; font-size: 12px; color: var(--muted); }
+  .cols, .row { display: grid; grid-template-columns: minmax(0, 40fr) minmax(0, 42fr) minmax(0, 18fr); gap: 0 22px; }
+  .cols { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--faint); font-weight: 600; padding: 6px 0 0 13px; }
+
+  /* Sections (system, then one per subsystem) and the unit groups inside them */
+  .sec { margin-top: 10px; }
+  .shead { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-bottom: 2px solid var(--sub, #999); cursor: pointer; border-radius: 6px 6px 0 0; }
+  .shead:hover { background: #f3f0e9; }
+  .shead .tw { color: var(--faint); font-size: 11px; width: 10px; }
+  .shead .sname { font-weight: 650; font-size: 18px; white-space: nowrap; }
+  .shead .scount { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .shead .sdesc { font-family: var(--serif); font-size: 13.5px; color: #555; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini { display: flex; width: 190px; height: 12px; border-radius: 3px; overflow: hidden; flex: none; border: 1px solid var(--line); }
+  .mini span { display: block; }
+  .mininum { font-size: 11.5px; color: var(--muted); white-space: nowrap; width: 215px; flex: none; }
+  .group { margin-top: 14px; }
+  .ghead { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--sub, #999); }
+  .ghead .gname { font-weight: 650; font-size: 14.5px; }
+  .ghead .gcount { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .ghead .gdesc { font-family: var(--serif); font-size: 13px; color: #555; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .group.d2 { margin-left: 18px; } .group.d3 { margin-left: 36px; } .group.d4 { margin-left: 54px; }
+
+  /* Rows */
+  .row { padding: 6px 0 6px 10px; border-bottom: 1px solid var(--line-soft); border-left: 3px solid #bfe3cf; cursor: pointer; }
+  .row:hover { background: #f6f4ee; }
+  .row.must_not { border-left-color: var(--no); background: #fffafa; }
+  .row.must_not:hover { background: #fdf1f0; }
+  .row.open { cursor: default; background: var(--panel); padding-top: 10px; padding-bottom: 12px; }
+  .row.must_not.open { background: #fffafa; }
+  .row.flash { outline: 2px solid var(--llm); }
+  .phead { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; margin-bottom: 1px; cursor: pointer; }
+  .phead .tw { color: var(--faint); font-size: 10px; width: 10px; }
+  .phead .nm { font-family: var(--mono); font-size: 13px; font-weight: 600; color: #333; cursor: pointer; }
+  .phead .nm:hover { color: var(--accent); }
+  .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; background: var(--ok-soft); color: var(--ok); white-space: nowrap; }
+  .tag.must_not { background: var(--no); color: #fff; }
+  .promise .prose { font-size: 15.5px; line-height: 1.5; }
+  .row:not(.open) .promise .prose { font-size: 14.5px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .row:not(.open) .promise .ltxt .prose { -webkit-line-clamp: 1; }
+  .promise .ltxt { margin-top: 3px; display: grid; grid-template-columns: max-content 1fr; gap: 6px; align-items: baseline; }
+
+  .counts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; padding-top: 2px; }
+  .cnt { padding: 1px 8px; border-radius: 10px; white-space: nowrap; }
+  .cnt.zero { background: none; color: var(--faint); border: 1px dashed var(--line); }
+  .cnt.mention { background: #efece4; color: #5c5a52; }
+  .cnt.ref { background: none; color: var(--llm); border: 1px solid #e2d3f5; }
+
+  .part { margin-top: 10px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); }
+  .part.llmp { border-color: #e2d3f5; }
+  .part > .cap { font-size: 11px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .part .why { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+  .ev { padding: 7px 0 7px; border-top: 1px solid var(--line-soft); }
+  .ev:first-of-type { border-top: 0; }
+  .ev .for { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+  .ev .for q { font-family: var(--serif); font-size: 14px; color: var(--ink); quotes: "“" "”"; }
+  .ev .at { font-size: 12px; color: var(--muted); margin-bottom: 2px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .ev .at a.ref { white-space: normal; }
+  .passage { font-family: var(--serif); font-size: 14.5px; line-height: 1.5; color: #333; border-left: 3px solid var(--llm); padding: 1px 0 1px 10px; }
+  .passage.src { border-left-color: #b9b29c; }
+  .passage .stepn { font-family: var(--sans); font-size: 11.5px; font-weight: 650; color: var(--accent); margin-right: 5px; }
+  .passage.second { margin-top: 4px; color: #555; font-size: 13.5px; }
+  mark.q { background: #eadcff; padding: 1px 0; border-radius: 2px; }
+  mark.s { background: #f1e7c6; padding: 1px 0; border-radius: 2px; }
+  .role { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; border: 1px solid #d9c6f3; color: var(--llm); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+  .role.mechanism { background: var(--llm); color: #fff; border-color: var(--llm); }
+  .also { font-size: 11.5px; color: var(--llm); }
+  .srck { font-family: var(--sans); font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .unc { font-size: 13px; color: var(--no); padding: 5px 0 0; border-top: 1px solid var(--line-soft); }
+  .unc q { font-family: var(--serif); font-size: 14px; quotes: "“" "”"; }
+  .note { font-family: var(--serif); font-size: 13.5px; color: #555; margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .note .lbl { margin-right: 4px; }
+
+  .where { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; padding-top: 2px; }
+  .where a.ref { white-space: normal; word-break: break-word; }
+  .where .more { font-size: 11.5px; color: var(--faint); }
+
+  /* Refinements: indented under the HL requirement, spanning the row */
+  .refine { grid-column: 1 / -1; margin: 12px 0 2px 26px; border-left: 3px solid var(--llm); padding: 2px 0 2px 14px; cursor: default; }
+  .refine > .cap { font-size: 11px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .refine .why { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr); align-items: start; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+  .pair .side { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+  .pair .side.h { background: var(--warn-soft); border-color: #f3dcc0; }
+  .pair .side .sh { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin-bottom: 3px; font-size: 12px; }
+  .pair .side .prose { font-size: 14.5px; line-height: 1.5; }
+  .pair .arrow { text-align: center; color: var(--llm); padding-top: 10px; }
+  .pair .down { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--line); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+  .pair .down a { cursor: pointer; }
+  .qd { font-size: 11.5px; color: var(--faint); margin-top: 4px; }
+  .refines { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+  .nohit { padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="page">
+  <p class="lede" id="lede"></p>
+  <details class="legend" id="legend"></details>
+  <div class="controls" id="controls">
+    <div class="cov" id="cov"></div>
+    <div class="filters">
+      <span class="grp">Subsystem <select id="f-sub"></select></span>
+      <span class="grp" id="f-kind"></span>
+      <span class="grp" id="f-layer"></span>
+      <input class="search" id="f-q" placeholder="Filter by name or text…  ( / )">
+      <span id="shown"></span><a id="clr" style="cursor:pointer;display:none">clear filters</a>
+      <span class="sp"></span>
+      <button id="b-secs">open all</button><button id="b-open">expand evidence</button><button id="b-close">collapse</button>
+    </div>
+    <div class="cols"><div>The promise</div><div>Evidence that it is kept</div><div>Where</div></div>
+  </div>
+  <div id="ledger"></div>
+  <div id="prov" style="margin-top:30px"></div>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P7 · Invariant ledger", "What makes Codex trustworthy is its guarantees: read the requirements from system-wide promises down to the evidence that each is kept.", ["source", "computed", "llm"]);
+  const d = await SD.derived("requirements");
+  const esc = SD.esc, E = SD.E;
+  const isReq = (k) => k === "must" || k === "must_not";
+  const read = {}; for (const it of (d?.items || [])) read[it.req] = it;
+
+  // ---- text helpers: place a quote inside its step / sentence, so no fragment is shown bare
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const balanced = (s) => (s.match(/`/g) || []).length % 2 === 0 && (s.match(/\[/g) || []).length === (s.match(/\]/g) || []).length;
+  // [before, quote, after] rendered with the quote marked; null when the quote is not in the text.
+  // A quote the LLM elided with "..." is marked piece by piece, in order.
+  const pieces = (quote) => norm(quote).split(/\s*(?:\.\.\.|\u2026)\s*/).filter(Boolean);
+  const span = (t, quote) => { let at = 0, first = -1; for (const q of pieces(quote)) { const i = t.indexOf(q, at); if (i < 0) return null; if (first < 0) first = i; at = i + q.length; } return first < 0 ? null : [first, at]; };
+  const marked = (text, quote, cls) => {
+    const t = norm(text); let at = 0, h = "";
+    const ps = pieces(quote); if (!ps.length) return null;
+    for (const q of ps) {
+      const i = t.indexOf(q, at); if (i < 0) return null;
+      const a = t.slice(at, i);
+      if (!balanced(a) || !balanced(q)) return null;     // would cut a `code` span or a [Reference] in half
+      h += SD.inline(a) + `<mark class="${cls}">${SD.inline(q)}</mark>`; at = i + q.length;
+    }
+    return h + SD.inline(t.slice(at));
+  };
+  // Sentence that contains t[i..j): from the previous sentence end to the next one.
+  const sentenceBounds = (t, i, j) => {
+    const re = /[.!?]["”)]?\s+(?=[A-Z\[`(“"])/g; let a = 0, b = t.length, m;
+    while ((m = re.exec(t))) { const end = m.index + m[0].length; if (end <= i) a = end; else if (m.index + 1 >= j) { b = m.index + m[0].trimEnd().length; break; } }
+    return [a, b];
+  };
+  const stepObj = (fqn, step) => {
+    const m = String(step).match(/^(\d+)([a-z]?)$/); if (!m) return null;
+    for (const l of ["fsl", "hl"]) {
+      const s = E[fqn]?.layers[l]?.steps?.find((x) => x.n === m[1]); if (!s) continue;
+      const sub = m[2] && (s.sub || []).find((x) => x.n === m[2]);
+      if (sub) return { text: sub.text, full: sub.text };
+      return { text: s.text, full: s.text + (s.sub?.length ? " " + s.sub.map((x) => `(${x.n}) ${x.text}`).join(" ") : "") };
+    }
+    return null;
+  };
+  // The passage a citation points at: the whole step, or the containing sentence (plus the
+  // sentence before it when it is too short to stand alone), with the quoted span marked.
+  const passage = (fqn, step, quote, cls) => {
+    if (step) {
+      const st = stepObj(fqn, step);
+      if (st) return `<span class="stepn">step ${esc(step)}</span>` + (marked(st.text, quote, cls) || marked(st.full, quote, cls) || SD.inline(st.text));
+    }
+    for (const l of ["fsl", "hl"]) {
+      const rec = E[fqn]?.layers[l]; if (!rec) continue;
+      const t = norm(rec.text), sp = span(t, quote); if (!sp) continue;
+      let [a, b] = sentenceBounds(t, sp[0], sp[1]);
+      if (b - a < 110 && a > 2) a = sentenceBounds(t, a - 3, a - 2)[0];
+      const html = marked(t.slice(a, b), quote, cls); if (html) return html;
+    }
+    return null;
+  };
+
+  // ---- rows: one per requirement name (a name stated in both layers is one row with both texts)
+  // What counts as the sysdef SAYING how a requirement is met, as opposed to mentioning it.
+  const SAYS_IN = /\b(met|meets?|meeting|keeps?|keeping|honou?rs?|honou?ring)\b|\bis how\b/i;
+  const SAYS_OWN = /\bmet\b|\bis how\b/i;
+  const rows = {};
+  let statements = 0;
+  for (const e of Object.values(E)) {
+    const layers = ["hl", "fsl"].filter((l) => e.layers[l] && isReq(e.layers[l].kind));
+    if (!layers.length) continue;
+    statements += layers.length;
+    rows[e.fqn] = { fqn: e.fqn, e, layers, kind: e.layers[layers[0]].kind, unit: e.owner,
+      hay: (e.fqn + " " + layers.map((l) => e.layers[l].text).join(" ")).toLowerCase() };
+  }
+  for (const r of Object.values(rows)) {
+    const src = [];
+    // inbound: something else in the sysdef references this requirement
+    for (const x of (SD.back[r.fqn] || [])) if (x.src !== r.fqn) src.push({ dir: "in", ent: x.src, step: x.step || "", sentence: x.sentence, layer: x.layer, says: SAYS_IN.test(x.sentence) });
+    // own text: the requirement itself says "Met by [X]"
+    for (const x of (SD.out[r.fqn] || [])) if (x.target !== r.fqn && !rows[x.target] && SAYS_OWN.test(x.sentence)) {
+      const m = x.sentence.match(new RegExp("\\[" + x.target.replace(/[.]/g, "\\.") + "\\]\\s+steps?\\s+(\\d+[a-z]?)"));
+      src.push({ dir: "own", ent: x.target, step: m && stepObj(x.target, m[1]) ? m[1] : "", sentence: x.sentence, layer: x.layer, says: true });
+    }
+    const it = read[r.fqn] || {};
+    const met = (it.met_by || []).map((c) => ({ ...c }));
+    // A source link and an LLM link to the same entry + step are one piece of evidence.
+    for (const s of src) {
+      const dup = met.find((c) => !c.dup && c.fqn === s.ent && (c.step || "") === s.step);
+      if (dup && (s.dir === "in" || s.step)) { dup.dup = true; s.llm = dup; }
+    }
+    const ownEnts = new Set(src.filter((s) => s.dir === "own").map((s) => s.ent));
+    for (const c of met) if (ownEnts.has(c.fqn)) c.named = true;
+    r.says = src.filter((s) => s.says); r.mentions = src.filter((s) => !s.says);
+    r.met = met; r.metShown = met.filter((c) => !c.dup);
+    r.uncovered = it.uncovered || []; r.refined = it.refined_by || []; r.note = it.note || "";
+    r.llmCov = met.length ? (it.coverage === "full" ? "full" : "partial") : "none";
+    r.state = r.says.length ? "stated" : r.llmCov;
+    r.sameEnt = r.says.some((s) => met.some((c) => c.fqn === s.ent));
+    const seen = new Set(); r.units = [];
+    for (const f of [...src.map((s) => s.ent), ...met.map((c) => c.fqn)]) { const u = SD.unitOf(f); if (u && !seen.has(u)) { seen.add(u); r.units.push(u); } }
+  }
+  const all = Object.values(rows);
+  const refines = {};
+  for (const r of all) for (const c of r.refined) (refines[c.fqn] ||= []).push(r.fqn);
+
+  // ---- order: the unit tree, depth first; within a unit, the YAML's own order (HL then FSL).
+  // Sections: the system, then one per subsystem holding its unit groups.
+  const sections = []; const secOf = {};
+  const walk = (u, depth) => {
+    const seen = new Set(), list = [];
+    for (const l of ["hl", "fsl"]) for (const f of ["must", "must_not"]) for (const q of (E[u].layers[l]?.[f] || [])) if (rows[q] && !seen.has(q)) { seen.add(q); list.push(q); }
+    if (list.length) {
+      const id = u === SD.root ? SD.root : SD.root + "." + SD.subsystem(u);
+      let s = sections.find((x) => x.id === id); if (!s) sections.push((s = { id, groups: [] }));
+      s.groups.push({ unit: u, depth, reqs: list });
+      for (const q of list) secOf[q] = id;
+    }
+    for (const c of SD.children(u)) walk(c, depth + 1);
+  };
+  walk(SD.root, 0);
+  const openSecs = new Set([SD.root]);   // the system's promises are the on-ramp; subsystems open on click
+  const open = new Set();                // rows with evidence expanded
+
+  // ---- filters
+  const F = { sub: "", kind: "", layer: "", state: "", q: "" };
+  const subOf = (r) => r.unit === SD.root ? "(system)" : SD.subsystem(r.fqn);
+  const passes = (r, skipState) =>
+    (!F.sub || subOf(r) === F.sub) && (!F.kind || r.kind === F.kind) && (!F.layer || r.layers.includes(F.layer)) &&
+    (skipState || !F.state || r.state === F.state) && (!F.q || r.hay.includes(F.q));
+  const narrowing = () => !!(F.sub || F.state || F.q);   // these open every matching section
+
+  const STATES = ["stated", "full", "partial", "none"];
+  const STATE = { stated: "stated in the sysdef", full: "LLM found evidence for every clause", partial: "for some clauses", none: "none found" };
+  const tally = (list) => { const n = { stated: 0, full: 0, partial: 0, none: 0 }; for (const r of list) n[r.state]++; return n; };
+  const drawCov = () => {
+    const pool = all.filter((r) => passes(r, true)), n = tally(pool);
+    document.getElementById("cov").innerHTML = STATES.map((s) =>
+      `<div class="seg s-${s} ${F.state === s ? "on" : F.state ? "dim" : ""}" data-state="${s}" style="flex:${Math.max(n[s], 0.001)} 1 0" title="Click to show only these"><b>${n[s]}</b> ${STATE[s]}</div>`).join("");
+  };
+
+  // ---- rendering
+  const tag = (k) => `<span class="tag ${k}">${k === "must" ? "must" : "must not"}</span>`;
+  const layerText = (r) => r.layers.length === 1 ? SD.prose(E[r.fqn].layers[r.layers[0]].text)
+    : r.layers.map((l) => `<div class="ltxt">${SD.label(l)}${SD.prose(E[r.fqn].layers[l].text)}</div>`).join("");
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const llmPill = (r) => r.llmCov === "none" ? `<span class="cnt s-none">LLM: no evidence found</span>`
+    : `<span class="cnt s-${r.llmCov}">LLM: ${r.llmCov === "full" ? "every clause" : "some clauses"} · ${plural(r.met.length, "passage")}${r.uncovered.length ? ` · nothing for ${plural(r.uncovered.length, "clause")}` : ""}</span>`;
+  const counts = (r) => {
+    const c = [];
+    if (r.says.length) c.push(`<span class="cnt s-stated">sysdef says how · ${r.says.length}</span>`);
+    if (r.mentions.length) c.push(`<span class="cnt mention">sysdef mentions it · ${r.mentions.length}</span>`);
+    if (!r.says.length && !r.mentions.length) c.push(`<span class="cnt zero">not referenced in the sysdef</span>`);
+    c.push(llmPill(r));
+    if (r.refined.length) c.push(`<span class="cnt ref">refined by ${r.refined.length} FSL</span>`);
+    return `<div class="counts">${c.join("")}</div>`;
+  };
+  const whereChips = (r, cap) => {
+    if (!r.units.length) return `<span class="empty">—</span>`;
+    const show = cap ? r.units.slice(0, cap) : r.units;
+    return show.map((u) => SD.refChip(u)).join("") + (r.units.length > show.length ? `<span class="more">+${r.units.length - show.length} more</span>` : "");
+  };
+  const ROLE = { mechanism: "shows how the clause is enforced or carried out", case: "shows one instance of it", precondition: "only sets up the situation", definition: "only defines a term involved" };
+  const roleTag = (c) => c.role ? `<span class="role ${c.role}" title="LLM's label: the passage ${ROLE[c.role]}">${c.role}</span>` : "";
+  const forLine = (c) => c.covers ? `<div class="for">${roleTag(c)} for the clause <q>${SD.inline(c.covers)}</q></div>` : `<div class="for">${roleTag(c)} the LLM named no clause of the requirement that passed the check</div>`;
+  const kindOf = (f, l) => esc(SD.kind(f, l).replace("_", " "));
+
+  const srcItem = (r, s) => {
+    let body;
+    if (s.dir === "own") {
+      // the requirement's own sentence names the entry; show that sentence and what the entry is
+      const own = marked(E[r.fqn].layers[s.layer]?.text || s.sentence, s.sentence, "s") || SD.inline(s.sentence);
+      const st = s.step && stepObj(s.ent, s.step);
+      body = `<div class="at">the requirement's own text names ${SD.cite({ fqn: s.ent, step: s.step })} <span class="srck">${kindOf(s.ent)}</span></div><div class="passage src">${own}</div>` +
+        `<div class="passage src second">${st ? `<span class="stepn">${esc(E[s.ent].name)} step ${esc(s.step)}</span>${SD.inline(st.full)}` : `<span class="srck">${esc(E[s.ent].name)}:</span> ${SD.inline(SD.firstSentence(SD.describe(s.ent)))}`}</div>`;
+    } else {
+      const p = passage(s.ent, s.step, s.sentence, "s") || SD.inline(s.sentence);
+      body = `<div class="at">${SD.cite({ fqn: s.ent, quote: s.sentence, step: s.step })} <span class="srck">${kindOf(s.ent, s.layer)}</span></div><div class="passage src">${p}</div>`;
+    }
+    const also = s.llm ? `<div class="for" style="margin-top:4px"><span class="also">also cited by the LLM</span>${s.llm.covers ? ` for the clause <q>${SD.inline(s.llm.covers)}</q>` : ""} ${roleTag(s.llm)}</div>` : "";
+    return `<div class="ev">${body}${also}</div>`;
+  };
+  const llmItem = (c) => {
+    const p = passage(c.fqn, c.step, c.quote, "q");
+    return `<div class="ev">${forLine(c)}<div class="at">${SD.cite(c)} <span class="srck">${kindOf(c.fqn)}</span>${c.named ? ` <span class="also" style="color:#5c5a52">the requirement's own text names this entry</span>` : ""}</div>` +
+      `<div class="passage">${p || `“${SD.inline(c.quote)}” <span class="qd">(quote only: it could not be placed inside one sentence of the entry)</span>`}</div></div>`;
+  };
+  const evidence = (r) => {
+    let h = "";
+    if (r.says.length) h += `<div class="part"><div class="cap">${SD.label("source")} the sysdef says this is how it is met · ${r.says.length}</div>${r.says.map((s) => srcItem(r, s)).join("")}</div>`;
+    if (r.mentions.length) h += `<div class="part"><div class="cap">${SD.label("source")} the sysdef mentions it here · ${r.mentions.length} <span class="why">a reference, without saying it is how the requirement is met</span></div>${r.mentions.map((s) => srcItem(r, s)).join("")}</div>`;
+    if (!r.says.length && !r.mentions.length) h += `<div class="part"><div class="cap">${SD.label("source")} in the sysdef</div><div class="empty">Nothing references this requirement, and its own text names no mechanism.</div></div>`;
+    h += `<div class="part llmp"><div class="cap">${SD.label("llm")} evidence an LLM pointed to · ${plural(r.metShown.length, "passage")} <span class="why">each is the sysdef's own text; the purple span is what the LLM quoted. Judge the match yourself.</span></div>`;
+    h += r.metShown.map(llmItem).join("");
+    if (!r.met.length) h += `<div class="empty">No link found in the sysdef: the LLM pointed to no passage for this requirement.</div>`;
+    else if (!r.metShown.length) h += `<div class="empty">The LLM's only passages are the ones shown above.</div>`;
+    h += r.uncovered.map((u) => `<div class="unc">Nothing found for: <q>${SD.inline(u)}</q></div>`).join("");
+    if (r.note) h += `<div class="note">${SD.label("llm", "LLM paraphrase, not checked")} ${SD.inline(r.note)}</div>`;
+    h += `</div>`;
+    if (refines[r.fqn]) h += `<div class="refines">${SD.label("llm")} read as refining the HL promise ${refines[r.fqn].map((f) => SD.refChip(f)).join(" ")}</div>`;
+    return h;
+  };
+  const refineBlock = (r) => {
+    if (!r.refined.length) return "";
+    const hlText = E[r.fqn].layers.hl?.text ?? E[r.fqn].layers[r.layers[0]].text;
+    return `<div class="refine"><div class="cap">${SD.label("llm")} refined by · ${plural(r.refined.length, "FSL requirement")} <span class="why">an LLM paired these; both texts are shown, with the HL clause and the FSL words it matched marked, so you can judge the match</span></div>` +
+      r.refined.map((c) => {
+        const t = E[c.fqn], rec = t.layers.fsl || t.layers.hl, tr = rows[c.fqn];
+        const left = (c.covers && marked(hlText, c.covers, "q")) || SD.inline(norm(hlText));
+        const right = marked(rec.text, c.quote, "q");
+        const down = tr ? `<div class="down">${counts(tr)}<a data-goto="${esc(c.fqn)}">see its evidence ↓</a></div>` : "";
+        return `<div class="pair"><div class="side h"><div class="sh">${SD.label("hl")} <span class="srck">${esc(E[r.fqn].name)}</span></div><div class="prose">${left}</div></div><div class="arrow">→</div>` +
+          `<div class="side"><div class="sh">${SD.label("fsl")} ${isReq(rec.kind) ? tag(rec.kind) : ""} ${SD.cite({ fqn: c.fqn, quote: c.quote })}</div><div class="prose">${right || SD.inline(norm(rec.text))}</div>${right ? "" : `<div class="qd">LLM quoted: “${SD.inline(c.quote)}”</div>`}${down}</div></div>`;
+      }).join("") + `</div>`;
+  };
+  const rowHtml = (r) => {
+    const isOpen = open.has(r.fqn);
+    return `<div class="row ${r.kind} ${isOpen ? "open" : ""}" data-row="${esc(r.fqn)}">
+      <div class="promise"><div class="phead"><span class="tw">${isOpen ? "▾" : "▸"}</span>${tag(r.kind)}<span class="nm" data-fqn="${esc(r.fqn)}">${esc(r.e.name)}</span>${r.layers.map((l) => SD.label(l)).join("")}</div>${layerText(r)}</div>
+      <div class="kept">${counts(r)}${isOpen ? evidence(r) : ""}</div>
+      <div class="where">${whereChips(r, isOpen ? 0 : 2)}</div>
+      ${isOpen ? refineBlock(r) : ""}
+    </div>`;
+  };
+  const mini = (n, total) => `<span class="mini" title="${STATES.map((s) => n[s] + " " + STATE[s]).join(" · ")}">${STATES.map((s) => n[s] ? `<span class="s-${s}" style="flex:${n[s]}"></span>` : "").join("")}</span><span class="mininum">${n.stated} stated · ${n.full} every · ${n.partial} some · ${n.none} none</span>`;
+  let shown = [];
+  const draw = () => {
+    drawCov();
+    let h = ""; shown = [];
+    for (const s of sections) {
+      const gs = s.groups.map((g) => ({ g, list: g.reqs.map((q) => rows[q]).filter((r) => passes(r)) })).filter((x) => x.list.length);
+      if (!gs.length) continue;
+      const list = gs.flatMap((x) => x.list); shown.push(...list);
+      const total = s.groups.reduce((a, g) => a + g.reqs.length, 0);
+      const isRoot = s.id === SD.root, isOpen = narrowing() || openSecs.has(s.id);
+      const col = isRoot ? "#1d1d1f" : SD.color(s.id);
+      h += `<div class="sec" style="--sub:${col}"><div class="shead" data-sec="${esc(s.id)}"><span class="tw">${isOpen ? "▾" : "▸"}</span>` +
+        `${isRoot ? "" : `<span class="dot" style="--sub:${col};margin:0"></span>`}<span class="sname">${esc(E[s.id].name)}</span>` +
+        `<span class="scount">${list.length}${list.length < total ? ` of ${total}` : ""} requirement${total > 1 ? "s" : ""}${isRoot ? " · they apply to everything below" : gs.length > 1 || s.groups.length > 1 ? ` in ${plural(s.groups.length, "unit")}` : ""}</span>` +
+        `<span class="sdesc">${SD.inline(SD.firstSentence(SD.describe(s.id, "hl") || SD.describe(s.id)))}</span>${mini(tally(list), list.length)}</div>`;
+      if (isOpen) for (const { g, list: gl } of gs) {
+        const top = g.unit === s.id;
+        h += `<div class="group d${Math.min(g.depth, 4)}" style="--sub:${col}${top ? ";margin-top:0" : ""}">` +
+          (top ? "" : `<div class="ghead">${SD.refChip(g.unit)}<span class="gcount">${gl.length}${gl.length < g.reqs.length ? ` of ${g.reqs.length}` : ""} requirement${g.reqs.length > 1 ? "s" : ""}</span><span class="gdesc">${SD.inline(SD.firstSentence(SD.describe(g.unit, "hl") || SD.describe(g.unit)))}</span></div>`) +
+          gl.map(rowHtml).join("") + `</div>`;
+      }
+      h += `</div>`;
+    }
+    document.getElementById("ledger").innerHTML = h || `<div class="empty nohit">No requirement matches these filters.</div>`;
+    document.getElementById("shown").textContent = `showing ${shown.length} of ${all.length}`;
+    document.getElementById("clr").style.display = F.sub || F.kind || F.layer || F.state || F.q ? "" : "none";
+  };
+  const toTop = () => {
+    const y = document.getElementById("ledger").getBoundingClientRect().top + window.scrollY - 43 - document.getElementById("controls").offsetHeight - 4;
+    if (window.scrollY > y) window.scrollTo(0, Math.max(0, y));
+  };
+  const refilter = () => { draw(); toTop(); };
+
+  // ---- chrome
+  const nLayer = (l) => all.filter((r) => r.layers.includes(l)).length;
+  const T = tally(all), stated = all.filter((r) => r.says.length);
+  document.getElementById("lede").innerHTML =
+    `${SD.label("source")} <b>${statements} requirement statements</b> under ${all.length} names (${nLayer("hl")} in the HL, ${nLayer("fsl")} in the FSL, ${statements - all.length} names in both), ${all.filter((r) => r.kind === "must_not").length} of them prohibitions. ` +
+    `<b>A requirement applies to everything its unit owns</b>, so the ledger follows the unit tree: the system's own promises first, then each subsystem's, then its parts'. ` +
+    `Click a subsystem to open it, a row to see its evidence, any chip to open the sysdef text it points at.`;
+  document.getElementById("legend").innerHTML = `<summary>How to read the coverage strip and the evidence (what is source, what is computed, what an LLM read)</summary>
+    <p>${SD.label("computed")} <b>Stated in the sysdef</b> (${T.stated}): the sysdef itself says how the requirement is met. Either other text references the requirement in a sentence matching <code>met · meets · meeting · keeps · keeping · honours · honouring · "is how"</code>, or the requirement's own text names an entry in a sentence matching <code>met · "is how"</code> (${all.filter((r) => r.says.some((s) => s.dir === "own")).length} requirements do the latter). Any other reference is shown as a <b>mention</b> and does not count here (${all.filter((r) => !r.says.length && r.mentions.length).length} requirements are only mentioned).</p>
+    <p>${SD.label("llm")} For the rest, an LLM pointed to passages and named, for each, the clause of the requirement it addresses and a role: <b>mechanism</b> (${ROLE.mechanism}), <b>case</b> (${ROLE.case}), <b>precondition</b> (${ROLE.precondition}), <b>definition</b> (${ROLE.definition}). It also listed clauses it found nothing for. <b>Every clause</b> (${T.full}) means a mechanism passage exists and no clause was left without one; <b>some clauses</b> (${T.partial}) is anything less; <b>none found</b> (${T.none}) means no passage at all. Quotes and clauses are machine-checked to be verbatim; whether a passage really keeps the clause is the LLM's judgement, so the full step or sentence is shown for you to check.</p>
+    <p>${SD.label("computed")} Calibration: of the ${stated.length} requirements where the sysdef itself names the mechanism, the LLM independently cited the same entry in ${stated.filter((r) => r.sameEnt).length}.</p>`;
+  const subs = ["(system)", ...SD.subsystems().filter((s) => all.some((r) => subOf(r) === s))];
+  document.getElementById("f-sub").innerHTML = `<option value="">all (${all.length})</option>` + subs.map((s) => `<option value="${esc(s)}">${esc(s)} (${all.filter((r) => subOf(r) === s).length})</option>`).join("");
+  const painters = [];
+  const pills = (id, key, opts) => {
+    const el = document.getElementById(id);
+    const paint = () => { el.innerHTML = opts.map(([v, t]) => `<span class="pill ${F[key] === v ? "on" : ""}" data-v="${v}">${t}</span>`).join(""); };
+    el.addEventListener("click", (ev) => { const p = ev.target.closest("[data-v]"); if (!p) return; F[key] = p.dataset.v; paint(); refilter(); });
+    paint(); painters.push(paint);
+  };
+  pills("f-kind", "kind", [["", "must + must not"], ["must", "must"], ["must_not", "must not"]]);
+  pills("f-layer", "layer", [["", "HL + FSL"], ["hl", "HL"], ["fsl", "FSL"]]);
+  const sel = document.getElementById("f-sub"), q = document.getElementById("f-q");
+  sel.addEventListener("change", () => { F.sub = sel.value; refilter(); });
+  q.addEventListener("input", () => { F.q = q.value.trim().toLowerCase(); refilter(); });
+  const clearFilters = () => { Object.assign(F, { sub: "", kind: "", layer: "", state: "", q: "" }); sel.value = ""; q.value = ""; painters.forEach((p) => p()); };
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== q) { ev.preventDefault(); q.focus(); } });
+  document.getElementById("cov").addEventListener("click", (ev) => {
+    const seg = ev.target.closest("[data-state]"); if (!seg) return;
+    F.state = F.state === seg.dataset.state ? "" : seg.dataset.state; refilter();
+  });
+  document.getElementById("clr").onclick = () => { clearFilters(); refilter(); };
+  document.getElementById("b-secs").onclick = () => { sections.forEach((s) => openSecs.add(s.id)); draw(); };
+  document.getElementById("b-open").onclick = () => { sections.forEach((s) => openSecs.add(s.id)); shown.forEach((r) => open.add(r.fqn)); draw(); };
+  document.getElementById("b-close").onclick = () => { open.clear(); openSecs.clear(); openSecs.add(SD.root); draw(); toTop(); };
+
+  // Jump from a "refined by" pair down to that FSL requirement's own evidence.
+  const goto = (fqn) => {
+    if (!passes(rows[fqn])) clearFilters();
+    openSecs.add(secOf[fqn]); open.add(fqn); draw();
+    const el = document.querySelector(`[data-row="${CSS.escape(fqn)}"]`); if (!el) return;
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 43 - document.getElementById("controls").offsetHeight - 10);
+    el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600);
+  };
+
+  SD.wire();   // chips and names open the source panel
+  document.getElementById("ledger").addEventListener("click", (ev) => {
+    const g = ev.target.closest("[data-goto]"); if (g) { goto(g.dataset.goto); return; }
+    if (ev.target.closest("a.ref, .nm[data-fqn], a.nav")) return;       // handled by SD.wire
+    const sh = ev.target.closest("[data-sec]");
+    if (sh) { if (narrowing()) return; const id = sh.dataset.sec; openSecs.has(id) ? openSecs.delete(id) : openSecs.add(id); draw(); return; }
+    const row = ev.target.closest("[data-row]"); if (!row) return;
+    const f = row.dataset.row;
+    // A collapsed row opens anywhere; an open row closes only from its heading, so text stays selectable.
+    if (open.has(f)) { if (!ev.target.closest(".phead")) return; open.delete(f); } else open.add(f);
+    row.outerHTML = rowHtml(rows[f]);
+  });
+
+  document.getElementById("prov").innerHTML = d ? SD.provenance(d) + `<div class="small muted" style="margin-top:4px">${SD.label("computed")} ${Object.keys(read).length} requirements were read; ${all.filter((r) => r.met.length).length} got at least one passage (${all.reduce((a, r) => a + r.met.length, 0)} passages) and ${all.filter((r) => r.refined.length).length} HL requirements got “refined by” links.</div>` : `<div class="empty">derived/requirements.json is missing: only source links are shown.</div>`;
+  window.P7 = { rows, passage };   // for checking in the console
+  draw();
+})();
+</script>
+</body>
+</html>

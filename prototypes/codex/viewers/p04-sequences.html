@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P4 · Behavior sequence diagrams</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* the page never scrolls as a whole: the top bar takes its own height, the layout takes the rest */
+  body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .layout { display: grid; grid-template-columns: 284px minmax(0, 1fr); flex: 1; min-height: 0; }
+
+  /* ---- left: list of behaviors ---- */
+  nav.list { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  nav.list .ctl { padding: 10px 10px 8px; border-bottom: 1px solid var(--line); }
+  nav.list .sorts { display: flex; gap: 4px; margin-top: 7px; align-items: center; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  nav.list .sorts .pill { font-size: 11px; padding: 1px 7px; }
+  #rows { overflow: auto; flex: 1; padding: 4px 6px 30px; }
+  .grp { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 10px 6px 3px; display: flex; align-items: center; }
+  .grp .n { margin-left: 6px; color: var(--faint); font-weight: 500; }
+  .row { padding: 4px 6px; border-radius: 5px; cursor: pointer; display: grid; grid-template-columns: 12px minmax(0, 1fr); column-gap: 3px; align-items: baseline; }
+  .row:hover { background: var(--line-soft); }
+  .row.cur { background: var(--accent-soft); }
+  .row .nm { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .nm .own { color: var(--faint); }
+  .row .ct { grid-column: 2; font-size: 11px; color: var(--muted); }
+  .row .ct b { color: var(--ink); font-weight: 650; }
+  .row .ct .weak { color: var(--warn); font-style: italic; }
+  .row .why { grid-column: 2; font-size: 11px; color: var(--computed); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .why mark { background: #fff1a8; color: inherit; }
+  .row.none .nm { color: var(--muted); }
+  .row.none .ct { font-style: italic; color: var(--faint); }
+  .listfoot { font-size: 11.5px; color: var(--muted); padding: 12px 6px 0; line-height: 1.45; }
+  .listfoot p { margin: 0 0 7px; }
+  .listfoot b { color: var(--ink); font-weight: 650; }
+
+  /* ---- right: selected behavior ---- */
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .bhead { padding: 7px 16px 6px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .bhead h1 { font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .bhead h1 .bn { font-family: var(--mono); font-size: 15px; }
+  .bhead .sum { font-size: 13.5px; margin: 3px 0 0; line-height: 1.35; }
+  .panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 364px; }
+  .panes.solo { grid-template-columns: minmax(0, 1fr); }
+  .col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+  .strip { display: flex; gap: 6px; align-items: center; padding: 4px 10px; font-size: 12px; border-bottom: 1px solid var(--line-soft); background: #fcfbf8; white-space: nowrap; }
+  .strip .tl { flex: 1; min-width: 0; white-space: normal; line-height: 1.3; cursor: help; }
+  .strip .tl b { font-weight: 650; }
+  .strip .pill { font-size: 11px; padding: 0 7px; }
+  .legend { padding: 6px 12px 7px; font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--line-soft); line-height: 1.6; }
+  .legend[hidden] { display: none; }
+  .lg { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
+  .lg svg { vertical-align: middle; }
+  .lm { font-family: var(--sans); font-style: normal; font-size: 8.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--llm); background: var(--llm-soft); border-radius: 2px; padding: 0 2px; vertical-align: 1px; }
+
+  /* diagram pane: scrolls both ways; the lifeline headers stick to the top */
+  .dia { flex: 1; min-height: 0; overflow: auto; position: relative; }
+  .heads { position: sticky; top: 0; z-index: 4; background: var(--panel); border-bottom: 1px solid var(--line); height: 66px; }
+  .party { position: absolute; top: 4px; height: 58px; padding: 2px 4px; border: 1px solid var(--line); border-top: 4px solid var(--sub); border-radius: 6px; background: #fff; text-align: center; overflow: hidden; display: flex; flex-direction: column; justify-content: center; line-height: 1.15; cursor: pointer; }
+  .party:hover, .party.on { background: var(--accent-soft); }
+  .party.on { box-shadow: 0 0 0 2px var(--accent); }
+  .party .pl { font-size: 11.5px; font-weight: 650; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .party .pf { font-size: 9.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .party .pm { font-size: 9px; font-weight: 650; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .party .pm.w { color: var(--warn); }
+  /* mapped to an entity, but the steps have no words for it */
+  .party.unnamed { border-top-style: dashed; background: #fdfaf3; }
+  /* a party the sysdef has no entity for: dashed, italic, the prose's own words in quotes */
+  .party.unres { border: 1.5px dashed #b9b4a6; background: #faf8f2; }
+  .party.unres:hover, .party.unres.on { background: #f1ede0; }
+  .party.unres .pl { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 11.5px; color: #555; }
+
+  svg.seq { display: block; }
+  svg.seq text { font-family: var(--sans); }
+  .life { stroke: #cfcabb; stroke-width: 1.2; }
+  .life.unres { stroke-dasharray: 2 5; }
+  .msg { cursor: pointer; }
+  .msg .ln { stroke: #3a3a3f; stroke-width: 1.4; fill: none; }
+  .msg .ln.ns { stroke-dasharray: 4 3.5; }
+  .msg .hd { fill: #3a3a3f; stroke: #3a3a3f; stroke-width: 1.2; stroke-linejoin: round; }
+  .msg .hd.hollow, .msg .og { fill: #fff; stroke: #3a3a3f; stroke-width: 1.4; }
+  .msg .hit { stroke: transparent; stroke-width: 20; fill: none; pointer-events: stroke; }
+  .msg .tx { font-size: 12px; fill: var(--ink); paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+  .msg .bd { fill: var(--accent-soft); stroke: #fff; stroke-width: 2; }
+  .msg .bt { font-size: 10.5px; font-weight: 700; fill: var(--accent); text-anchor: middle; }
+  svg.seq.dim .msg:not(.on) { opacity: 0.28; }
+  .msg.on .ln { stroke: var(--accent); stroke-width: 2.4; }
+  .msg.on .hd { fill: var(--accent); stroke: var(--accent); }
+  .msg.on .hd.hollow, .msg.on .og { fill: #fff; stroke: var(--accent); stroke-width: 2; }
+  .msg.on .tx { font-weight: 650; fill: #1f3f9c; }
+  .msg.on .bd { fill: var(--accent); }
+  .msg.on .bt { fill: #fff; }
+  .frame rect.box { stroke-width: 1.2; rx: 5; }
+  .ftext text { paint-order: stroke; stroke: #fdfcfa; stroke-width: 6px; stroke-linejoin: round; }
+  .ftext .ft { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; }
+  /* verbatim in the behavior's text: serif, quoted. Otherwise the LLM's words: sans, unquoted, marked. */
+  .ftext .fc { font-size: 11.5px; font-style: italic; font-family: var(--serif); fill: #444; }
+  .ftext .fc.llm, .ftext .fb.llm { font-family: var(--sans); font-style: normal; font-weight: 400; font-size: 11px; fill: #5b4a78; }
+  .ftext .fm { font-size: 8.5px; font-weight: 700; fill: var(--llm); }
+  .ftext .fb { font-size: 11.5px; font-family: var(--serif); font-weight: 700; fill: #5a3a10; }
+  .frame.alt rect.box { fill: rgba(180, 83, 10, 0.045); stroke: #d9a56a; } .ftext.alt .ft { fill: var(--warn); }
+  .frame.alt line.div { stroke: #d9a56a; stroke-width: 1.2; stroke-dasharray: 6 4; }
+  .frame.opt rect.box { fill: rgba(11, 114, 133, 0.045); stroke: #7fbcc6; } .ftext.opt .ft { fill: var(--computed); }
+  .frame.loop rect.box { fill: rgba(122, 63, 196, 0.045); stroke: #b99ae0; } .ftext.loop .ft { fill: var(--llm); }
+
+  /* steps pane */
+  .side { overflow: auto; padding: 0 16px 80px; background: var(--bg); }
+  .panes.solo .side { padding: 0 28px 80px; max-width: 860px; }
+  .ev { position: sticky; top: 0; z-index: 3; background: var(--bg); padding: 8px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; max-height: 46vh; overflow: auto; box-shadow: 0 6px 8px -8px rgba(0,0,0,0.25); }
+  .ev .hint { font-size: 12.5px; color: var(--muted); }
+  .ev .one { padding: 3px 0 5px; }
+  .ev .one + .one, .ev .next { border-top: 1px solid var(--line-soft); padding-top: 6px; }
+  .ev .who { font-size: 12.5px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .ev .who .arrow { color: var(--muted); }
+  .ev .who .p { font-weight: 650; font-family: var(--mono); font-size: 12px; }
+  .ev .who .p.u { font-weight: 400; font-style: italic; font-family: var(--serif); font-size: 13px; }
+  .ev .who .p.ns { text-decoration: underline dashed var(--warn); text-underline-offset: 3px; }
+  .ev .lab { font-size: 13px; margin: 1px 0 2px; }
+  .ev .cond { font-size: 12px; color: var(--muted); }
+  .ev .cond .v { font-family: var(--serif); font-style: italic; font-size: 13px; color: #444; }
+  .ev .warn { font-size: 11.5px; color: var(--warn); margin-top: 2px; }
+  .ev .pline { font-size: 12.5px; margin: 3px 0; }
+  .ev .next { font-size: 12.5px; margin-top: 4px; }
+  a.go { display: inline-block; font-family: var(--mono); font-size: 11.5px; background: var(--ok-soft); color: var(--ok); border-radius: 4px; padding: 0 6px; margin: 2px 4px 0 0; border-left: 3px solid var(--sub, var(--ok)); }
+  a.go:hover { background: #d3ecdf; text-decoration: none; }
+  .sb { display: inline-block; min-width: 17px; text-align: center; font-size: 10.5px; font-weight: 700; background: var(--accent-soft); color: var(--accent); border-radius: 8px; padding: 0 5px; }
+  .side h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 6px 0 4px; display: flex; gap: 8px; align-items: center; }
+  .side ol.steps li[data-step] { scroll-margin-top: 48vh; cursor: pointer; border-radius: 4px; padding: 2px 4px; margin-left: -4px; }
+  .side ol.steps li[data-step]:hover { background: var(--line-soft); }
+  .side ol.steps li.hot { background: #fff6cf; box-shadow: -3px 0 0 var(--accent); }
+  .side ol.steps li.hot li:not(.hot) { background: transparent; }
+  .sx { font-family: var(--sans); font-size: 10.5px; font-weight: 600; border-radius: 3px; padding: 0 5px; margin-left: 6px; white-space: nowrap; vertical-align: middle; }
+  .sx.has { background: var(--accent-soft); color: var(--accent); }
+  .sx.no { background: #efece4; color: #8a8578; font-style: italic; }
+  .side ol.steps li.nox { color: #6f6f74; }
+  ::highlight(p4q) { background-color: #ffd84d; }
+  .nodia { margin: 14px 0; padding: 10px 14px; border: 1px dashed #cfcabb; border-radius: 8px; background: #faf8f2; font-size: 13.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="list">
+    <div class="ctl">
+      <input class="search" id="q" placeholder="Filter: name, party, step text…  ( / )">
+      <div class="sorts">order: <span class="pill on" data-sort="exch" title="Number of arrows between two different parties, most first">most exchanges</span><span class="pill" data-sort="parties">most parties</span><span class="pill" data-sort="sub">subsystem</span></div>
+    </div>
+    <div id="rows"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P4 · Behavior sequence diagrams", "A behavior's prose hides which parties exchange what, in what order. Each arrow here is tied to the step and the words it was read from.", ["source", "computed", "llm"]);
+  const esc = SD.esc;
+  const D = await SD.derived("sequences");
+  if (!D) { document.getElementById("main").innerHTML = '<div class="wrap empty">derived/sequences.json is missing — run <code>uv run derive.py sequences</code>.</div>'; return; }
+  const BY = Object.fromEntries(D.items.map((it) => [it.behavior, it]));
+  const hasDia = (it) => it.participants.length >= 2 && it.messages.length > 0;
+  const DEFAULT = BY["Codex.Core.Turn.turn-loop"] ? "Codex.Core.Turn.turn-loop" : D.items.find(hasDia).behavior;
+  const store = { get: (k, d) => { try { return localStorage.getItem("p4-" + k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("p4-" + k, v); } catch {} } };
+
+  // ---------------------------------------------------------------- text helpers
+  const norm = (s) => String(s).replace(/\[([A-Za-z][\w.-]*)\]/g, (m, f) => (SD.E[f] ? SD.short(f) : f)).replace(/[`\[\]]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  // sysdef words inside SVG text: a [Reference] is shown by its short name, backticks dropped
+  const plain = (t) => String(t).replace(/\[([A-Za-z][\w.-]*)\]/g, (m, f) => (SD.E[f] ? SD.short(f) : m)).replace(/`/g, "");
+  const cv = document.createElement("canvas").getContext("2d");
+  const tw = (t, font) => { cv.font = font; return cv.measureText(t).width; };
+  const SANS = '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif', SERIF = '"Iowan Old Style", "Charter", "Palatino Linotype", Georgia, serif';
+  const F_LABEL = "12px " + SANS, F_COND = "italic 11.5px " + SERIF, F_BRANCH = "bold 11.5px " + SERIF, F_LLM = "11px " + SANS;
+  const wrap = (text, font, width, maxLines) => {
+    const words = text.split(/\s+/), lines = []; let line = "";
+    for (const w of words) { const t = line ? line + " " + w : w; if (tw(t, font) > width && line) { lines.push(line); line = w; } else line = t; }
+    if (line) lines.push(line);
+    if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, "") + " …"; }
+    while (lines[lines.length - 1] && tw(lines[lines.length - 1], font) > width && lines[lines.length - 1].length > 4) lines[lines.length - 1] = lines[lines.length - 1].replace(/.\s?…?$/, "") + "…";
+    return lines;
+  };
+
+  // ---------------------------------------------------------------- per-behavior context (source text + references)
+  const CTX = {};
+  const ctx = (fqn) => CTX[fqn] ||= (() => {
+    const rec = SD.E[fqn].layers.fsl, steps = {}, refs = {};
+    for (const s of rec.steps) { steps[s.n] = s.text; for (const x of s.sub || []) steps[s.n + x.n] = x.text; }
+    for (const r of SD.out[fqn] || []) if (r.layer === "fsl" && r.step) (refs[r.step] ||= []).push(r.target);
+    return { rec, text: norm(rec.text), steps, refs, owner: SD.E[fqn].owner };
+  })();
+  // A quote may be shortened by the LLM ("a ... b"): each part is matched on its own.
+  // Dots that are in the sysdef's own text ("Reconnecting... n/max") are not an elision.
+  const qparts = (c, quote) => c.text.includes(norm(quote)) ? [norm(quote)] : String(quote).split(/\s*\.\.\.\s*|\s*…\s*/).map(norm).filter(Boolean);
+  // Really shortened = some text of the step lies between two parts (not just a YAML line wrap).
+  const shortened = (c, m) => {
+    const parts = qparts(c, m.quote); if (parts.length < 2) return false;
+    const t = norm(c.steps[String(m.step)] || ""); let at = 0;
+    for (let k = 0; k < parts.length; k++) { const i = t.indexOf(parts[k], at); if (i < 0) return true; if (k && t.slice(at, i).trim()) return true; at = i + parts[k].length; }
+    return false;
+  };
+
+  // ---------------------------------------------------------------- what is backed by the text (all computed)
+  const isOwner = (it, p) => !!p.entity && p.entity === SD.E[it.behavior].owner;
+  const unquoted = (it, p) => !!p.entity && !isOwner(it, p) && !p.basis;       // mapped to an entity with no quote behind the mapping
+  const unnamed = (it, p) => !p.words && !isOwner(it, p);                      // a party the steps have no words for
+  // The names an entity can go by in prose: ContextManager → "contextmanager", "context manager", "context-manager".
+  const NAMEV = {};
+  const nameRe = (fqn) => NAMEV[fqn] ||= (() => {
+    const n = SD.E[fqn].name, sp = n.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
+    const v = [...new Set([n.toLowerCase(), sp, sp.replace(/ /g, "-"), sp.replace(/ /g, "")])].map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp("(^|[^a-z0-9])(" + v.join("|") + ")s?($|[^a-z0-9])");
+  })();
+  // Mechanical check: does the cited step's own text name this party? By its words, by its entity's
+  // name, or by a reference to the entity, to something inside it, or to a unit that contains it.
+  // The owning unit is the default actor of its own steps and counts as named.
+  const namedInStep = (it, p, step) => {
+    if (isOwner(it, p)) return true;
+    const c = ctx(it.behavior), T = c.steps[String(step)] || "";
+    if (p.words && norm(T).includes(norm(p.words))) return true;
+    if (!p.entity) return false;
+    if (nameRe(p.entity).test(T.toLowerCase())) return true;
+    return (c.refs[String(step)] || []).some((t) => {
+      const u = SD.unitOf(t) || t;   // a reference to a behavior or data entry names the unit that owns it
+      return t === p.entity || t.startsWith(p.entity + ".") || (u !== SD.root && (u === p.entity || p.entity.startsWith(u + ".")));
+    });
+  };
+  const PID = new Map();
+  const pOf = (it, id) => { let m = PID.get(it); if (!m) PID.set(it, m = Object.fromEntries(it.participants.map((p) => [p.id, p]))); return m[id]; };
+  // For each end of an arrow: why it is not "stated", if it is not. llm = the LLM's own flag; mech = the check above.
+  const ends = (it, m) => m._ends ||= {
+    from: { llm: m.from_stated === false, mech: !namedInStep(it, pOf(it, m.from), m.step) },
+    to: { llm: m.to_stated === false, mech: !namedInStep(it, pOf(it, m.to), m.step) },
+  };
+  const endOff = (e) => e.llm || e.mech;
+  const arrowOff = (it, m) => endOff(ends(it, m).from) || endOff(ends(it, m).to);
+  // Frame labels and branch names: verbatim in the behavior's text, or the LLM's own words?
+  const verb = (it, label) => !!label && ctx(it.behavior).text.includes(norm(label));
+  const frameLabels = (it) => {
+    const seen = new Map();
+    for (const m of it.messages) for (const f of m.frames || []) { if (f.label) seen.set("L" + f.id, f.label); if (f.type === "alt" && f.branch) seen.set("B" + f.id + "|" + f.branch, f.branch); }
+    const all = [...seen.values()];
+    return { n: all.length, llm: all.filter((l) => !verb(it, l)).length };
+  };
+  const tally = (items) => {
+    const t = { arrows: 0, self: 0, off: 0, offLlm: 0, unquoted: 0, unnamed: 0, noEntity: 0, parties: 0, labels: 0, labelsLlm: 0 };
+    for (const it of items) {
+      t.arrows += it.messages.length; t.parties += it.participants.length;
+      for (const m of it.messages) { t.self += m.from === m.to; t.off += arrowOff(it, m); t.offLlm += m.from_stated === false || m.to_stated === false; }
+      for (const p of it.participants) { t.unquoted += unquoted(it, p); t.unnamed += unnamed(it, p); t.noEntity += !p.entity; }
+      const fl = frameLabels(it); t.labels += fl.n; t.labelsLlm += fl.llm;
+    }
+    return t;
+  };
+  const T1 = {}; const tallyOf = (it) => T1[it.behavior] ||= tally([it]);
+  const DIAS = D.items.filter(hasDia), ALL = tally(DIAS);
+  const noSteps = Object.values(SD.E).filter((e) => e.layers.fsl?.kind === "behavior" && !e.layers.fsl.steps?.length).length;
+  const pl = (n, one, many) => `<b>${n}</b> ${n === 1 ? one : many}`;
+
+  let cur = null, sort = "exch", pin = null;   // pin: {kind:"msg", i} | {kind:"step", n} | {kind:"party", id} | null
+  let msgs = [], order = [], C = null;
+  let dense = store.get("dense", "compact"), fit = store.get("fit", "0") === "1";
+
+  // ---------------------------------------------------------------- list
+  const exch = (it) => it.messages.length - tallyOf(it).self;                  // arrows between two different parties
+  const sorters = {
+    parties: (a, b) => b.participants.length - a.participants.length || b.messages.length - a.messages.length || a.behavior.localeCompare(b.behavior),
+    exch: (a, b) => exch(b) - exch(a) || b.participants.length - a.participants.length || a.behavior.localeCompare(b.behavior),
+  };
+  // Why a row matched the filter, when it is not the name itself.
+  const hl = (s, q) => { const i = s.toLowerCase().indexOf(q); return i < 0 ? esc(s) : esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + q.length)) + "</mark>" + esc(s.slice(i + q.length)); };
+  const match = (it, q) => {
+    if (!q) return { why: "" };
+    if (it.behavior.toLowerCase().includes(q)) return { why: "" };
+    for (const p of it.participants) for (const s of [p.entity ? SD.short(p.entity) : "", p.words || ""]) if (s.toLowerCase().includes(q)) return { why: "party: " + hl(plain(s), q) };
+    const text = plain(ctx(it.behavior).rec.text).replace(/\s+/g, " "), i = text.toLowerCase().indexOf(q);
+    if (i >= 0) { const a = Math.max(0, i - 14); return { why: "steps: " + (a ? "…" : "") + hl(text.slice(a, i + q.length + 22), q) + "…" }; }
+    if (it.summary.toLowerCase().includes(q)) return { why: 'LLM summary' };
+    return null;
+  };
+  const rowHtml = (it, why) => {
+    const e = SD.E[it.behavior], own = SD.short(e.owner), t = hasDia(it) ? tallyOf(it) : null;
+    const weak = t && t.self * 2 >= t.arrows;
+    const ct = t ? `<b>${it.participants.length}</b> parties · <b>${t.arrows}</b> arrows${t.self ? ` · <span class="${weak ? "weak" : ""}" title="${t.self} of ${t.arrows} arrows are self-arrows (a party acting on itself)${weak ? ": half or more, so the picture adds little to the prose" : ""}">${t.self} self${weak ? " — mostly self-arrows" : ""}</span>` : ""}` : "no diagram: one party";
+    return `<div class="row ${t ? "" : "none"} ${it.behavior === cur ? "cur" : ""}" data-b="${esc(it.behavior)}" title="${esc(it.behavior)}"><span class="dot" style="--sub:${SD.color(it.behavior)}"></span><span class="nm"><span class="own">${esc(own)}.</span>${esc(e.name)}</span><span class="ct">${ct}</span>${why ? `<span class="why">${why}</span>` : ""}</div>`;
+  };
+  const drawList = () => {
+    const q = document.getElementById("q").value.trim().toLowerCase();
+    const hits = D.items.map((it) => ({ it, m: match(it, q) })).filter((x) => x.m).sort((a, b) => sorters[sort === "sub" ? "exch" : sort](a.it, b.it));
+    let h = "";
+    if (sort !== "sub") h = hits.map((x) => rowHtml(x.it, x.m.why)).join("");
+    else for (const s of SD.subsystems()) {
+      const g = hits.filter((x) => SD.subsystem(x.it.behavior) === s);
+      if (g.length) h += `<div class="grp"><span class="dot" style="--sub:${SD.color("Codex." + s)}"></span>${esc(s)}<span class="n">${g.length}</span></div>` + g.map((x) => rowHtml(x.it, x.m.why)).join("");
+    }
+    h ||= '<div class="empty" style="padding:10px">No behaviors match.</div>';
+    h += `<div class="listfoot">
+      <p>${SD.label("computed")} ${D.items.length} behaviors with numbered steps; ${DIAS.length} have a diagram. ${noSteps} more have no numbered steps and are not listed. The filter matches names, parties and step text.</p>
+      <p>${SD.label("computed")} “self” = arrows from a party to itself. Where half or more of the arrows are self-arrows the row says “mostly self-arrows”: the picture adds little there. “Most exchanges” orders by arrows between two different parties.</p>
+      <p>${SD.label("computed")} Whole model, ${DIAS.length} diagrams: ${pl(ALL.arrows, "arrow", "arrows")}, <b>${ALL.self}</b> self; <b>${ALL.off}</b> where the step does not name who sends or receives (the LLM itself flagged ${ALL.offLlm}); <b>${ALL.parties}</b> parties: ${ALL.noEntity} with no entity, ${ALL.unnamed} the steps never name, ${ALL.unquoted} mapped without a quote; <b>${ALL.labelsLlm}</b> of ${ALL.labels} frame labels are the LLM's words, not the text's.</p>
+      ${SD.provenance(D)}</div>`;
+    document.getElementById("rows").innerHTML = h;
+  };
+
+  // ---------------------------------------------------------------- frames
+  // Each message lists its enclosing frames, outermost first. Walking the messages in order
+  // with a stack of open frames gives the nesting; an `alt` frame gets one compartment per branch.
+  const frameTree = (messages) => {
+    const root = { items: [] }, stack = [];
+    messages.forEach((m, i) => {
+      const fr = m.frames || []; let k = 0;
+      while (k < stack.length && k < fr.length && stack[k].node.id === fr[k].id) {
+        const s = stack[k];
+        if (s.node.type === "alt" && (fr[k].branch || "") !== s.comp.branch) {   // same alt, next alternative
+          stack.length = k + 1; s.comp = { branch: fr[k].branch || "", items: [] }; s.node.comps.push(s.comp); k++; break;
+        }
+        k++;
+      }
+      stack.length = Math.min(stack.length, k);
+      for (let j = k; j < fr.length; j++) {
+        const comp = { branch: fr[j].branch || "", items: [] }, node = { id: fr[j].id, type: fr[j].type, label: fr[j].label || "", comps: [comp] };
+        (stack.length ? stack[stack.length - 1].comp.items : root.items).push({ frame: node });
+        stack.push({ node, comp });
+      }
+      (stack.length ? stack[stack.length - 1].comp.items : root.items).push({ msg: i });
+    });
+    return root;
+  };
+
+  // ---------------------------------------------------------------- diagram
+  let DW = 0, DH = 0;
+  const buildDiagram = (it, avail) => {
+    const compact = dense === "compact";
+    order = [];                                    // lifelines in order of first appearance
+    for (const m of it.messages) for (const id of [m.from, m.to]) if (!order.includes(id)) order.push(id);
+    const n = order.length, colW = Math.max(84, Math.min(230, Math.floor((avail - 28) / n)));
+    const padL = 6, W = Math.max(padL + colW * n + 20, avail - 2);
+    const X = Object.fromEntries(order.map((id, i) => [id, padL + colW * (i + 0.5)]));
+
+    const heads = order.map((id) => {
+      const p = pOf(it, id), left = X[id] - (colW - 6) / 2, st = `left:${left}px;width:${colW - 6}px`;
+      if (p.entity) {
+        // lead with the entity's own name (checked against the model); the LLM's label is secondary and marked
+        const un = unnamed(it, p);
+        const mark = isOwner(it, p) ? '<span class="pm">owning unit</span>' : un ? '<span class="pm w">not named in the steps</span>' : p.basis ? "" : '<span class="pm w">mapping not quoted</span>';
+        return `<div class="party ${un ? "unnamed" : ""}" data-p="${esc(id)}" style="${st};--sub:${SD.color(p.entity)}" title="${esc(p.entity)}${un ? " — the steps have no words for this party; the mapping is the LLM's reading" : ""}"><span class="pl">${esc(SD.E[p.entity].name).replace(/([a-z0-9])([A-Z])/g, "$1<wbr>$2")}</span><span class="pf"><i class="lm">LLM</i> ${esc(p.label)}</span>${mark}</div>`;
+      }
+      return `<div class="party unres" data-p="${esc(id)}" style="${st}" title="The sysdef has no entity for this party, so it has no name here.">${p.words ? `<span class="pl">“${esc(p.words)}”</span><span class="pm w">no entity</span>` : `<span class="pl">not named in the steps</span><span class="pm w">no entity</span>`}</div>`;
+    }).join("");
+
+    let y = compact ? 8 : 14, frames = "", ftexts = "", arrows = "";
+    const badge = (x, yy, step) => { const w = Math.max(17, tw(step, "700 10.5px sans-serif") + 9); return { w, svg: `<rect class="bd" x="${x}" y="${yy - 11}" width="${w}" height="15" rx="7.5"/><text class="bt" x="${x + w / 2}" y="${yy}">${esc(step)}</text>` }; };
+    const drawMsg = (i) => {
+      const m = it.messages[i], x1 = X[m.from], x2 = X[m.to], lw = tw(m.label, F_LABEL), e = ends(it, m), nf = endOff(e.from), nt = endOff(e.to);
+      const b = badge(0, 0, String(m.step)), total = b.w + 5 + lw;
+      let body;
+      if (m.from === m.to) {
+        const lh = compact ? 11 : 18, lwid = compact ? 20 : 28;
+        y += compact ? 18 : 26;
+        let lx = x1 + lwid + 8; if (lx + total > W - 6) lx = Math.max(6, x1 - 10 - total);
+        const cy = y - 8 + lh / 2;
+        body = `<path class="hit" d="M${x1},${y - 8} h${lwid} v${lh} h-${lwid}"/><path class="ln ${nf || nt ? "ns" : ""}" d="M${x1},${y - 8} h${lwid} v${lh} h-${lwid - 6}"/><polygon class="hd ${nf || nt ? "hollow" : ""}" points="${x1 + 1},${y - 8 + lh} ${x1 + 9},${y - 12 + lh} ${x1 + 9},${y - 4 + lh}"/><rect x="${lx - 3}" y="${cy - 10}" width="${total + 6}" height="20" fill="transparent"/>${badge(lx, cy + 4, String(m.step)).svg}<text class="tx" x="${lx + b.w + 5}" y="${cy + 4.5}">${esc(m.label)}</text>`;
+        y += compact ? 10 : 20;
+      } else {
+        y += compact ? 22 : 34;
+        const dir = x2 > x1 ? 1 : -1, mid = (x1 + x2) / 2, span = Math.abs(x2 - x1);
+        // a label longer than its arrow starts at the sender and runs past the receiver, never back past the sender
+        let lx = total <= span - 8 ? mid - total / 2 : dir > 0 ? x1 + 5 : x1 - 5 - total;
+        lx = Math.max(6, Math.min(W - total - 6, lx));
+        // an end the step does not name: its half of the line is dashed, and the head (receiver) or origin ring (sender) is hollow
+        body = `<line class="hit" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/><line class="ln ${nf ? "ns" : ""}" x1="${x1 + (nf ? dir * 4 : 0)}" y1="${y}" x2="${mid}" y2="${y}"/><line class="ln ${nt ? "ns" : ""}" x1="${mid}" y1="${y}" x2="${x2 - dir * 8}" y2="${y}"/>${nf ? `<circle class="og" cx="${x1}" cy="${y}" r="4"/>` : ""}<polygon class="hd ${nt ? "hollow" : ""}" points="${x2 - dir},${y} ${x2 - dir * 10},${y - 4.5} ${x2 - dir * 10},${y + 4.5}"/><rect x="${lx - 3}" y="${y - 20}" width="${total + 6}" height="18" fill="transparent"/>${badge(lx, y - (compact ? 6 : 8), String(m.step)).svg}<text class="tx" x="${lx + b.w + 5}" y="${y - (compact ? 5 : 7)}">${esc(m.label)}</text>`;
+        y += compact ? 4 : 10;
+      }
+      arrows += `<g class="msg" data-i="${i}">${body}</g>`;
+    };
+    // One line of frame text: verbatim words are quoted serif; the LLM's own words are sans, unquoted, marked.
+    const labelSvg = (cls, text, x, yy, width, maxLines) => {
+      const v = verb(it, text), font = v ? (cls === "fb" ? F_BRANCH : F_COND) : F_LLM, mk = v ? 0 : 24;
+      const shown = cls === "fb" ? (v ? "[" + plain(text) + "]" : plain(text)) : v ? "“" + plain(text) + "”" : plain(text);
+      const lines = wrap(shown, font, width - mk, maxLines);
+      const svg = (v ? "" : `<text class="fm" x="${x}" y="${yy}">LLM</text>`) + lines.map((l, k) => `<text class="${cls} ${v ? "" : "llm"}" x="${x + mk}" y="${yy + k * 15}">${esc(l)}</text>`).join("");
+      return { svg, lines: lines.length };
+    };
+    const drawItems = (items, depth) => {
+      for (const item of items) {
+        if (item.msg !== undefined) { drawMsg(item.msg); continue; }
+        if (compact) y += 7;
+        const f = item.frame, inset = 4 + depth * (compact ? 5 : 7), top = y, slot = frames.length, t = f.type, tagW = t === "loop" ? 40 : 32;
+        let ft = `<text class="ft" x="${inset + 8}" y="${top + (compact ? 4 : 15)}">${esc(t.toUpperCase())}</text>`;
+        if (compact) {   // label sits on the frame's top border, one line
+          if (f.label) ft += labelSvg("fc", f.label, inset + 8 + tagW, top + 4, W - 2 * inset - 60, 1).svg;
+          y += 12;
+        } else {
+          const l = f.label ? labelSvg("fc", f.label, inset + 8 + tagW, top + 15, W - 2 * inset - 70, 2) : { svg: "", lines: 1 };
+          ft += l.svg; y += 8 + l.lines * 15;
+        }
+        let divs = "";
+        f.comps.forEach((c, ci) => {
+          if (ci) { y += compact ? 5 : 8; divs += `<line class="div" x1="${inset}" y1="${y}" x2="${W - inset}" y2="${y}"/>`; y += compact ? 2 : 4; }
+          if (t === "alt" && c.branch) {   // one labelled compartment per alternative
+            const bl = labelSvg("fb", c.branch, inset + 10, y + 12, W - 2 * inset - 30, compact ? 1 : 2);
+            ft += bl.svg; y += (compact ? 0 : 4) + bl.lines * (compact ? 13 : 15);
+          }
+          drawItems(c.items, depth + 1);
+        });
+        y += compact ? 6 : 8;
+        ftexts += `<g class="ftext ${esc(t)}">${ft}</g>`;
+        const box = `<g class="frame ${esc(t)}"><rect class="box" x="${inset}" y="${top}" width="${W - 2 * inset}" height="${y - top}"/>${divs}<title>${esc(t)}: ${esc(f.label)}</title></g>`;
+        frames = frames.slice(0, slot) + box + frames.slice(slot);   // outer frames are painted first
+        y += compact ? 7 : 10;
+      }
+    };
+    drawItems(frameTree(it.messages).items, 0);
+    const H = y + (compact ? 14 : 26);
+    DW = W; DH = H + 67;
+    const lifes = order.map((id) => `<line class="life ${pOf(it, id).entity ? "" : "unres"}" x1="${X[id]}" y1="0" x2="${X[id]}" y2="${H}"/>`).join("");
+    return `<div class="zw" id="zw" style="width:${W}px"><div class="heads" style="width:${W}px">${heads}</div><svg class="seq" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${frames}${lifes}<g id="ftexts">${ftexts}</g>${arrows}</svg></div>`;
+  };
+  // "fit to screen": scale the whole diagram (headers included) to the pane
+  const applyFit = () => {
+    const dia = document.getElementById("dia"), zw = document.getElementById("zw"); if (!dia || !zw) return;
+    const z = fit ? Math.min(1, (dia.clientWidth - 2) / DW, (dia.clientHeight - 2) / DH) : 1;
+    zw.style.zoom = z; zw.dataset.z = z;
+    const pill = document.getElementById("fitp"); if (pill) { pill.classList.toggle("on", fit); pill.textContent = fit ? `fit to screen · ${Math.round(z * 100)}%` : "fit to screen"; }
+  };
+  // frame labels stay at the left edge of the pane when the diagram is scrolled sideways
+  const pinLabels = () => { const dia = document.getElementById("dia"), g = document.getElementById("ftexts"); if (dia && g) g.setAttribute("transform", `translate(${dia.scrollLeft / (+document.getElementById("zw").dataset.z || 1)},0)`); };
+
+  // ---------------------------------------------------------------- evidence
+  const stepLi = (n) => document.querySelector(`.side ol.steps li[data-step="${CSS.escape(n)}"]`);
+  // Mark the verbatim quote inside the step's rendered text (no DOM changes: CSS highlight).
+  const markQuotes = (list) => {
+    if (!window.Highlight || !CSS.highlights) return;
+    const ranges = [];
+    for (const m of list) {
+      const li = stepLi(String(m.step)); if (!li) continue;
+      const chars = []; let prevSpace = true;      // normalized text → (node, offset)
+      const walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (t.parentElement.closest(".sx") || t.parentElement.closest("li[data-step]") !== li) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+      for (let t = walk.nextNode(); t; t = walk.nextNode()) for (let k = 0; k < t.data.length; k++) {
+        const c = t.data[k], sp = /\s/.test(c);
+        if ((sp && prevSpace) || c === "[" || c === "]" || c === "`") continue;
+        chars.push({ c: sp ? " " : c.toLowerCase(), t, k }); prevSpace = sp;
+      }
+      const hay = chars.map((x) => x.c).join(""); let from = 0;
+      for (const part of qparts(C, m.quote)) {
+        const at = hay.indexOf(part, from); if (at < 0) break;
+        const a = chars[at], b = chars[at + part.length - 1], r = new Range();
+        r.setStart(a.t, a.k); r.setEnd(b.t, b.k + 1); ranges.push(r); from = at + part.length;
+      }
+    }
+    CSS.highlights.set("p4q", new Highlight(...ranges));
+  };
+  const partyOf = (id) => pOf(BY[cur], id);
+  const pname = (p) => p.entity ? SD.E[p.entity].name : p.words ? "“" + p.words + "”" : "a party the steps do not name";
+  const party = (id, off) => { const p = partyOf(id); return `<span class="p${p.entity ? "" : " u"}${off ? " ns" : ""}">${esc(pname(p))}</span>`; };
+  // Where to read on: behaviors with a diagram that a step references, or that a referenced unit owns. Mechanical, from model.refs.
+  const diagramsOf = (unit) => (SD.rec(unit)?.behavior || []).filter((b) => BY[b] && hasDia(BY[b]) && b !== cur);
+  const goLink = (b) => `<a class="go" href="#${esc(b)}" style="--sub:${SD.color(b)}" title="${esc(BY[b].summary)}">${esc(SD.short(b))} →</a>`;
+  const nextHtml = (steps) => {
+    const direct = [], viaUnit = [];
+    for (const s of steps) for (const t of C.refs[s] || []) {
+      if (BY[t] && hasDia(BY[t]) && t !== cur) { if (!direct.includes(t)) direct.push(t); }
+      else if (SD.E[t]?.kind === "unit" && !viaUnit.includes(t) && diagramsOf(t).length) viaUnit.push(t);
+    }
+    if (!direct.length && !viaUnit.length) return "";
+    let h = `<div class="next">${SD.label("computed")} `;
+    if (direct.length) h += `step ${steps.map(esc).join(", ")} references ${direct.length > 1 ? "behaviors" : "a behavior"} with a diagram — open its diagram: ${direct.map(goLink).join("")}`;
+    for (const u of viaUnit) h += `<div>${direct.length ? "" : `step ${steps.map(esc).join(", ")} `}references ${SD.refChip(u)}; its diagrams: ${diagramsOf(u).map(goLink).join("")}</div>`;
+    return h + "</div>";
+  };
+  const frameLine = (f) => {
+    const lab = (t) => verb(BY[cur], t) ? `<span class="v">“${SD.inline(t)}”</span> ${SD.label("source", "verbatim")}` : `${esc(plain(t))} <i class="lm">LLM's words</i>`;
+    return `<div class="cond">${SD.label("llm", f.type)} ${f.label ? lab(f.label) : ""}${f.branch ? ` · branch ${lab(f.branch)}` : ""}</div>`;
+  };
+  const evOne = (m) => {
+    const e = ends(BY[cur], m), notes = [];
+    for (const [k, role, verbS] of [["from", "sender", "sends"], ["to", "receiver", "receives"]]) {
+      if (m.from === m.to && k === "to") { if (e.to.llm && !e.from.llm) notes.push(`${SD.label("llm")} the LLM marks who does this as its own reading of these words.`); continue; }
+      const p = partyOf(m[k]);
+      if (e[k].mech) notes.push(`${SD.label("computed")} ${role} ${esc(pname(p))} is not named in this step (computed): the step's text has no words, entity name or reference for it.`);
+      if (e[k].llm) notes.push(`${SD.label("llm")} ${role} not stated in the step: who ${verbS} is the LLM's reading of these words.`);
+    }
+    return `<div class="one"><div class="who"><span class="sb">${esc(m.step)}</span>${party(m.from, endOff(e.from))}<span class="arrow">${m.from === m.to ? "↻ itself" : "→"}</span>${m.from === m.to ? "" : party(m.to, endOff(e.to))}</div>
+    <div class="lab">${SD.label("llm", "LLM label")} ${esc(m.label)}</div>
+    ${(m.frames || []).map(frameLine).join("")}
+    <div class="quote src">“${SD.inline(m.quote)}” ${SD.label("source", "verbatim")}</div>
+    ${notes.map((x) => `<div class="warn">${x}</div>`).join("")}
+    ${shortened(C, m) ? `<div class="warn">${SD.label("computed")} the LLM shortened this quote with “...”; the words on each side are verbatim in this step.</div>` : ""}</div>`;
+  };
+  // What stands behind a lifeline: the words the steps use for it and, for a mapped entity, the quote that justifies the mapping.
+  const evParty = (p, n) => {
+    const it = BY[cur];
+    let h = `<div class="one"><div class="who"><span class="p${p.entity ? "" : " u"}">${esc(pname(p))}</span>${p.entity ? SD.refChip(p.entity) : ""}<span class="arrow">${n} arrow${n === 1 ? "" : "s"}</span></div>`;
+    h += `<div class="pline">${SD.label("llm", "LLM label")} ${esc(p.label)}</div>`;
+    h += `<div class="pline">${SD.label("source", "the steps' words")} ${p.words ? `<span class="prose small" style="display:inline">“${SD.inline(p.words)}”</span>` : `<i class="muted">none — the steps do not name this party</i>`}</div>`;
+    if (!p.entity) h += `<div class="warn">${SD.label("llm")} the LLM found no unit or actor in the sysdef for this party${p.words ? "" : `; the name “${esc(p.label)}” is the LLM's, not the sysdef's`}.</div>`;
+    else if (isOwner(it, p)) h += `<div class="pline muted">${SD.label("computed")} this is the unit that owns the behavior, the default actor of its own steps; no quote is needed.</div>`;
+    else if (p.basis) h += `<div class="pline">${SD.label("llm", "why this entity")}</div>${SD.quote(p.basis)}`;
+    else h += `<div class="warn">${SD.label("computed")} mapping not quoted: no passage of the sysdef was given (or survived the quote check) for reading these words as ${esc(SD.short(p.entity))}.</div>`;
+    if (p.entity && SD.E[p.entity].kind === "unit") { const ds = diagramsOf(p.entity); if (ds.length) h += `<div class="next">${SD.label("computed")} open its diagram — behaviors of ${esc(SD.E[p.entity].name)} that have one: ${ds.map(goLink).join("")}</div>`; }
+    return h + "</div>";
+  };
+
+  const HINT = '<div class="hint">Hover or click an arrow to see the step and the exact words it was read from. Click a step to see its arrows. Hover or click a party to see why it is mapped to that entity.</div>';
+  const apply = (sel, scroll) => {
+    const svg = document.querySelector("svg.seq"); if (!svg) return;
+    document.querySelectorAll(".msg.on, .party.on").forEach((g) => g.classList.remove("on"));
+    document.querySelectorAll(".side li.hot").forEach((li) => li.classList.remove("hot"));
+    const ev = document.getElementById("ev");
+    let list = [];
+    if (sel?.kind === "msg") list = [msgs[sel.i]];
+    if (sel?.kind === "step") list = msgs.filter((m) => String(m.step) === sel.n || (/^\d+$/.test(sel.n) && String(m.step).replace(/[a-z]+$/, "") === sel.n));
+    if (sel?.kind === "party") list = msgs.filter((m) => m.from === sel.id || m.to === sel.id);
+    svg.classList.toggle("dim", !!sel);
+    for (const m of list) { svg.querySelector(`.msg[data-i="${m.i}"]`).classList.add("on"); if (sel.kind !== "party") stepLi(String(m.step))?.classList.add("hot"); }
+    if (sel?.kind === "step") stepLi(sel.n)?.classList.add("hot");
+    if (sel?.kind === "party") document.querySelector(`.party[data-p="${CSS.escape(sel.id)}"]`)?.classList.add("on");
+    markQuotes(sel?.kind === "party" ? [] : list);
+    if (!sel) ev.innerHTML = HINT;
+    else if (sel.kind === "party") ev.innerHTML = evParty(partyOf(sel.id), list.length);
+    else if (!list.length) ev.innerHTML = `<div class="hint"><span class="sb">${esc(sel.n)}</span> No interaction was extracted from this step: the diagram leaves it out.</div>` + nextHtml([sel.n]);
+    else ev.innerHTML = (sel.kind === "step" ? `<div class="hint"><span class="sb">${esc(sel.n)}</span> ${list.length} arrow${list.length > 1 ? "s" : ""} came from this step</div>` : "") + list.map(evOne).join("") + nextHtml([...new Set(list.map((m) => String(m.step)))]);
+    if (sel?.kind === "msg") stepLi(String(list[0].step))?.scrollIntoView({ block: "nearest" });
+    if (sel?.kind === "step") stepLi(sel.n)?.scrollIntoView({ block: "nearest" });
+    if (scroll && sel && sel.kind !== "msg" && list.length) svg.querySelector(`.msg[data-i="${list[0].i}"]`).scrollIntoView({ block: "nearest" });
+  };
+
+  // ---------------------------------------------------------------- one behavior
+  const AR = (a, b, c) => `<svg width="44" height="10">${a}${b}${c}</svg>`;
+  const LEGEND = `<span class="lg">${AR('<line x1="2" y1="5" x2="34" y2="5" stroke="#3a3a3f" stroke-width="1.4"/>', '<polygon points="42,5 33,1 33,9" fill="#3a3a3f"/>', "")}solid end = that party is named in the step</span><span class="lg">${AR('<line x1="2" y1="5" x2="20" y2="5" stroke="#3a3a3f" stroke-width="1.4"/><line x1="20" y1="5" x2="33" y2="5" stroke="#3a3a3f" stroke-width="1.4" stroke-dasharray="4 3"/>', '<polygon points="42,5 33,1 33,9" fill="#fff" stroke="#3a3a3f" stroke-width="1.3"/>', "")}hollow head = the step does not name the receiver</span><span class="lg">${AR('<circle cx="6" cy="5" r="3.5" fill="#fff" stroke="#3a3a3f" stroke-width="1.3"/>', '<line x1="10" y1="5" x2="22" y2="5" stroke="#3a3a3f" stroke-width="1.4" stroke-dasharray="4 3"/><line x1="22" y1="5" x2="34" y2="5" stroke="#3a3a3f" stroke-width="1.4"/>', '<polygon points="42,5 33,1 33,9" fill="#3a3a3f"/>')}ring = the step does not name the sender</span>`;
+  const resolve = (h) => BY[h] ? h : BY[SD.root + "." + h] ? SD.root + "." + h : null;   // the page displays the short form, so accept it
+  const show = (hash) => {
+    const main = document.getElementById("main");
+    let fqn = hash ? resolve(hash) : DEFAULT;
+    pin = null;
+    if (!fqn) {
+      cur = null; document.title = "P4 · no such behavior";
+      main.innerHTML = `<div class="wrap"><div class="nodia"><b>No such behavior:</b> <code>${esc(hash)}</code>. This page has the ${D.items.length} behaviors with numbered steps; pick one from the list, or <a href="#${esc(DEFAULT)}">open ${esc(SD.short(DEFAULT))}</a>.</div></div>`;
+      if (window.Highlight && CSS.highlights) CSS.highlights.delete("p4q");
+      return drawList();
+    }
+    cur = fqn;
+    const it = BY[fqn], e = SD.E[fqn]; C = ctx(fqn);
+    const rec = C.rec;
+    msgs = it.messages.map((m, i) => ({ ...m, i }));
+    const dia = hasDia(it);
+    const allSteps = Object.keys(C.steps);
+    const stepHas = (n) => msgs.some((m) => String(m.step) === n || String(m.step).replace(/[a-z]+$/, "") === n);
+    const silent = allSteps.filter((n) => !stepHas(n)).length;
+    let strip = "";
+    if (dia) {
+      const t = tallyOf(it), seen = store.get("legend-seen", "0") === "1";
+      const more = `${t.parties} parties: ${t.unnamed} the steps never name, ${t.unquoted} mapped to an entity without a quote. ${t.self} of ${t.arrows} arrows are self-arrows. Of the ${t.off} arrows with an unnamed end, the LLM itself flagged ${t.offLlm}; the rest fail the mechanical check (the step's text has no words, entity name or reference for that party). ${t.labelsLlm} of ${t.labels} frame labels are not in the behavior's text. ${silent} of ${allSteps.length} steps produced no arrow.${it.owner_is_party === false ? " The owning unit is not a party in this diagram." : ""}`;
+      strip = `<div class="strip"><span class="tl" title="${esc(more)}">${SD.label("computed")} ${pl(t.arrows, "arrow", "arrows")} · <b>${t.off}</b> where the step does not name who sends or receives · ${pl(t.noEntity, "party", "parties")} with no entity · ${pl(t.labelsLlm, "frame label", "frame labels")} in the LLM's words${silent ? ` · ${pl(silent, "step", "steps")} with no arrow` : ""}</span>
+        <span class="pill ${seen ? "" : "on"}" id="legp">legend</span><span class="pill ${dense === "compact" ? "on" : ""}" data-dense="compact">compact</span><span class="pill ${dense === "roomy" ? "on" : ""}" data-dense="roomy">roomy</span><span class="pill" id="fitp">fit to screen</span></div>
+        <div class="legend" id="legend" ${seen ? "hidden" : ""}>${SD.label("llm")} Parties, arrows, arrow labels and frames were read from the steps by an LLM; each arrow carries a step number and a verbatim quote from that step. ${LEGEND}<br>Header: the entity's own name, then the LLM's label <i class="lm">LLM</i>. Dashed top = mapped to an entity but never named in the steps; dashed box = no entity in the sysdef. Frame labels: “quoted serif” = words from the behavior's text; <i class="lm">LLM</i> sans = the LLM's own words. Click a header for the quote behind its mapping.</div>`;
+      store.set("legend-seen", "1");
+    }
+    main.innerHTML = `<div class="bhead">
+        <h1><span class="dot" style="--sub:${SD.color(fqn)}"></span>${SD.refChip(e.owner)}<span class="bn">${esc(e.name)}</span><span class="kind">behavior</span>${SD.cite({ fqn })}</h1>
+        <div class="sum">${SD.label("llm", "LLM summary")} ${esc(it.summary)}</div>
+      </div>
+      <div class="panes ${dia ? "" : "solo"}">
+        ${dia ? `<div class="col">${strip}<div class="dia" id="dia"></div></div>` : ""}
+        <div class="side">
+          ${dia ? '<div class="ev" id="ev"></div>' : `<div class="nodia">No diagram: the LLM found fewer than two parties in these steps, so there is no exchange to draw. The behavior's own text follows.</div>`}
+          <h3>The behavior's own steps ${SD.label("source")} ${SD.label("fsl")}</h3>
+          ${SD.stepsHtml(rec)}
+        </div>
+      </div>`;
+    if (dia) {
+      const el = document.getElementById("dia");
+      el.innerHTML = buildDiagram(it, el.clientWidth);
+      el.addEventListener("scroll", pinLabels);
+      applyFit();
+      // mark every step with how many arrows came from it (or that none did)
+      for (const n of allSteps) {
+        const li = stepLi(n); if (!li) continue;
+        const own = msgs.filter((m) => String(m.step) === n).length, kids = li.querySelector("ol");
+        const tag = document.createElement("span");
+        if (own) { tag.className = "sx has"; tag.textContent = own + (own > 1 ? " arrows" : " arrow"); }
+        else if (!stepHas(n)) { tag.className = "sx no"; tag.textContent = "no interaction extracted"; li.classList.add("nox"); }
+        else continue;
+        kids ? li.insertBefore(tag, kids) : li.appendChild(tag);
+      }
+      apply(null);
+    } else if (window.Highlight && CSS.highlights) CSS.highlights.delete("p4q");
+    document.title = "P4 · " + SD.short(fqn);
+    drawList();
+    document.querySelector(".row.cur")?.scrollIntoView({ block: "nearest" });
+  };
+
+  // ---------------------------------------------------------------- events
+  SD.wire();   // chips open the source panel
+  const main = document.getElementById("main");
+  const hoverSel = (t) => { const g = t.closest(".msg"); if (g) return { kind: "msg", i: +g.dataset.i }; const p = t.closest(".party"); return p ? { kind: "party", id: p.dataset.p } : null; };
+  main.addEventListener("mouseover", (ev) => { const s = hoverSel(ev.target); if (s) apply(s); });
+  main.addEventListener("mouseout", (ev) => { const g = ev.target.closest(".msg, .party"); if (g && !g.contains(ev.relatedTarget)) apply(pin); });
+  main.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref, a.go")) return;
+    if (ev.target.id === "legp") { const l = document.getElementById("legend"); l.hidden = !l.hidden; ev.target.classList.toggle("on", !l.hidden); if (fit) applyFit(); return; }
+    if (ev.target.id === "fitp") { fit = !fit; store.set("fit", fit ? "1" : "0"); applyFit(); pinLabels(); return; }
+    if (ev.target.dataset.dense) { dense = ev.target.dataset.dense; store.set("dense", dense); return show(cur); }
+    const same = (a, b) => a && b && a.kind === b.kind && a.i === b.i && a.id === b.id && a.n === b.n;
+    let s = hoverSel(ev.target);
+    const li = !s && ev.target.closest(".side ol.steps li[data-step]");
+    if (li && document.querySelector("svg.seq")) s = { kind: "step", n: li.dataset.step };
+    if (s) { pin = same(pin, s) ? null : s; return apply(pin, true); }
+    if (ev.target.closest("svg.seq")) { pin = null; apply(null); }
+  });
+  document.getElementById("rows").addEventListener("click", (ev) => { const r = ev.target.closest("[data-b]"); if (r) location.hash = r.dataset.b; });
+  document.querySelector(".sorts").addEventListener("click", (ev) => {
+    const p = ev.target.closest("[data-sort]"); if (!p) return;
+    sort = p.dataset.sort; document.querySelectorAll("[data-sort]").forEach((x) => x.classList.toggle("on", x === p)); drawList();
+    document.querySelector(".row.cur")?.scrollIntoView({ block: "center" });
+  });
+  const q = document.getElementById("q");
+  q.addEventListener("input", drawList);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== q) { ev.preventDefault(); q.focus(); } });
+  const hashNow = () => decodeURIComponent(location.hash.slice(1));
+  window.addEventListener("hashchange", () => show(hashNow()));
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => show(cur || hashNow()), 150); });
+  show(hashNow());
+})();
+</script>
+</body>
+</html>

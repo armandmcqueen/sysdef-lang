@@ -1,0 +1,18 @@
+component: Codex.Cloud
+description: >
+  Clients for OpenAI-hosted services beyond inference, all using the
+  ChatGPT login: running a thread on Codex Cloud instead of locally,
+  reading usage and rate limits and account settings, listing
+  connectors, finding registered remote environments, and tunnelling
+  SSH to a cloud environment.
+
+must:
+  no-blind-retries: >
+    An operation that changes something remotely is never retried
+    automatically; if its outcome is uncertain, the User is told so.
+  idempotent-input: >
+    Sending the same User message twice never makes it arrive twice.
+
+connects_to:
+  Codex.ChatGptBackend: Calls the hosted thread service and backend APIs.
+  Codex.Auth: Uses the ChatGPT login.

@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P17 · Replay</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: 244px minmax(0, 1fr) 314px; height: calc(100vh - 43px); }
+  .cap2 { font-size: 10.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+
+  /* ---- picker (left) ---- */
+  #picker { border-right: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 10px 8px 40px 10px; font-size: 13px; }
+  #picker .special { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; cursor: pointer; margin-bottom: 8px; }
+  #picker .special.cur { border-color: var(--accent); background: var(--accent-soft); }
+  #picker .special b { display: block; }
+  #picker .special .s { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  #stages { margin: 0 0 10px 2px; }
+  #stages .sh { margin: 8px 0 3px 4px; }
+  #stages .key { font-size: 10.5px; color: var(--muted); margin: 0 0 4px 4px; line-height: 1.7; }
+  #stages .key span { padding: 0 5px; margin-right: 3px; white-space: nowrap; }
+  .stg { display: grid; grid-template-columns: 14px 1fr; gap: 4px; padding: 1px 4px 1px 6px; margin: 2px 0; border-radius: 0 4px 4px 0; cursor: pointer; font-size: 12px; line-height: 1.4; border-left: 3px solid transparent; }
+  .stg:hover { background: var(--line-soft); }
+  .stg.cur { background: var(--accent-soft); font-weight: 600; }
+  .stg.done { color: var(--muted); }
+  .stg.off { color: var(--muted); } .stg.off .r { display: block; font-size: 10.5px; color: var(--warn); }
+  .stg .n { color: var(--faint); text-align: right; }
+  /* kind of evidence for a hand-off: solid = source link, dashed purple = LLM-read link, dotted = bridge */
+  .ev-source { border-left: 3px solid #1d1d1f !important; }
+  .ev-llm { border-left: 3px dashed var(--llm) !important; }
+  .ev-bridge { border-left: 3px dotted #8a8a8f !important; }
+  #picker .grp { margin-top: 10px; }
+  #picker .grp > .cap2 { display: flex; align-items: center; padding: 2px 0; }
+  .bh { padding: 3px 5px; border-radius: 5px; cursor: pointer; }
+  .bh:hover { background: var(--line-soft); }
+  .bh.cur { background: var(--accent-soft); }
+  .bh.zero { opacity: 0.5; }
+  .bh .nm { font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+  .bh .m { font-size: 10.5px; color: var(--faint); }
+  .bh .m .u { color: var(--warn); }
+
+  /* ---- center ---- */
+  #center { display: grid; grid-template-rows: auto minmax(0, 1fr) 196px auto; min-width: 0; }
+  #title { padding: 6px 16px 5px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: baseline; white-space: nowrap; overflow: hidden; }
+  #title .t { font-weight: 650; font-size: 14.5px; }
+  #title .note { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  #stagewrap { padding: 12px 14px 6px; min-height: 0; }
+  #stage { position: relative; width: 100%; height: 100%; }
+  #stage svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 4; }
+  .zone { position: absolute; font-size: 9.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--faint); white-space: nowrap; z-index: 2; }
+  .boundary { position: absolute; border: 1.5px solid #c9c4b6; border-radius: 12px; background: #f6f4ee; z-index: 0; }
+  .frame { position: absolute; border: 1.5px solid var(--sub); border-radius: 9px; background: color-mix(in srgb, var(--sub) 6%, #fff); z-index: 0; opacity: 0; }
+  .frame.on { opacity: 1; }
+  .bx { position: absolute; z-index: 2; background: var(--panel); border: 1px solid #d9d5c9; border-left: 4px solid var(--sub, #999); border-radius: 6px; padding: 2px 6px; overflow: hidden; cursor: pointer; color: #8b8b90;
+        transition: background 150ms, box-shadow 150ms; display: flex; flex-direction: column; justify-content: center; }
+  .bx .n { font-family: var(--mono); font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+  .bx .sub { font-family: var(--mono); font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+  .bx.ext, .bx.actor { border-left-color: #8a8a8f; background: #f4f3f0; }
+  .bx.ext .n { font-size: 10.5px; }
+  .bx.actor { border-radius: 14px; }
+  .bx.hdr { padding: 0 7px; border-color: var(--sub); }
+  .bx.unit .n { font-size: 10.5px; }
+  .bx.unit.tall .n { white-space: normal; overflow-wrap: break-word; line-height: 1.15; }
+  .bx.part { color: var(--ink); border-color: #a9a69b; border-left-color: var(--sub, #999); }
+  .bx.seen { color: var(--ink); background: color-mix(in srgb, var(--sub, #777) 16%, #fff); border-color: color-mix(in srgb, var(--sub, #777) 55%, #fff); border-left-color: var(--sub, #777); }
+  .bx.here { outline: 2px solid var(--ink); outline-offset: 1px; color: var(--ink); }
+  .bx.lit { color: var(--ink); background: color-mix(in srgb, var(--sub, #777) 30%, #fff); border-color: var(--sub, #555); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sub, #777) 35%, transparent), 0 3px 12px rgba(0,0,0,0.16); z-index: 3; }
+  .bx.lit.unstated { border-style: dashed; border-width: 2px; }
+  .bx.lit.ghost { background: color-mix(in srgb, var(--sub, #777) 9%, #fff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sub, #777) 20%, transparent); border-style: dotted; }
+  .bx.self { animation: pulse 600ms ease-out 1; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sub, #777) 70%, transparent); } 100% { box-shadow: 0 0 0 16px transparent; } }
+  /* role tags sit outside the box, so they never cover its name */
+  .tag { position: absolute; z-index: 5; font-size: 9.5px; font-weight: 750; letter-spacing: 0.05em; text-transform: uppercase; background: var(--ink); color: #fff; border-radius: 3px; padding: 0 5px; line-height: 13px; white-space: nowrap; pointer-events: none; display: none; }
+  .tag.q { background: #fff; color: var(--warn); border: 1px dashed var(--warn); line-height: 11px; }
+  /* parties the prose names but the sysdef has no entity for */
+  .bx.unres { --sub: #b4530a; border: 1.5px dashed #c98a4b; background: #fffaf3; color: var(--ink); justify-content: flex-start; padding: 2px 8px; }
+  .bx.unres .n { font-family: var(--sans); font-size: 12px; white-space: nowrap; }
+  .bx.unres .n i { font-weight: 400; font-size: 10.5px; color: var(--warn); }
+  .bx.unres .w { font-family: var(--serif); font-style: italic; font-size: 11.5px; line-height: 1.25; color: #5a4a3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lanebg { position: absolute; border: 1px dashed #e0c9ad; border-radius: 10px; background: #fffdf8; z-index: 0; }
+  .lanenone { position: absolute; font-size: 12px; color: var(--faint); font-style: italic; z-index: 2; }
+  /* the between-stages banner sits in the boundary's top strip, where it covers no box */
+  .banner { position: absolute; z-index: 6; background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 7px; padding: 0 10px; height: 23px; pointer-events: none; display: flex; align-items: baseline; gap: 9px; white-space: nowrap; overflow: hidden; line-height: 19px; }
+  .banner .k { font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .banner .s { font-size: 13.5px; font-weight: 700; }
+  .banner .b { font-size: 11.5px; color: #333; overflow: hidden; text-overflow: ellipsis; }
+  .banner.ev-source { border: 2px solid #1d1d1f !important; }
+  .banner.ev-llm { border: 2px dashed var(--llm) !important; background: var(--llm-soft); }
+  .banner.ev-bridge { border: 2px dotted #6b6b70 !important; background: #f3f2ee; }
+  .banner.card { border: 2px solid #c98a4b; background: var(--warn-soft); }
+
+  /* ---- caption ---- */
+  #caption { border-top: 1px solid var(--line); background: var(--panel); padding: 6px 18px 6px; overflow: auto; }
+  #caption .row1 { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  #caption .stepno { font-weight: 700; color: var(--accent); font-size: 13px; }
+  .party { display: inline-flex; align-items: center; font-weight: 600; color: var(--ink); }
+  .party .en { font-family: var(--mono); font-weight: 400; font-size: 11px; color: var(--muted); margin-left: 5px; }
+  .party.un { border-bottom: 1.5px dashed #c98a4b; }
+  #caption .lab { font-size: 17px; font-weight: 650; margin: 2px 0 1px; letter-spacing: -0.005em; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  #caption .quote { font-size: 15.5px; line-height: 1.4; color: #222; margin-top: 3px; }
+  #caption .gap { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  #caption .gap .prose { font-size: 13.5px; }
+  .chain { margin: 3px 0 1px; line-height: 1.75; }
+  .chain .sep { color: var(--warn); font-weight: 700; margin: 0 5px; }
+  .fr { font-family: var(--serif); font-size: 14px; background: var(--warn-soft); border: 1px solid #f0cf9f; border-radius: 5px; padding: 1px 8px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .fr .k { font-family: var(--sans); font-size: 10.5px; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--warn); }
+  .fr.t-loop { background: #eef6ff; border-color: #b9d3f3; } .fr.t-loop .k { color: #1b5fb0; }
+  .alts { font-size: 12px; color: var(--muted); margin: 1px 0; line-height: 1.7; }
+  .alts b { color: var(--warn); font-weight: 650; }
+  .alts .pill { font-size: 11.5px; padding: 0 8px; }
+  .alts .pill.on { background: var(--warn); border-color: var(--warn); }
+  .unst { font-size: 11px; font-weight: 650; color: var(--warn); border: 1px dashed #c98a4b; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .ghostnote { font-size: 11px; font-weight: 650; color: var(--muted); border: 1px dotted #8a8a8f; border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  a.ref.why { margin-left: 4px; border-left-width: 1px; background: #f1efe9; color: var(--muted); }
+  .tails { margin: 3px 0 0; padding: 0; list-style: none; }
+  .tails li { font-size: 12.5px; margin: 2px 0; color: var(--muted); } .tails li .prose { font-size: 14px; color: #222; }
+  .btn { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 1px 9px; font-size: 12px; color: var(--ink); }
+  .btn:hover { border-color: #999; }
+
+  /* ---- controls ---- */
+  #controls { border-top: 1px solid var(--line); padding: 7px 16px 9px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; background: var(--bg); }
+  #controls button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 11px; font-size: 13px; color: var(--ink); }
+  #controls button:hover { border-color: #aaa; }
+  #controls button.big { font-weight: 650; padding: 4px 14px; }
+  #controls kbd { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin-left: 4px; }
+  #controls select { border: 1px solid var(--line); border-radius: 6px; padding: 3px 4px; background: var(--panel); font-size: 12.5px; }
+  #scrub { display: flex; align-items: flex-end; height: 26px; cursor: pointer; user-select: none; gap: 1px; }
+  #scrub .tk { flex: 1 1 0; min-width: 1px; height: 12px; background: #dcd8cc; border-radius: 1.5px; }
+  #scrub .tk.cond { background: repeating-linear-gradient(180deg, #c9a56f 0 3px, transparent 3px 5px); }
+  #scrub .tk.bn { height: 24px; background: #b9b5a8; flex: 0 0 3px; }
+  #scrub .tk.cd { height: 18px; background: #e3c79c; flex: 0 0 5px; }
+  #scrub .tk.past { background: #8fa8ea; }
+  #scrub .tk.cond.past { background: repeating-linear-gradient(180deg, #8fa8ea 0 3px, transparent 3px 5px); }
+  #scrub .tk.bn.past { background: #55555a; } #scrub .tk.cd.past { background: #b98a45; }
+  #scrub .tk.cur { background: var(--accent); height: 20px; }
+  #scrub .tk.bn.cur { background: var(--ink); height: 26px; } #scrub .tk.cd.cur { background: var(--warn); height: 26px; }
+  #pos { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* ---- right: the current step's full text, then the message list ---- */
+  #right { border-left: 1px solid var(--line); background: var(--panel); display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+  #steptext { border-bottom: 1px solid var(--line); padding: 9px 12px 9px; max-height: 38vh; overflow: auto; background: #fffefa; }
+  #steptext .hd { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 4px; }
+  #steptext .body { font-family: var(--serif); font-size: 14.5px; line-height: 1.5; white-space: pre-line; }
+  #steptext .body ul { margin: 2px 0; padding-left: 1.2em; white-space: normal; }
+  #steptext mark.q { background: #fff1a8; padding: 1px 0; border-radius: 2px; }
+  #list { overflow: auto; padding: 8px 10px 30px 12px; }
+  #list h3 { font-family: var(--mono); font-size: 12.5px; word-break: break-all; margin: 2px 0 2px; }
+  #list .hint { font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
+  .msg { display: grid; grid-template-columns: 26px 1fr; gap: 6px; padding: 3px 5px; border-radius: 6px; cursor: pointer; border-left: 3px solid transparent; }
+  .msg:hover { background: var(--line-soft); }
+  .msg.past { color: var(--muted); }
+  .msg.cur { background: var(--accent-soft); border-left-color: var(--accent); color: var(--ink); }
+  .msg .st { font-size: 12px; font-weight: 700; color: var(--accent); text-align: right; font-variant-numeric: tabular-nums; }
+  .msg .ft { font-size: 11px; color: var(--muted); line-height: 1.3; }
+  .msg .lb { font-size: 13px; font-weight: 550; line-height: 1.3; }
+  .msg .wn { font-size: 11px; color: var(--warn); line-height: 1.3; }
+  .msg.off { opacity: 0.55; } .msg.s-nt .lb { text-decoration: line-through; }
+  .msg .why2 { font-size: 10.5px; color: var(--muted); font-style: italic; }
+  .opt { display: grid; grid-template-columns: 16px 1fr; gap: 6px; font-size: 11.5px; color: var(--muted); line-height: 1.35; margin: 4px 0; cursor: pointer; }
+  .opt b { color: var(--ink); } .opt input { margin: 2px 0 0; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav id="picker"></nav>
+  <div id="center">
+    <div id="title"></div>
+    <div id="stagewrap"><div id="stage"></div></div>
+    <div id="caption"></div>
+    <div id="controls">
+      <div>
+        <button id="b-back" title="Previous frame">◀ <kbd>←</kbd></button>
+        <button id="b-fwd" class="big" title="Next frame">Step ▶ <kbd>→</kbd></button>
+        <button id="b-play" title="Play / pause">Play <kbd>space</kbd></button>
+        <select id="speed" title="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+      </div>
+      <div id="scrub" title="One tick per frame. Tall dark = a stage begins; tan = a card (alternatives, or returning through a stage); striped = a conditional or repeated step"></div>
+      <div id="pos"></div>
+    </div>
+  </div>
+  <aside id="right"><div id="steptext"></div><div id="list"></div></aside>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P17 · Replay", "A flow happens over time: play a behavior as movement across the map, one extracted message per frame, captioned with its step's own words.", ["source", "computed", "llm"]);
+  const esc = SD.esc, $ = (id) => document.getElementById(id);
+  const seq = await SD.derived("sequences"), cont = await SD.derived("continuations");
+  if (!seq) { $("caption").innerHTML = '<div class="empty">derived/sequences.json is missing.</div>'; return; }
+  const items = seq.items, byB = Object.fromEntries(items.map((i) => [i.behavior, i]));
+  const route = ((cont && cont.route) || []).filter((r) => byB[r.fqn]);
+
+  // ---- text helpers ----
+  const squash = (t) => String(t).replace(/[\[\]`]/g, "").replace(/\s+/g, " ").toLowerCase();
+  const refsIn = (t) => [...String(t || "").matchAll(/\[([A-Za-z][\w.-]*)\]/g)].map((m) => m[1]);
+  const stepText = (fqn, id) => { const rec = SD.rec(fqn); for (const s of rec.steps || []) { if (s.n === id) return s.text; for (const x of s.sub || []) if (s.n + x.n === id) return x.text; } return rec.intro || rec.text || ""; };
+  // Where the pieces of a quote sit in a text (a quote may elide with "..."). Whitespace-insensitive.
+  const findQuote = (raw, quote) => {
+    const out = []; let from = 0;
+    for (const piece of String(quote || "").split(/\s*(?:\.\.\.|…)\s*/).filter((x) => x.trim())) {
+      const re = new RegExp(piece.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"), "g"); re.lastIndex = from;
+      const m = re.exec(raw); if (!m) return null;
+      out.push([m.index, m.index + m[0].length]); from = m.index + m[0].length;
+    }
+    return out.length ? out : null;
+  };
+  // The text with the quoted part highlighted. A highlight never starts or ends inside a `code` span or a [reference].
+  const markQuote = (raw, quote) => {
+    const rs = findQuote(raw, quote); if (!rs) return SD.inline(raw);
+    const toks = [...raw.matchAll(/`[^`\n]+`|\[[A-Za-z][\w.-]*\]/g)].map((m) => [m.index, m.index + m[0].length]);
+    let h = "", at = 0;
+    for (let [a, b] of rs) {
+      for (const [x, y] of toks) { if (a > x && a < y) a = x; if (b > x && b < y) b = y; }
+      if (a < at) a = at; if (b <= a) continue;
+      h += SD.inline(raw.slice(at, a)) + `<mark class="q">${SD.inline(raw.slice(a, b))}</mark>`; at = b;
+    }
+    return h + SD.inline(raw.slice(at));
+  };
+  // A quote as shown in the caption: "..." is kept only where text really was left out between the pieces.
+  const showQuote = (raw, quote) => {
+    const pieces = String(quote || "").split(/\s*(?:\.\.\.|…)\s*/).filter((x) => x.trim()), rs = findQuote(raw, quote);
+    if (pieces.length < 2 || !rs) return quote;
+    return pieces.map((p, i) => (i ? (/^[\s]*$/.test(raw.slice(rs[i - 1][1], rs[i][0])) ? " " : " … ") : "") + p).join("");
+  };
+
+  // ---- the map: subsystems in the boundary, actors above, externals to the right ----
+  const rootRec = SD.rec(SD.root, "hl"), top2 = (f) => f.split(".").slice(0, 2).join(".");
+  const SUBS = rootRec.components.filter((f) => !SD.rec(f, "hl").external);
+  const EXTS = rootRec.components.filter((f) => SD.rec(f, "hl").external);
+  const ACTORS = [...new Set([...(rootRec.actors || []), ...(SD.rec(SD.root, "fsl").actors || [])])];
+  const COLS = 4;
+  const stage = $("stage");
+  stage.innerHTML = `<div class="boundary" id="bd"></div><div class="zone" id="z-sys">${esc(SD.root)} · system boundary</div><div class="zone" id="z-act">actors</div><div class="zone" id="z-ext">external systems</div>
+    <div class="lanebg" id="lanebg"></div><div class="zone" id="z-lane" style="color:#b4530a">named in the prose · no entity in the sysdef</div><div class="lanenone" id="lanenone"></div>
+    <div id="dyn"></div><div id="lane"></div><div class="tag" id="tagF"></div><div class="tag" id="tagT"></div>
+    <svg id="top"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker><marker id="ring" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="9" markerHeight="9"><circle cx="6" cy="6" r="4.2" fill="#fff" stroke="#1d1d1f" stroke-width="1.6"/></marker></defs><path id="arrow" fill="none" stroke="#1d1d1f" stroke-width="2.2" marker-end="url(#ah)" visibility="hidden"/><circle id="dot" r="7.5" fill="#1d1d1f" stroke="#fff" stroke-width="2" visibility="hidden"/></svg>
+    <div class="banner" id="banner" style="display:none"></div>`;
+  const fixedEl = {}, frameEl = {};
+  const mkBox = (key, cls, color, parent) => { const d = document.createElement("div"); d.className = "bx " + cls; d.dataset.key = key; d.style.setProperty("--sub", color); (parent || stage).appendChild(d); return d; };
+  for (const f of SUBS) { const fr = document.createElement("div"); fr.className = "frame"; fr.style.setProperty("--sub", SD.color(f)); stage.insertBefore(fr, $("dyn")); frameEl[f] = fr; fixedEl[f] = mkBox(f, "sys", SD.color(f)); }
+  for (const f of EXTS) fixedEl[f] = mkBox(f, "ext", "#8a8a8f");
+  for (const f of ACTORS) fixedEl[f] = mkBox(f, "actor", "#8a8a8f");
+  const place = (el, r) => { el.style.left = r.x + "px"; el.style.top = r.y + "px"; el.style.width = r.w + "px"; el.style.height = r.h + "px"; };
+
+  // Which subsystems open up and which units they show.
+  //  - a single behavior: up to two subsystems expand (the ones with the most participating units);
+  //  - the route: decided ONCE for the whole walk (see routePlan below), so no box moves between stages.
+  // A unit that has no box of its own stands on its subsystem's box.
+  const planOf = (item) => {
+    const deep = {};
+    for (const p of item.participants) if (p.entity && SUBS.includes(top2(p.entity))) (deep[top2(p.entity)] ||= new Set()).add(p.entity);
+    const cands = Object.keys(deep).filter((s) => [...deep[s]].some((e) => e !== s));
+    cands.sort((a, b) => deep[b].size - deep[a].size);
+    const expanded = {};
+    for (const s of cands.slice(0, 2)) expanded[s] = [...deep[s]].filter((e) => e !== s);
+    const sublabel = {};
+    for (const s of cands.slice(2)) sublabel[s] = [...deep[s]].filter((e) => e !== s).map((e) => e.slice(s.length + 1));
+    for (const p of item.participants) if (p.entity && !SUBS.includes(top2(p.entity)) && p.entity !== top2(p.entity)) (sublabel[top2(p.entity)] ||= []).push(p.entity.slice(top2(p.entity).length + 1));
+    return { expanded, sublabel };
+  };
+
+  let R = {};          // key -> rect, for the layout now on screen
+  let dynEl = {};      // key -> element for inner units
+  let laneEl = {};     // key -> element for parties with no entity
+  let G = null;        // geometry shared by the map and the lane
+  const layoutMap = (plan) => {
+    const W = stage.clientWidth, H = stage.clientHeight; lastSize = W + "x" + H;
+    for (const k of Object.keys(R)) if (!k.startsWith("null:")) delete R[k];
+    dynEl = {}; $("dyn").innerHTML = "";
+    const extW = 142, laneH = 54, actH = 24, by = actH + 16, bw = W - extW - 14, bh = H - by - laneH - 10;
+    G = { W, H, laneH, by, bw };
+    place($("bd"), { x: 0, y: by, w: bw, h: bh });
+    Object.assign($("z-sys").style, { left: "10px", top: by + 7 + "px" });
+    Object.assign($("z-act").style, { left: "2px", top: "6px" });
+    Object.assign($("z-ext").style, { left: W - extW + "px", top: by - 13 + "px" });
+    Object.assign($("banner").style, { left: "190px", top: by + 3 + "px", maxWidth: bw - 200 + "px" });
+    // The grid is sized by need: an expanded subsystem needs room for its units (two per row;
+    // three when a single behavior has five or more), a collapsed one only for its name.
+    const rows = Math.ceil(SUBS.length / COLS), cn = Array(COLS).fill(126), rn = Array(rows).fill(30), cols = {};
+    SUBS.forEach((s, i) => {
+      const n = plan.expanded[s]?.length; if (n == null) return;
+      const ic = (cols[s] = n <= 1 ? 1 : plan.fixed || n <= 4 ? 2 : 3), ir = Math.ceil(n / ic);
+      cn[i % COLS] = Math.max(cn[i % COLS], ic * 100 + 16); rn[(i / COLS) | 0] = Math.max(rn[(i / COLS) | 0], 30 + ir * 26);
+    });
+    const gap = 8, gx = 9, gy = by + 30, gw = bw - 18, gh = bh - 38;
+    const span = (ws, total) => { const sum = ws.reduce((a, b) => a + b, 0), unit = (total - gap * (ws.length - 1)) / sum; let at = 0; return ws.map((w) => { const r = [at, w * unit]; at += w * unit + gap; return r; }); };
+    const cx = span(cn, gw), cy = span(rn, gh);
+    SUBS.forEach((s, i) => {
+      const cell = { x: gx + cx[i % COLS][0], y: gy + cy[(i / COLS) | 0][0], w: cx[i % COLS][1], h: cy[(i / COLS) | 0][1] };
+      const el = fixedEl[s], units = plan.expanded[s], name = SD.E[s].name;
+      frameEl[s].classList.toggle("on", !!units); place(frameEl[s], cell);
+      el.classList.toggle("hdr", !!units);
+      if (!units) {
+        R[s] = cell; place(el, cell);
+        el.innerHTML = `<div class="n" title="${esc(s)}">${esc(name)}</div>${plan.sublabel[s] ? `<div class="sub" title="units of this subsystem that take part; they stand on this box">▸ ${esc(plan.sublabel[s].join(", "))}</div>` : ""}`;
+        return;
+      }
+      // expanded: the subsystem's own box shrinks to a header; its units are inner boxes
+      const hdr = { x: cell.x + 5, y: cell.y + 4, w: Math.min(cell.w - 10, name.length * 7.6 + 26), h: 19 };
+      R[s] = hdr; place(el, hdr); el.innerHTML = `<div class="n" title="${esc(s)}">${esc(name)}</div>`;
+      const n = units.length, ic = cols[s], ir = Math.ceil(n / ic), ig = 6;
+      const ax = cell.x + 7, ay = cell.y + 27, aw = cell.w - 14, ah = cell.h - 32, iw = (aw - ig * (ic - 1)) / ic, ih = Math.max(13, Math.min(44, (ah - ig * (ir - 1)) / ir));
+      const oy = ay + Math.max(0, (ah - (ih * ir + ig * (ir - 1))) / 2);
+      units.forEach((u, k) => {
+        const r = { x: ax + (k % ic) * (iw + ig), y: oy + ((k / ic) | 0) * (ih + ig), w: iw, h: ih };
+        R[u] = r; const d = mkBox(u, "unit", SD.color(u), $("dyn")); place(d, r); dynEl[u] = d;
+        // a short box has one line: a nested unit then shows its last name only (the full name is in the tooltip and the caption)
+        const rel = u.slice(s.length + 1), tall = ih >= 28, fits = rel.length * 6.4 + 18 <= iw;
+        d.classList.toggle("tall", tall);
+        // a tall box may wrap its name, at dots and CamelCase boundaries
+        d.innerHTML = `<div class="n" title="${esc(u)}">${tall && !fits ? esc(rel).replace(/\./g, ".<wbr>").replace(/([a-z0-9])([A-Z])/g, "$1<wbr>$2") : esc(fits || !rel.includes(".") ? rel : "‥" + rel.split(".").pop())}</div>`;
+      });
+    });
+    const eh = (bh - 6 * (EXTS.length - 1)) / EXTS.length;
+    EXTS.forEach((f, i) => { const r = { x: W - extW, y: by + i * (eh + 6), w: extW, h: eh }; R[f] = r; place(fixedEl[f], r); fixedEl[f].innerHTML = `<div class="n">${esc(SD.E[f].name)}</div>${plan.sublabel[f] ? `<div class="sub">▸ ${esc(plan.sublabel[f].join(", "))}</div>` : ""}`; });
+    const aw = 150, a0 = (bw - (aw * ACTORS.length + 40 * (ACTORS.length - 1))) / 2;
+    ACTORS.forEach((f, i) => { const r = { x: a0 + i * (aw + 40), y: 0, w: aw, h: actH }; R[f] = r; place(fixedEl[f], r); fixedEl[f].innerHTML = `<div class="n">${esc(SD.E[f].name)}</div>`; });
+    const ly = H - laneH; place($("lanebg"), { x: 0, y: ly, w: W, h: laneH });
+    Object.assign($("z-lane").style, { left: "10px", top: ly + 2 + "px" });
+  };
+  // A party with no entity whose name is also the name of a real unit or actor must not be mistaken for it.
+  const realNames = {}; for (const e of Object.values(SD.E)) if (e.kind === "unit" || e.kind === "actor") realNames[e.name.toLowerCase()] ||= e.fqn;
+  const clashNote = (p) => { const f = realNames[String(p.label).toLowerCase()]; return f ? `the LLM's name; not the ${SD.rec(f).external ? "external system" : SD.kind(f)} ${SD.E[f].name}` : ""; };
+  // the side lane: the parties of the behavior on screen that have no entity
+  const layoutLane = (item, bi) => {
+    for (const k of Object.keys(R)) if (k.startsWith("null:")) delete R[k];
+    laneEl = {}; $("lane").innerHTML = "";
+    const nulls = item.participants.filter((p) => !p.entity), ly = G.H - G.laneH;
+    const nn = nulls.length, lw = Math.min(300, (G.W - 20 - 10 * Math.max(0, nn - 1)) / Math.max(nn, 1));
+    $("lanenone").textContent = nn ? "" : "none in this behavior"; Object.assign($("lanenone").style, { left: "12px", top: ly + 20 + "px" });
+    nulls.forEach((p, k) => {
+      const key = `null:${bi}:${p.id}`, r = { x: 10 + k * (lw + 10), y: ly + 16, w: lw, h: G.laneH - 20 };
+      R[key] = r; const d = mkBox(key, "unres", "#b4530a", $("lane")); place(d, r); laneEl[key] = d;
+      const cn = clashNote(p);
+      d.innerHTML = `<div class="n" title="${esc(cn)}">${esc(p.label)}${cn ? ` <i>(${esc(cn)})</i>` : ""}</div>${p.words && p.words_in_text !== false ? `<div class="w" title="${esc(p.words)}">“${SD.inline(p.words)}”</div>` : `<div class="w" style="font-style:normal;color:var(--faint)">the LLM's name; no wording quoted from the steps</div>`}`;
+    });
+  };
+  const elOf = (key) => laneEl[key] || dynEl[key] || fixedEl[key];
+  // where a party stands in the layout now on screen (a unit without its own box stands on its subsystem)
+  const resolve = (key) => { if (R[key]) return key; if (key.startsWith("null:")) return null; const t = top2(key); return R[t] ? t : null; };
+  const keyOf = (item, bi, pid) => { const p = item.participants.find((x) => x.id === pid); return p ? (p.entity || `null:${bi}:${p.id}`) : null; };
+  const party = (item, pid) => item.participants.find((x) => x.id === pid);
+
+  // ---- is an end of a message stated by the step? ----
+  // The LLM flags ends it could not find in the text; on top of that a mechanical check: an end
+  // counts as stated only if the cited step's text contains the party's own words, its entity's
+  // name (as written, or split at CamelCase / hyphens), or a reference to the entity, one of its
+  // ancestor units or one of its own entries. The behavior's owning unit is exempt: the sysdef
+  // makes it the actor of its own steps.
+  const nameVariants = (n) => { const sp = n.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase(); return [...new Set([n.toLowerCase(), sp, sp.replace(/ /g, "-"), sp.replace(/ /g, "")])]; };
+  const mechStated = (item, m, pid) => {
+    const p = party(item, pid); if (!p) return false;
+    if (p.entity && p.entity === SD.unitOf(item.behavior)) return true;
+    const raw = stepText(m.fqn, m.step), t = squash(raw), w = squash(p.words || "").trim();
+    if (w && t.includes(w)) return true;
+    if (!p.entity) return !!p.label && t.includes(String(p.label).toLowerCase());
+    if (refsIn(raw).some((x) => p.entity === x || p.entity.startsWith(x + ".") || x.startsWith(p.entity + "."))) return true;
+    return nameVariants(SD.E[p.entity].name).some((v) => t.includes(v));
+  };
+  // "" = stated; otherwise who says it is not
+  const unstated = (item, m, end) => m[end + "_stated"] === false ? "llm" : mechStated(item, m, m[end]) ? "" : "check";
+
+  // ---- the route as a call tree ----
+  // The rule is P3's (copied from p03-follow.html, not imported): the LLM chose WHICH behaviors
+  // are on the route; a stage is entered only from a step of a stage the walk is inside at that
+  // moment (innermost first), at or after the step that stage has reached. Evidence for a
+  // hand-off: a source reference between the behaviors, an LLM-read link (continuations or
+  // route_joins), or a short bridge. A stage linked only from elsewhere on the route is "weak";
+  // a stage with no link from the route is not connected.
+  const RJ = await SD.derived("route_joins");
+  const isB = (f) => SD.E[f] && SD.E[f].kind === "behavior";
+  const rowCache = {}; const links = {};
+  const linksAt = (fqn, step) => (links[fqn] || []).filter((l) => l.step === step);
+  const rowsOf = (fqn) => {
+    if (rowCache[fqn]) return rowCache[fqn];
+    const rec = SD.rec(fqn), rows = [];
+    if (!rec.steps || !rec.steps.length) rows.push({ id: null });
+    else {
+      if (linksAt(fqn, null).length) rows.push({ id: null, intro: true });
+      for (const s of rec.steps) { rows.push({ id: s.n }); for (const x of s.sub || []) rows.push({ id: s.n + x.n }); }
+    }
+    return (rowCache[fqn] = rows);
+  };
+  const rowIx = (fqn, id) => rowsOf(fqn).findIndex((r) => r.id === (id || null));
+  const addLink = (l) => (links[l.from] ||= []).push(l);
+  for (const r of SD.model.refs) {
+    if (r.via !== "prose" || !isB(r.src) || !isB(r.target) || r.src === r.target) continue;
+    addLink({ kind: "source", from: r.src, to: r.target, step: r.step || null, sentence: r.sentence });
+  }
+  const addLlm = (it, targeted) => {
+    if (!it.from || !it.to || !isB(it.from.fqn) || !isB(it.to.fqn)) return;
+    const step = it.from.step || null;
+    const same = (links[it.from.fqn] || []).find((l) => l.to === it.to.fqn && l.step === step);
+    if (same) { if (same.kind === "source") same.llm = it; return; }
+    addLink({ kind: "llm", targeted, from: it.from.fqn, to: it.to.fqn, step, item: it });
+  };
+  for (const it of (cont ? cont.items : [])) addLlm(it, false);
+  for (const it of (RJ ? RJ.items : [])) if (!it.none) addLlm(it, true);
+  const linkEdge = (a, b) => { const c = (links[a] || []).filter((l) => l.to === b); return c.find((l) => l.kind === "source") || c[0] || null; };
+  const posOf = (l) => { const t = squash(stepText(l.from, l.step)); const p = l.kind === "source" ? t.indexOf(squash(l.to)) : t.indexOf(squash(l.item.from.quote || "").slice(0, 24)); return p < 0 ? 1e9 : p; };
+  const bfs = (a, b, ban) => {
+    const prev = new Map([[a, null]]); const q = [a];
+    while (q.length) {
+      const x = q.shift();
+      if (x === b) { const p = []; for (let y = b; y; y = prev.get(y)) p.unshift(y); return p; }
+      for (const l of links[x] || []) if (!prev.has(l.to) && !(ban && ban.has(l.to))) { prev.set(l.to, x); q.push(l.to); }
+    }
+    return null;
+  };
+  const unitRef = (a, b) => SD.model.refs.find((r) => r.target === b && (r.src === SD.unitOf(a) || (r.src === a && !r.step))) || null;
+  const node = route.map((r, i) => ({ i, fqn: r.fqn, type: i ? null : "root", parent: null, at: null, kids: [] }));
+  if (route.length) {
+    const stack = [0], pos = { 0: 0 };
+    for (let i = 1; i < route.length; i++) {
+      const b = route[i].fqn; let hit = null;
+      for (let d = stack.length - 1; d >= 0 && !hit; d--) {
+        const A = stack[d], a = route[A].fqn, c = [];
+        for (const l of (links[a] || []).filter((x) => x.to === b)) { const r = rowIx(a, l.step); if (r >= pos[A]) c.push({ r, link: l, type: l.kind }); }
+        if (!c.length) { const p = bfs(a, b, new Set(route.slice(0, i).map((r) => r.fqn).filter((x) => x !== a))); if (p && p.length <= 4) { const l0 = linkEdge(p[0], p[1]), r = rowIx(a, l0.step); if (r >= pos[A]) c.push({ r, type: "bridge", path: p, link: l0 }); } }
+        if (c.length) { c.sort((x, y) => x.r - y.r || (x.type === "source" ? -1 : 1)); hit = { ...c[0], A, d }; }
+      }
+      const n = node[i];
+      if (hit) {
+        stack.length = hit.d + 1; pos[hit.A] = hit.r; stack.push(i); pos[i] = 0;
+        Object.assign(n, { parent: hit.A, at: rowsOf(route[hit.A].fqn)[hit.r].id, link: hit.link, path: hit.path || null });
+        n.uref = hit.type === "bridge" ? null : unitRef(route[hit.A].fqn, b);
+        n.type = hit.type === "bridge" ? "bridge" : hit.type === "source" || n.uref ? "source" : "llm";
+        node[hit.A].kids.push(i);
+        continue;
+      }
+      let w = null;
+      for (let j = route.length - 1; j >= 0 && !w; j--) { if (j === i) continue; const l = linkEdge(route[j].fqn, b); if (l) w = { from: j, link: l }; }
+      if (w) Object.assign(n, { type: "weak", wfrom: w.from, link: w.link }); else n.type = "break";
+    }
+    for (const n of node) n.kids.sort((x, y) => rowIx(n.fqn, node[x].at) - rowIx(n.fqn, node[y].at) || posOf(node[x].link) - posOf(node[y].link) || x - y);
+  }
+  const reached = (n) => n.type !== "weak" && n.type !== "break";
+  const order = []; if (route.length) (function dfs(i) { order.push(i); node[i].kids.forEach(dfs); })(0);
+  const offWalk = node.filter((n) => !reached(n)).map((n) => n.i);
+  const depthOf = (i) => { let d = 0; for (let n = node[i]; n.parent != null; n = node[n.parent]) d++; return d; };
+  const stepLbl = (id) => (id ? "step " + esc(id) : "its intro");
+  const kindOf = (n) => n.type === "source" ? (n.uref && n.link.kind !== "source" ? "source link (unit-level)" : "source link") : n.type === "llm" ? (n.link.targeted ? "LLM-read link (targeted read)" : "LLM-read link") : `bridge through ${n.path.length - 2} behavior${n.path.length === 3 ? "" : "s"} off the route`;
+  const evidence = (n) => {
+    const l = n.link; let h = "";
+    if (n.type === "bridge") h += `${SD.label("computed")} bridge: ${n.path.map((x) => SD.refChip(x)).join(" → ")} `;
+    if (l.kind === "source") return h + `${SD.label("source")} <span class="prose small">${SD.inline(l.sentence)}</span>`;
+    if (n.uref) h += `${SD.label("source")} ${SD.refChip(n.uref.src)} names it: <span class="prose small">${SD.inline(n.uref.sentence)}</span> `;
+    return h + `${SD.label("llm")} <span class="prose small">“${SD.inline(l.item.from.quote || "")}”</span> ${SD.cite(l.item.from)}`;
+  };
+  const offReason = (n) => n.type === "weak" ? `weak: linked only from “${esc(route[n.wfrom].stage)}” (${stepLbl(n.link.step)}), which is not where the walk is when the LLM's order reaches it` : "not connected: no step of any route stage links to it";
+
+  const evClass = (n) => n.type === "source" ? "ev-source" : n.type === "llm" ? "ev-llm" : n.type === "bridge" ? "ev-bridge" : "";
+
+  // ---- either/or bookkeeping ----
+  const altCache = new Map();
+  const altsOf = (item) => {
+    if (altCache.has(item)) return altCache.get(item);
+    const a = {};
+    for (const m of item.messages) for (const fr of m.frames || []) if (fr.type === "alt") { const x = (a[fr.id] ||= { label: fr.label, branches: [] }); if (!x.branches.includes(fr.branch || "")) x.branches.push(fr.branch || ""); }
+    altCache.set(item, a); return a;
+  };
+  const internal = (m) => m.from === m.to;
+  const ckey = (item, id) => item.behavior + "|" + id;
+
+  // ---- state: everything the reader can change (kept in the URL hash) ----
+  //  choice    branch picked at an either/or, per behavior
+  //  route:    showOpt / showSelf / tail[stage]   ·   single behavior: onePath / skipSelf
+  const defState = () => ({ choice: {}, showOpt: false, showSelf: false, tail: {}, onePath: false, skipSelf: false });
+  let st = defState();
+
+  // ---- single behavior: which messages play ----
+  const chosen = (item, id) => st.choice[ckey(item, id)] ?? altsOf(item)[id].branches[0];
+  const soloStatus = (item, m) => st.onePath && (m.frames || []).some((fr) => fr.type === "alt" && chosen(item, fr.id) !== (fr.branch || "")) ? { s: "nt" } : st.skipSelf && internal(m) ? { s: "self" } : { s: "play" };
+
+  // ---- the route: which messages of a stage play ----
+  // The message that hands off to a child stage: same step as the join, best overlap with the join's quote.
+  const handoffMsg = (i, k) => {
+    const n = node[k], item = byB[route[i].fqn], cands = item.messages.map((m, mi) => ({ m, mi })).filter((x) => x.m.step === n.at);
+    if (!cands.length) return -1;
+    const cu = SD.unitOf(n.fqn), l = n.link, jq = squash((l.kind === "source" ? (l.llm?.from?.quote || l.sentence || "") : (l.item.from.quote || "")) + " " + SD.short(n.fqn));
+    const words = new Set(jq.split(/[^a-z0-9_-]+/).filter((w) => w.length > 3));
+    let best = cands[0], bs = -1;
+    for (const c of cands) { const q = squash(c.m.quote); let s = q.length > 12 && (jq.includes(q) || q.includes(squash(l.kind === "source" ? l.sentence || "" : l.item.from.quote || "x-x-x"))) ? 1000 : 0; for (const w of q.split(/[^a-z0-9_-]+/)) if (words.has(w)) s++; for (const [pid, bonus] of [[c.m.to, 60], [c.m.from, 20]]) { const e = party(item, pid)?.entity; if (e && c.m.from !== c.m.to && (cu === e || cu.startsWith(e + ".") || e.startsWith(cu + "."))) s += bonus; } if (s > bs) { bs = s; best = c; } }
+    return best.mi;
+  };
+  // Rules, per stage:
+  //  - a hand-off message always plays, and decides the either/or branches and conditions around it;
+  //  - an either/or that no hand-off decides is NOT played: one card lists its alternatives;
+  //  - an "only if" step off the hand-off path is not shown (shown as a ghost when asked for);
+  //  - a party acting on itself is not a frame;
+  //  - after the stage's last hand-off nothing plays: the rest is summarized on the way back;
+  //  - a stage must not come out empty: then its internal steps play, and failing that the first
+  //    branch that has a message between two parties (the caption says so).
+  const analyse = (i, S) => {
+    const n = node[i], item = byB[n.fqn], msgs = item.messages;
+    const hand = n.kids.map((k) => ({ k, mi: handoffMsg(i, k) }));
+    const forcedAlt = {}, forcedOpt = new Set(), handOf = {}, after = {};
+    for (const h of hand) {
+      if (h.mi >= 0) { handOf[h.mi] = h.k; after[h.k] = h.mi; for (const fr of msgs[h.mi].frames || []) { if (fr.type === "alt") forcedAlt[fr.id] = fr.branch || ""; else if (fr.type === "opt") forcedOpt.add(fr.id); } }
+      else { const row = rowIx(n.fqn, node[h.k].at); let a = -1; msgs.forEach((m, mi) => { const r = rowIx(n.fqn, m.step); if (r >= 0 && r <= row) a = mi; }); after[h.k] = a; }
+    }
+    const tailStart = hand.length ? Math.max(...Object.values(after)) + 1 : Infinity, auto = {};
+    let selfOk = false, fallback = "";
+    const status = (mi) => {
+      const m = msgs[mi], fr = m.frames || [];
+      if (mi in handOf) return { s: "play", hand: handOf[mi] };
+      if (mi >= tailStart && !S.tail[i]) return { s: "tail" };
+      let autoAlt;
+      for (const f of fr) if (f.type === "alt") {
+        const u = S.choice[ckey(item, f.id)], c = u ?? forcedAlt[f.id] ?? auto[f.id];
+        if (c === undefined) return { s: "alt", alt: f.id };
+        if (c !== (f.branch || "")) return { s: "nt", alt: f.id };
+        if (u === undefined && forcedAlt[f.id] === undefined) autoAlt = f.id;
+      }
+      const ghost = fr.some((f) => f.type === "opt" && !forcedOpt.has(f.id));
+      if (ghost && !S.showOpt) return { s: "opt" };
+      if (internal(m) && !S.showSelf && !selfOk) return { s: "self" };
+      return { s: "play", ghost, autoAlt };
+    };
+    const nPlay = () => msgs.filter((_, mi) => status(mi).s === "play").length;
+    if (msgs.length && !nPlay()) {
+      selfOk = true; fallback = "self";
+      if (!nPlay()) {
+        fallback = "none";
+        const open = []; msgs.forEach((m, mi) => { const s = status(mi); if (s.s === "alt" && !open.includes(s.alt)) open.push(s.alt); });
+        for (const id of open) {
+          let best = null, bn = 0;
+          for (const b of altsOf(item)[id].branches) { const c = msgs.filter((m) => !internal(m) && (m.frames || []).some((f) => f.type === "alt" && f.id === id && (f.branch || "") === b)).length; if (c > bn) { bn = c; best = b; } }
+          if (best != null) { auto[id] = best; fallback = "auto"; break; }
+        }
+      }
+    }
+    return { n, item, msgs, hand, after, forcedAlt, auto, status, fallback, tailStart };
+  };
+  let infos = {};
+  const buildRoute = (S) => {
+    const F = [], inf = {};
+    const walk = (i) => {
+      const A = (inf[i] = analyse(i, S));
+      F.push({ type: "banner", kind: "enter", bi: i });
+      const enter = (mi) => { for (const k of node[i].kids) if (A.after[k] === mi) walk(k); };
+      enter(-1); const carded = new Set();
+      A.msgs.forEach((msg, mi) => {
+        const s = A.status(mi);
+        if (s.s === "alt" && !carded.has(s.alt)) { carded.add(s.alt); F.push({ type: "card", kind: "alts", bi: i, alt: s.alt, mi }); }
+        if (s.s === "play") F.push({ type: "msg", bi: i, mi, msg, ghost: !!s.ghost, hand: s.hand, autoAlt: s.autoAlt });
+        enter(mi);
+      });
+      if (node[i].kids.length) F.push({ type: "card", kind: "unwind", bi: i });   // on the way back out
+    };
+    walk(0); F.push({ type: "banner", kind: "end", bi: 0 });
+    return { F, inf };
+  };
+  // The route's map, decided once: the units that take part in the walk as it plays by default.
+  // A subsystem with two or more of them is expanded for the whole walk.
+  let routePlanCache = null;
+  const routePlan = () => {
+    if (routePlanCache) return routePlanCache;
+    const deep = {};
+    for (const f of buildRoute(defState()).F) if (f.type === "msg") for (const pid of [f.msg.from, f.msg.to]) { const e = party(byB[route[f.bi].fqn], pid)?.entity; if (e && e !== top2(e)) (deep[top2(e)] ||= []).includes(e) || deep[top2(e)].push(e); }
+    const expanded = {}, sublabel = {};
+    for (const [s, us] of Object.entries(deep)) { if (us.length >= 2 && SUBS.includes(s)) expanded[s] = us; else sublabel[s] = us.map((e) => e.slice(s.length + 1)); }
+    return (routePlanCache = { expanded, sublabel, fixed: true });
+  };
+
+  // ---- frames ----
+  let mode = null, behaviors = [], frames = [], idx = 0, mapKey = "", laneKey = "", playing = false, timer = null, raf = null, lastSize = "";
+  const build = (m) => {
+    mode = m;
+    if (m === "route") {
+      behaviors = route.map((r, i) => ({ item: byB[r.fqn], route: r, node: node[i] }));
+      const b = buildRoute(st); frames = b.F; infos = b.inf;
+    } else {
+      behaviors = [{ item: byB[m] }]; frames = []; infos = {};
+      byB[m].messages.forEach((msg, mi) => { if (soloStatus(byB[m], msg).s === "play") frames.push({ type: "msg", bi: 0, mi, msg }); });
+      if (!frames.length) frames.push({ type: "banner", kind: "solo", bi: 0 });
+    }
+  };
+  const statusOf = (bi, mi) => mode === "route" ? infos[bi].status(mi) : soloStatus(behaviors[bi].item, behaviors[bi].item.messages[mi]);
+
+  const center = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  // point where the segment from r's center towards p leaves r
+  const edge = (r, p) => { const c = center(r), dx = p.x - c.x, dy = p.y - c.y; if (!dx && !dy) return c; const t = Math.min(dx ? (r.w / 2 + 3) / Math.abs(dx) : Infinity, dy ? (r.h / 2 + 3) / Math.abs(dy) : Infinity); return { x: c.x + dx * Math.min(t, 1), y: c.y + dy * Math.min(t, 1) }; };
+
+  const UNST = { llm: (role) => `${role} not stated in the step`, check: (role) => `${role} not named in the step's text` };
+  const UNST_T = { llm: "The LLM flagged this end as not stated by the step; who it is is the LLM's reading.", check: "Mechanical check: the step's text contains neither this party's words, nor its entity's name, nor a reference to it. Who it is is the LLM's reading." };
+  const partyHtml = (item, pid, un, role) => {
+    const p = party(item, pid); if (!p) return esc(pid);
+    const ns = un ? `<span class="unst" title="${esc(UNST_T[un])} Drawn dashed.">${UNST[un](role)}</span>` : "";
+    if (!p.entity) { const cn = clashNote(p); return `<span class="party un" title="${esc(p.words || "")}">${esc(p.label)}<span class="en">${cn ? esc(cn) + " · " : ""}no entity in the sysdef</span></span>${ns}`; }
+    const why = p.basis ? `<a class="ref why" data-fqn="${esc(p.basis.fqn)}" data-quote="${esc(p.basis.quote)}" title="Why the step's words mean this entity: “${esc(p.basis.quote)}”">why</a>` : "";
+    return `<span class="party"><span class="dot" style="--sub:${SD.color(p.entity)}"></span>${esc(p.label)}<span class="en">${SD.refChip(p.entity)}${why}</span></span>${ns}`;
+  };
+  const isElse = (t) => /^(otherwise|else)[.:,]?$/i.test(String(t || "").trim());
+  const frParts = (x) => {
+    const lab = x.label || "";
+    if (x.type === "alt") return ["one alternative", (x.branch ? `<b>${isElse(x.branch) ? "otherwise" : SD.inline(x.branch)}</b>` : "") + (lab && !isElse(lab) && lab !== x.branch ? (x.branch ? " — " : "") + SD.inline(lab) : "")];
+    if (isElse(lab)) return ["otherwise", "(the other branch of the step's condition)"];
+    return [x.type === "loop" ? (mode === "route" ? "repeats · one pass shown" : "repeats") : "only if", SD.inline(lab)];
+  };
+  // the full frame context, outermost first
+  const framesHtml = (fr) => fr.length ? `<div class="chain">${fr.map((x) => { const [k, b] = frParts(x); return `<span class="fr t-${x.type}"><span class="k">${k}</span> ${b}</span>`; }).join('<span class="sep">›</span>')}</div>` : "";
+  const frText = (fr) => fr.map((x) => { const [k, b] = frParts(x); return esc(k) + ": " + b; }).join(" › ");
+  const pillsHtml = (item, id, cur) => altsOf(item)[id].branches.map((b) => `<span class="pill ${b === cur ? "on" : ""}" data-alt="${esc(id)}" data-branch="${esc(b)}">${b ? SD.inline(b) : "(unnamed)"}</span>`).join(" ");
+  const altsHtml = (f, item, fr) => fr.filter((x) => x.type === "alt").map((x) => {
+    const a = altsOf(item)[x.id], cur = x.branch || "";
+    let why;
+    if (a.branches.length < 2) why = "is the only branch with extracted messages.";
+    else if (mode !== "route") why = `<b>only one happens.</b> ${st.onePath ? "This path takes the highlighted one; the rest are listed as not taken." : "All are played here, so this is not one execution."}`;
+    else if (st.choice[ckey(item, x.id)] !== undefined) why = "<b>only one happens.</b> You picked the highlighted one (click it again to undo).";
+    else if (infos[f.bi].forcedAlt[x.id] !== undefined) why = "<b>only one happens.</b> The walk takes the highlighted one because it contains the hand-off to the next stage.";
+    else why = "<b>only one happens.</b> The walk needs none of them; the highlighted one is shown only so this stage is not empty.";
+    return `<div class="alts">Either/or: ${pillsHtml(item, x.id, cur)} ${why}</div>`;
+  }).join("");
+
+  const ensureLayout = (f) => {
+    const item = behaviors[f.bi].item, mk = mode === "route" ? "route" : item.behavior, lk = mode + ":" + f.bi;
+    if (mapKey !== mk) { layoutMap(mode === "route" ? routePlan() : planOf(item)); mapKey = mk; laneKey = ""; }
+    if (laneKey !== lk) { layoutLane(item, f.bi); laneKey = lk; }
+  };
+  const putTag = (el, key, text, q) => { if (!key) { el.style.display = "none"; return; } const r = R[key]; el.textContent = text; el.className = "tag" + (q ? " q" : ""); el.style.display = "block"; el.style.left = r.x + 3 + "px"; el.style.top = r.y - 12 + "px"; };
+
+  const render = (animate = true) => {
+    const f = frames[idx], b = behaviors[f.bi], item = b.item;
+    ensureLayout(f);
+    // footprint = the boxes touched by the messages played so far (conditional "ghost" steps do not count)
+    const seen = new Set();
+    for (let i = 0; i <= idx; i++) {
+      const g = frames[i]; if (g.type !== "msg" || g.ghost) continue;
+      const it = behaviors[g.bi].item, a = resolve(keyOf(it, g.bi, g.msg.from) || ""), c = resolve(keyOf(it, g.bi, g.msg.to) || "");
+      if (a) seen.add(a); if (c) seen.add(c);
+    }
+    const parts = new Set(item.participants.map((p) => resolve(p.entity || `null:${f.bi}:${p.id}`)).filter(Boolean));
+    let from = null, to = null, uf = "", ut = "";
+    if (f.type === "msg") { from = resolve(keyOf(item, f.bi, f.msg.from) || ""); to = resolve(keyOf(item, f.bi, f.msg.to) || ""); uf = unstated(item, f.msg, "from"); ut = unstated(item, f.msg, "to"); }
+    const here = mode === "route" && f.type !== "msg" && f.kind !== "end" ? resolve(SD.unitOf(item.behavior)) : null;
+    for (const key of Object.keys(R)) {
+      const el = elOf(key); if (!el) continue;
+      el.classList.toggle("part", parts.has(key)); el.classList.toggle("seen", seen.has(key));
+      el.classList.toggle("lit", key === from || key === to); el.classList.remove("self");
+      el.classList.toggle("ghost", !!f.ghost && (key === from || key === to));
+      el.classList.toggle("unstated", (key === from && !!uf) || (key === to && !!ut));
+      el.classList.toggle("here", key === here);
+    }
+    const self = from && from === to;
+    putTag($("tagF"), from, self ? (internal(f.msg) ? "↻ internal" : "from + to") : uf ? "from ?" : "from", !self && !!uf);
+    putTag($("tagT"), self ? null : to, ut ? "to ?" : "to", !!ut);
+    // the one moving thing: a marker from the sender's box to the receiver's box
+    const arrow = $("arrow"), dot = $("dot"); cancelAnimationFrame(raf);
+    arrow.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden");
+    if (from && to && !self) {
+      // The path bows sideways when a straight line would run across other boxes' labels.
+      const a0 = center(R[from]), b0 = center(R[to]), len = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1, nx = -(b0.y - a0.y) / len, ny = (b0.x - a0.x) / len;
+      const others = Object.keys(R).filter((k) => k !== from && k !== to && elOf(k)).map((k) => R[k]);
+      const at = (p, c, q, u) => ({ x: (1 - u) * (1 - u) * p.x + 2 * u * (1 - u) * c.x + u * u * q.x, y: (1 - u) * (1 - u) * p.y + 2 * u * (1 - u) * c.y + u * u * q.y });
+      let best = null;
+      for (const off of [0, 30, -30, 54, -54, 84, -84, 130, -130]) {
+        const c = { x: (a0.x + b0.x) / 2 + nx * off, y: (a0.y + b0.y) / 2 + ny * off }, p = edge(R[from], c), q = edge(R[to], c);
+        let hits = 0; for (let k = 1; k < 24; k++) { const pt = at(p, c, q, k / 24); if (others.some((r) => pt.x > r.x && pt.x < r.x + r.w && pt.y > r.y && pt.y < r.y + r.h)) hits++; }
+        if (!best || hits < best.hits) best = { hits, c, p, q };
+        if (!hits) break;
+      }
+      const { c, p, q } = best, fs = !uf, ts = !ut, ink = f.ghost ? "#8a8a8f" : "#1d1d1f";
+      arrow.setAttribute("d", `M${p.x},${p.y} Q${c.x},${c.y} ${q.x},${q.y}`); arrow.setAttribute("visibility", "visible");
+      // An end the step does not state: dashed path, a hollow ring instead of an arrowhead at an
+      // unstated receiver, a marker that fades in from / out towards that end. A conditional step
+      // shown on the route is a ghost: grey, dotted, hollow.
+      arrow.setAttribute("stroke", ink); arrow.setAttribute("stroke-dasharray", f.ghost ? "2 5" : fs && ts ? "" : "5 5"); arrow.setAttribute("marker-end", ts ? "url(#ah)" : "url(#ring)");
+      dot.setAttribute("fill", ts && !f.ghost ? ink : "#fff"); dot.setAttribute("stroke", ts && !f.ghost ? "#fff" : ink);
+      dot.setAttribute("visibility", "visible");
+      const t0 = performance.now(), dur = animate ? 520 : 0;
+      const tick = (now) => { const u = dur ? Math.min(1, (now - t0) / dur) : 1, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; const pt = at(p, c, q, e); dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y); dot.setAttribute("opacity", (fs ? 1 : Math.min(1, 0.1 + e * 1.8)) * (ts ? 1 : Math.max(0, 1 - Math.max(0, e - 0.45) * 1.82))); if (u < 1) raf = requestAnimationFrame(tick); };
+      tick(t0);
+    } else if (self) { const el = elOf(from); void el.offsetWidth; el.classList.add("self"); }   // no travel: a brief highlight
+
+    // banner + caption
+    const bn = $("banner"), cap = $("caption"); bn.className = "banner";
+    if (f.type === "msg") {
+      bn.style.display = "none"; const m = f.msg, fr = m.frames || [];
+      cap.innerHTML = `<div class="row1"><span class="stepno">Step ${esc(m.step)}</span>${SD.cite({ fqn: m.fqn, quote: m.quote, step: m.step })}${b.route ? `<span>in “${esc(b.route.stage)}”</span>` : ""}</div>
+        <div class="row1" style="margin-top:2px">${partyHtml(item, m.from, uf, "sender")}<span>→</span>${partyHtml(item, m.to, ut, "receiver")}${m.from === m.to ? "<span>(to itself)</span>" : self ? "<span>(both stand on the same box)</span>" : ""}${f.hand != null ? `<span class="lbl computed" title="This is the step the walk leaves this stage from">hand-off to “${esc(route[f.hand].stage)}”</span>` : ""}${f.ghost ? '<span class="ghostnote" title="Shown because you asked for conditional steps. Not counted in the footprint.">conditional · off the hand-off path</span>' : ""}</div>
+        ${framesHtml(fr)}${altsHtml(f, item, fr)}
+        <div class="lab"><span>${SD.inline(m.label)}</span>${SD.label("llm")}</div>
+        <div class="quote">“${SD.inline(showQuote(stepText(m.fqn, m.step), m.quote))}”</div>`;
+    } else if (f.kind === "enter") {
+      const n = b.node, A = infos[f.bi], par = n.parent != null ? route[n.parent] : null, cnt = { opt: 0, self: 0, tail: 0, alt: new Set(), play: 0 };
+      A.msgs.forEach((_, mi) => { const s = A.status(mi); if (s.s === "alt") cnt.alt.add(s.alt); else if (s.s in cnt) cnt[s.s]++; });
+      bn.style.display = ""; bn.classList.add(evClass(n) || "ev-source");
+      bn.innerHTML = `<span class="k">stage</span><span class="s">${esc(b.route.stage)}</span><span class="b">${par ? `entered from “${esc(par.stage)}”, ${stepLbl(n.at)} · ${esc(kindOf(n))}` : "the walk starts here"}</span>`;
+      const hidden = [cnt.opt ? `${cnt.opt} conditional step${cnt.opt > 1 ? "s" : ""} off the hand-off path` : "", cnt.self ? `${cnt.self} internal step${cnt.self > 1 ? "s" : ""}` : "", cnt.tail ? `${cnt.tail} after the last hand-off (summarized on the way back)` : ""].filter(Boolean);
+      const autoId = Object.keys(A.auto)[0];
+      cap.innerHTML = `<div class="row1"><span class="stepno">Stage</span>${SD.label("llm", "which behaviors are stages, and their names: read by an LLM")}${SD.refChip(item.behavior)}<span>${cnt.play} of ${A.msgs.length} extracted messages play here</span></div>
+        <div class="lab">${esc(b.route.stage)}</div>
+        <div class="gap">${par ? `${SD.label("computed")} <b style="color:var(--ink)">Entered from “${esc(par.stage)}”, ${stepLbl(n.at)}</b> ${SD.cite({ fqn: par.fqn, step: n.at || undefined })} · <b>${esc(kindOf(n))}</b>: ${evidence(n)}` : `${SD.label("computed")} The walk starts here: the first behavior on the LLM's route.`}</div>
+        ${hidden.length || cnt.alt.size ? `<div class="gap">${SD.label("computed")} Not shown in this stage: ${[...hidden, cnt.alt.size ? `${cnt.alt.size} either/or that the walk does not pass through (one card each)` : ""].filter(Boolean).join("; ")}. They are in the list on the right.</div>` : ""}
+        ${A.fallback === "self" ? `<div class="gap">${SD.label("computed")} Nothing in this stage moves between two parties on the hand-off path, so its internal steps are shown instead of leaving the stage empty.</div>` : ""}
+        ${A.fallback === "auto" ? `<div class="gap">${SD.label("computed")} Every message of this stage sits inside an either/or that the walk does not decide. So the stage is not empty, the branch <b>${esc(A.auto[autoId])}</b> is shown (the one with the most messages between two parties). Not shown: ${altsOf(item)[autoId].branches.filter((x) => x !== A.auto[autoId]).map((x) => `<b>${esc(x)}</b>`).join(", ")}.</div>` : ""}
+        ${!cnt.play ? `<div class="gap">${SD.label("computed")} <b style="color:var(--ink)">Nothing to play in this stage:</b> ${A.msgs.length ? "none of its messages is on the hand-off path" : "no messages were extracted for it"}.</div>` : ""}`;
+    } else if (f.kind === "alts") {
+      const a = altsOf(item)[f.alt], m = item.messages[f.mi], outer = (m.frames || []).slice(0, (m.frames || []).findIndex((x) => x.id === f.alt));
+      bn.style.display = ""; bn.classList.add("card");
+      bn.innerHTML = `<span class="k">either/or · not played</span><span class="b">${a.branches.map((x) => esc((x || "(unnamed)").replace(/[`\[\]]/g, ""))).join("  /  ")}</span>`;
+      cap.innerHTML = `<div class="row1"><span class="stepno">Step ${esc(m.step)}</span>${SD.cite({ fqn: m.fqn, step: m.step })}<span>in “${esc(b.route.stage)}”</span>${SD.label("computed", "not played")}</div>
+        ${framesHtml(outer)}
+        <div class="lab">Alternatives here${a.label && !isElse(a.label) ? ": " + SD.inline(a.label) : ""}</div>
+        <div class="alts" style="font-size:13px">${pillsHtml(item, f.alt, null)}</div>
+        <div class="gap">Only one of these happens, and the walk does not pass through any of them on its way to the next stage, so none is played. Click one to play that branch here. Their messages are in the list on the right.</div>`;
+    } else if (f.kind === "unwind") {
+      const A = infos[f.bi], tail = A.msgs.map((m, mi) => ({ m, mi })).filter((x) => x.mi >= A.tailStart), plain = tail.filter((x) => !(x.m.frames || []).some((fr) => fr.type !== "loop"));
+      bn.style.display = ""; bn.classList.add("card");
+      bn.innerHTML = `<span class="k">↩ returning through</span><span class="s">${esc(b.route.stage)}</span>`;
+      cap.innerHTML = `<div class="row1"><span class="stepno">↩ Returning</span>${SD.label("computed")}${SD.refChip(item.behavior)}<span>“${esc(b.route.stage)}”: everything it handed off to has been played.</span></div>
+        <div class="gap">${tail.length ? `${st.tail[f.bi] ? "Its steps after the last hand-off were played above." : `Its remaining steps are not played. The unconditional ones (${plain.length} of ${tail.length} remaining messages):`} <button class="btn" data-tail="${f.bi}">${st.tail[f.bi] ? "stop playing them" : "play them"}</button>` : "Nothing was extracted from this behavior after its last hand-off."}</div>
+        ${st.tail[f.bi] ? "" : `<ul class="tails">${plain.map((x) => `<li>step ${esc(x.m.step)} · <span class="prose">“${SD.inline(showQuote(stepText(x.m.fqn, x.m.step), x.m.quote))}”</span> ${SD.cite({ fqn: x.m.fqn, quote: x.m.quote, step: x.m.step })}</li>`).join("")}</ul>${tail.length - plain.length ? `<div class="gap">+ ${tail.length - plain.length} conditional or alternative steps (interrupts, errors, other branches), in the list on the right.</div>` : ""}`}`;
+    } else if (f.kind === "end") {
+      const nMsg = frames.filter((g) => g.type === "msg").length;
+      bn.style.display = ""; bn.innerHTML = `<span class="k">end of the walk</span><span class="s">${order.length} of ${route.length} stages entered</span><span class="b">${nMsg} messages played</span>`;
+      cap.innerHTML = `<div class="row1"><span class="stepno">End of the walk</span>${SD.label("computed")}<span>The tinted boxes are every party a played message touched.</span></div>
+        <div class="gap" style="color:var(--ink)"><b>On the LLM's route, but not reached</b> (${offWalk.length} of ${route.length}; not played — click one in the list on the left to play it on its own):</div>
+        ${offWalk.map((i) => `<div class="gap">${SD.refChip(route[i].fqn)} “${esc(route[i].stage)}” · ${offReason(node[i])}</div>`).join("") || '<div class="gap">none</div>'}`;
+    } else {
+      const tot = item.messages.length; bn.style.display = "none";
+      cap.innerHTML = `<div class="row1"><span>${SD.refChip(item.behavior)}</span><span>${tot} messages extracted · ${item.participants.length} parties</span></div>
+        <div class="gap">${tot ? `None of its ${tot} messages play with the current options (internal steps skipped, or not on the chosen path). Change the options on the right.` : `No messages were extracted for this behavior (its steps involve fewer than two parties), so there is nothing to play here. ${SD.cite({ fqn: item.behavior })} opens its text.`}</div>`;
+    }
+    cap.scrollTop = 0;
+    $("title").innerHTML = mode === "route"
+      ? `<span class="t">The main request path</span><span class="note">${SD.label("llm")} which ${route.length} behaviors · ${SD.label("computed")} call order (${order.length} entered, ${offWalk.length} not reached) and which messages play</span>`
+      : `<span class="t">${SD.refChip(item.behavior)}</span><span class="note">${item.messages.length} messages · ${item.participants.length} parties${item.participants.some((p) => !p.entity) ? ` · ${item.participants.filter((p) => !p.entity).length} with no entity in the sysdef` : ""}</span>`;
+    drawStepText(f); drawList(f); drawScrub();
+    $("pos").textContent = `${idx + 1} / ${frames.length}`;
+    document.querySelectorAll("#stages .stg[data-bi]").forEach((el) => { const n = +el.dataset.bi, at = frames.findIndex((g) => g.kind === "enter" && g.bi === n), cur = n === f.bi && f.kind !== "end"; el.classList.toggle("cur", cur); el.classList.toggle("done", at < idx && !cur); if (cur) el.scrollIntoView({ block: "nearest" }); });
+    const def = JSON.stringify(defState()), now = JSON.stringify(st);
+    history.replaceState(null, "", "#" + encodeURIComponent(mode) + (idx ? "@" + idx : "") + (now !== def ? "&s=" + encodeURIComponent(now) : ""));
+  };
+
+  // The full text of the step being played, quoted part highlighted, always beside the map.
+  const drawStepText = (f) => {
+    const b = behaviors[f.bi], item = b.item; let fqn = null, step = null, quote = "", what = "";
+    if (f.type === "msg") { fqn = f.msg.fqn; step = f.msg.step; quote = f.msg.quote; what = "the step being played"; }
+    else if (f.kind === "alts") { fqn = item.behavior; step = item.messages[f.mi].step; what = "the step with the either/or"; }
+    else if (f.kind === "enter" && b.node.parent != null) { const l = b.node.link; fqn = route[b.node.parent].fqn; step = b.node.at; quote = l.kind === "source" ? (l.llm?.from?.quote || "") : (l.item.from.quote || ""); what = "the step the walk leaves from"; }
+    else if (f.kind === "enter") { fqn = item.behavior; what = "the behavior's opening"; }
+    if (!fqn) { $("steptext").innerHTML = `<div class="hd"><span class="cap2">step text</span></div><div class="small muted">No step is being played on this frame.</div>`; return; }
+    const raw = step ? stepText(fqn, step) : (SD.rec(fqn).intro || SD.firstSentence(SD.rec(fqn).text || ""));
+    const [head, ...bul] = String(raw).split(/\n(?=-\s)/);   // "- " bullet lines inside a step, as SD.stepBody splits them
+    const body = markQuote(head, quote) + (bul.length ? `<ul>${bul.map((x) => `<li>${markQuote(x.replace(/^-\s+/, ""), quote)}</li>`).join("")}</ul>` : "");
+    $("steptext").innerHTML = `<div class="hd"><span class="cap2">${what}</span>${SD.label("source")}${SD.cite({ fqn, step: step || undefined })}</div><div class="body">${body || '<span class="muted">(no text)</span>'}</div>`;
+    $("steptext").scrollTop = 0; $("steptext").querySelector("mark.q")?.scrollIntoView({ block: "nearest" });
+  };
+
+  const WHY = { nt: "not taken on this path · click to take this branch", alt: "one of the alternatives the walk does not pass through · click to play this branch", tail: "after the last hand-off; summarized on the way back · click to play", opt: "conditional, off the hand-off path · click to show conditional steps", self: "internal step, not a frame · click to show internal steps" };
+  let listKey = "";
+  const frameOf = (bi, mi) => frames.findIndex((g) => g.type === "msg" && g.bi === bi && g.mi === mi);
+  const drawList = (f) => {
+    const el = $("list"), b = behaviors[f.bi], item = b.item, key = mode + ":" + f.bi;
+    if (listKey !== key) {
+      listKey = key;
+      const lab = (pid) => esc(party(item, pid)?.label || pid), sts = item.messages.map((_, i) => statusOf(f.bi, i)), cnt = (s) => sts.filter((x) => x.s === s).length;
+      const nInt = item.messages.filter(internal).length, nAlt = Object.values(altsOf(item)).filter((a) => a.branches.length > 1).length;
+      const optsHtml = mode === "route"
+        ? `<label class="opt"><input type="checkbox" data-o="showOpt" ${st.showOpt ? "checked" : ""}><span><b>show conditional steps</b> — “only if” steps off the hand-off path, drawn as ghosts and left out of the footprint. ${item.messages.filter((m, i) => sts[i].s === "opt" || sts[i].ghost).length} in this stage.</span></label>
+           <label class="opt"><input type="checkbox" data-o="showSelf" ${st.showSelf ? "checked" : ""}><span><b>show internal steps</b> — a party acting on itself. ${nInt} in this stage.</span></label>`
+        : `<label class="opt"><input type="checkbox" data-o="onePath" ${st.onePath ? "checked" : ""}><span><b>play one path</b> — at each either/or take one branch (the first, unless you pick another); the rest are listed as not taken. ${nAlt} either/or here.</span></label>
+           <label class="opt"><input type="checkbox" data-o="skipSelf" ${st.skipSelf ? "checked" : ""}><span><b>skip internal steps</b> — a party acting on itself, so stepping moves between boxes. ${nInt} here.</span></label>`;
+      el.innerHTML = `<div class="cap2">${b.route ? `stage · ${esc(b.route.stage)}` : "messages"}</div><h3>${esc(SD.short(item.behavior))}</h3>${optsHtml}
+        <div class="hint">${cnt("play")} of ${item.messages.length} extracted messages play, in the order of the numbered steps. Click one to jump; click a dimmed one to play it.</div>
+        ${item.messages.map((m, i) => { const fi = frameOf(f.bi, i), s = sts[i].s, fr = m.frames || [], uf = unstated(item, m, "from"), ut = unstated(item, m, "to");
+          return `<div class="msg ${s === "play" ? "" : "off s-" + s}" data-mi="${i}" data-frame="${fi}"><div class="st">${esc(m.step)}</div><div><div class="ft">${uf ? "(?) " : ""}${lab(m.from)} ${m.from === m.to ? "↻" : "→ " + lab(m.to) + (ut ? " (?)" : "")}${sts[i].hand != null ? " · <b>hand-off</b>" : ""}</div><div class="lb">${SD.inline(m.label)}</div>${fr.length ? `<div class="wn">${frText(fr)}</div>` : ""}${s === "play" ? "" : `<div class="why2">${WHY[s]}</div>`}</div></div>`; }).join("") || '<div class="empty">No messages extracted.</div>'}
+        <div class="small muted" style="margin-top:10px">(?) marks an end the step does not state or name.</div>
+        <div style="margin-top:10px">${SD.provenance(seq)}</div>${mode === "route" ? `<div class="small muted" style="margin-top:6px">route and links:</div>${SD.provenance(cont)}${RJ ? SD.provenance(RJ) : ""}` : ""}`;
+    }
+    el.querySelectorAll(".msg").forEach((r) => { const n = +r.dataset.frame; r.classList.toggle("cur", f.type === "msg" && n === idx); r.classList.toggle("past", n >= 0 && n < idx); });
+    el.querySelector(".msg.cur")?.scrollIntoView({ block: "nearest" });
+  };
+  let scrubFor = null;
+  const drawScrub = () => {
+    const el = $("scrub");
+    if (scrubFor !== frames) { scrubFor = frames; el.innerHTML = frames.map((g, i) => `<div class="tk ${g.type === "banner" ? "bn" : g.type === "card" ? "cd" : (g.msg.frames || []).length ? "cond" : ""}" data-i="${i}"></div>`).join(""); }
+    [...el.children].forEach((t, i) => { t.classList.toggle("past", i < idx); t.classList.toggle("cur", i === idx); });
+  };
+
+  // ---- controls ----
+  const go = (n, animate = true) => { n = Math.max(0, Math.min(frames.length - 1, n)); if (n === idx && mapKey) return; idx = n; render(animate); };
+  const stop = () => { playing = false; clearTimeout(timer); $("b-play").firstChild.textContent = "Play "; };
+  const playTick = () => { if (!playing) return; if (idx >= frames.length - 1) return stop(); timer = setTimeout(() => { go(idx + 1); playTick(); }, 2400 / +$("speed").value); };
+  const toggle = () => { if (playing) return stop(); if (idx >= frames.length - 1) go(0); playing = true; $("b-play").firstChild.textContent = "Pause "; playTick(); };
+  $("b-fwd").onclick = () => { stop(); go(idx + 1); }; $("b-back").onclick = () => { stop(); go(idx - 1); }; $("b-play").onclick = toggle;
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.matches?.("input:not([type=checkbox]), select, textarea") || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === "ArrowRight") { ev.preventDefault(); stop(); go(idx + 1); }
+    else if (ev.key === "ArrowLeft") { ev.preventDefault(); stop(); go(idx - 1); }
+    else if (ev.key === " ") { ev.preventDefault(); document.activeElement?.blur?.(); toggle(); }
+    else if (ev.key === "Home") { stop(); go(0); } else if (ev.key === "End") { stop(); go(frames.length - 1, false); }
+  });
+  const scrubTo = (ev) => { const r = $("scrub").getBoundingClientRect(); const t = document.elementFromPoint(Math.max(r.left + 1, Math.min(r.right - 1, ev.clientX)), r.bottom - 3)?.closest(".tk"); if (t) { stop(); go(+t.dataset.i, false); } };
+  let dragging = false;
+  $("scrub").addEventListener("mousedown", (ev) => { dragging = true; scrubTo(ev); ev.preventDefault(); });
+  document.addEventListener("mousemove", (ev) => { if (dragging) scrubTo(ev); });
+  document.addEventListener("mouseup", () => { dragging = false; });
+  // Rebuild the frames after an option or branch change, staying on the same frame (or the nearest earlier one of the same behavior).
+  const same = (g, c) => g.type === c.type && g.bi === c.bi && g.mi === c.mi && g.kind === c.kind && g.alt === c.alt;
+  const rebuild = (want) => {
+    const cur = want || frames[idx]; stop(); build(mode);
+    let n = frames.findIndex((g) => same(g, cur));
+    if (n < 0) { n = frames.findIndex((g) => g.kind === "enter" && g.bi === cur.bi); if (n < 0) n = 0; frames.forEach((g, i) => { if (g.bi === cur.bi && g.type === "msg" && cur.mi != null && g.mi <= cur.mi) n = i; }); }
+    idx = n; listKey = ""; render(false);
+  };
+  // Make one message play: take its branches, and switch on whatever else hides it.
+  const reveal = (bi, mi) => {
+    const item = behaviors[bi].item, m = item.messages[mi];
+    for (const fr of m.frames || []) if (fr.type === "alt") st.choice[ckey(item, fr.id)] = fr.branch || "";
+    for (let k = 0; k < 4; k++) {
+      if (mode === "route") infos = buildRoute(st).inf;
+      const s = statusOf(bi, mi).s; if (s === "play") break;
+      if (s === "tail") st.tail[bi] = true; else if (s === "opt") st.showOpt = true; else if (s === "self") { st.showSelf = true; st.skipSelf = false; } else if (s === "nt") st.onePath = mode === "route" ? st.onePath : true; else break;
+    }
+    rebuild({ type: "msg", bi, mi });
+  };
+  $("list").addEventListener("click", (ev) => {
+    const r = ev.target.closest(".msg"); if (!r || ev.target.closest("a.ref")) return;
+    if (+r.dataset.frame >= 0) { stop(); return go(+r.dataset.frame); }
+    reveal(frames[idx].bi, +r.dataset.mi);
+  });
+  $("list").addEventListener("change", (ev) => { const o = ev.target.dataset.o; if (!o) return; st[o] = ev.target.checked; rebuild(); });
+  // branch pills (caption): take that branch; clicking the reader's own pick again undoes it
+  $("caption").addEventListener("click", (ev) => {
+    const t = ev.target.closest("[data-tail]"); if (t) { const i = +t.dataset.tail; if (st.tail[i]) delete st.tail[i]; else st.tail[i] = true; return rebuild({ type: "card", kind: "unwind", bi: i }); }
+    const p = ev.target.closest(".pill[data-alt]"); if (!p) return;
+    const bi = frames[idx].bi, item = behaviors[bi].item, k = ckey(item, p.dataset.alt), br = p.dataset.branch;
+    const first = item.messages.findIndex((m) => (m.frames || []).some((fr) => fr.type === "alt" && fr.id === p.dataset.alt && (fr.branch || "") === br));
+    if (mode !== "route" && !st.onePath) { stop(); const fi = item.messages.findIndex((m, i) => i >= first && frameOf(bi, i) >= 0 && (m.frames || []).some((fr) => fr.id === p.dataset.alt && (fr.branch || "") === br)); if (fi >= 0) go(frameOf(bi, fi)); return; }
+    if (st.choice[k] === br && mode === "route") { delete st.choice[k]; return rebuild({ type: "card", kind: "alts", bi, alt: p.dataset.alt, mi: frames[idx].mi }); }
+    st.choice[k] = br; build(mode);
+    const mi = item.messages.findIndex((m, i) => i >= first && statusOf(bi, i).s === "play" && (m.frames || []).some((fr) => fr.id === p.dataset.alt && (fr.branch || "") === br));
+    rebuild(mi >= 0 ? { type: "msg", bi, mi } : { type: "msg", bi, mi: first });
+  });
+  // clicking a box on the map opens its source
+  stage.addEventListener("click", (ev) => { const b = ev.target.closest(".bx"); if (b && SD.E[b.dataset.key]) SD.panel.open(b.dataset.key); });
+  // the stage is laid out in pixels, so lay it out again whenever its box changes size
+  let rz; new ResizeObserver(() => { const sz = stage.clientWidth + "x" + stage.clientHeight; if (sz === lastSize || !frames.length) return; clearTimeout(rz); rz = setTimeout(() => { mapKey = ""; render(false); }, 60); }).observe(stage);
+
+  // ---- picker ----
+  const nParties = (i) => i.participants.length;
+  const drawPicker = (q = "") => {
+    const ql = q.toLowerCase(), groups = {};
+    for (const it of items) if (!ql || it.behavior.toLowerCase().includes(ql)) (groups[top2(it.behavior)] ||= []).push(it);
+    const ord = [...SUBS, ...EXTS, ...Object.keys(groups).filter((g) => !SUBS.includes(g) && !EXTS.includes(g))].filter((g) => groups[g]);
+    $("pk-list").innerHTML = ord.map((g) => `<div class="grp"><div class="cap2"><span class="dot" style="--sub:${SD.color(g)}"></span>${esc(SD.E[g]?.name || g)} · ${groups[g].length}</div>${groups[g].sort((a, b) => !a.messages.length - !b.messages.length || nParties(b) - nParties(a) || b.messages.length - a.messages.length).map((it) => { const un = it.participants.filter((p) => !p.entity).length; return `<div class="bh ${it.behavior === mode ? "cur" : ""} ${it.messages.length ? "" : "zero"}" data-b="${esc(it.behavior)}"><div class="nm">${esc(it.behavior.slice(g.length + 1))}</div><div class="m">${it.messages.length ? `${nParties(it)} parties · ${it.messages.length} messages${un ? ` · <span class="u">${un} not in sysdef</span>` : ""}` : "nothing to play: no messages between parties"}</div></div>`; }).join("")}</div>`).join("") || '<div class="empty">No behavior matches.</div>';
+  };
+  $("picker").innerHTML = `${route.length ? `<div class="special" id="pk-route"><b>The main request path</b><span class="s">One request walked down through the system as a call tree. Press → to step.</span></div>` : ""}<div id="stages"></div>
+    <div class="cap2" style="margin-bottom:4px">or one behavior · ${items.length} ${SD.label("computed", "most parties first")}</div><input class="search" id="q" placeholder="Filter behaviors…  ( / )"><div id="pk-list"></div>`;
+  const select = (m, at = 0, S = null) => {
+    if (m !== "route" && !byB[m]) m = route.length ? "route" : items[0].behavior;
+    if (m === "route" && !route.length) m = items[0].behavior;
+    stop(); st = Object.assign(defState(), S || {}); mapKey = ""; listKey = "";
+    build(m); idx = Math.max(0, Math.min(frames.length - 1, at));
+    const pr = $("pk-route"); if (pr) pr.classList.toggle("cur", m === "route");
+    $("stages").innerHTML = m !== "route" ? "" : `<div class="cap2 sh">the walk · ${order.length} stages in call order</div><div class="key">entered by: <span class="ev-source">source link</span><span class="ev-llm">LLM-read</span><span class="ev-bridge">bridge</span></div>`
+      + order.map((i) => `<div class="stg ${evClass(node[i])}" data-bi="${i}" style="margin-left:${depthOf(i) * 7}px" title="${esc(SD.short(route[i].fqn))}${node[i].parent != null ? " — entered from “" + esc(route[node[i].parent].stage) + "”, " + stepLbl(node[i].at) + " · " + esc(kindOf(node[i])) : ""}"><span class="n">${depthOf(i) ? "↳" : ""}</span><span>${esc(route[i].stage)}</span></div>`).join("")
+      + `<div class="cap2 sh">on the LLM's route, but not reached · ${offWalk.length}</div>` + offWalk.map((i) => `<div class="stg off" data-solo="${esc(route[i].fqn)}" title="${offReason(node[i])}. Click to play it on its own."><span class="n">✕</span><span>${esc(route[i].stage)}<span class="r">${node[i].type === "weak" ? "weak link" : "not connected"}</span></span></div>`).join("");
+    drawPicker($("q").value); document.querySelector("#picker .bh.cur")?.scrollIntoView({ block: "nearest" }); render(false);
+  };
+  $("picker").addEventListener("click", (ev) => {
+    if (ev.target.closest("#pk-route")) return select("route");
+    const s = ev.target.closest(".stg");
+    if (s && s.dataset.solo) return select(s.dataset.solo);
+    if (s) { stop(); return go(frames.findIndex((g) => g.kind === "enter" && g.bi === +s.dataset.bi)); }
+    const b = ev.target.closest(".bh"); if (b) select(b.dataset.b);
+  });
+  $("q").addEventListener("input", () => drawPicker($("q").value));
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== $("q")) { ev.preventDefault(); $("q").focus(); } });
+
+  SD.wire();
+  const fromHash = () => { const [head, s] = decodeURIComponent(location.hash.slice(1)).split("&s="), [m, at] = head.split("@"); let S = null; try { if (s) S = JSON.parse(s); } catch { S = null; } return [m || "route", +at || 0, S]; };
+  window.addEventListener("hashchange", () => { const [m, at, S] = fromHash(); if (m !== mode || JSON.stringify(Object.assign(defState(), S || {})) !== JSON.stringify(st)) select(m, at, S); else go(at, false); });
+  select(...fromHash());
+})();
+</script>
+</body>
+</html>

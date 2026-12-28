@@ -1,0 +1,115 @@
+component: Codex.Safety.NetworkProxy
+description: >
+  A local egress proxy that turns "network on or off" into per-host
+  policy. When managed networking is active, sandboxed commands can reach
+  only the proxy's loopback listeners ([Codex.Safety.Sandbox]) and receive
+  `HTTP_PROXY`, `HTTPS_PROXY`, `WS_PROXY`, `WSS_PROXY` and `ALL_PROXY`
+  pointing at them; the proxy then allows, denies or asks per request.
+  Crate `codex-network-proxy` (built on Rama; also a standalone binary
+  reading a JSON policy, `--strict` for managed hosts); core wiring in
+  `core/src/tools/network_approval.rs` and `core/src/network_policy_decision.rs`.
+  Feature `network_proxy` (experimental). DNS rebinding is out of scope:
+  hosts that need hard egress guarantees should also firewall at a lower
+  layer.
+
+config:
+  network-settings:
+    description: >
+      The `network` table of the selected permission profile
+      ([Codex.Safety.Permissions.named-profiles]); managed hosts can also
+      constrain it from [Codex.Config.Requirements].
+    fields:
+      enabled:
+        description: When false the proxy binds nothing and is a no-op.
+        type: boolean
+      proxy_url:
+        type: url
+        default: http://127.0.0.1:3128
+      enable_socks5:
+        type: boolean
+        default: "true (listener `socks_url`, default 127.0.0.1:8081; UDP via `enable_socks5_udp`)"
+      mode:
+        type: full | limited
+        default: full
+      domains: >
+        Map of host pattern to `allow` | `deny`. Exact hosts, `*.x.com`
+        (subdomains only), `**.x.com` (apex and subdomains), `?` (one byte);
+        ASCII case-insensitive, no IDNA conversion; a bare `*` is rejected.
+      allow_local_binding: >
+        Default false (true for MXC, which cannot enforce false). False
+        blocks loopback, private and link-local destinations unless the IP
+        literal or `localhost` is allowlisted; names that resolve to such
+        addresses stay blocked.
+      allow_upstream_proxy: Honour the host's own `HTTP(S)_PROXY` for upstream requests.
+      dangerously_allow_non_loopback_proxy: Off by default; listeners are clamped to loopback.
+      unix_sockets: macOS only; allowlist of socket paths reachable via the `x-unix-socket` header. `dangerously_allow_all_unix_sockets` skips it.
+      transparent_tcp: Linux only; route all outbound TCP through the proxy (see [Codex.Safety.Sandbox.Bubblewrap.build-namespace]).
+      mitm: >
+        HTTPS interception hooks and actions; `version = 2` is required for
+        origin-scoped hooks and credential substitution, so older clients
+        reject the table instead of misreading it.
+
+behavior:
+  evaluate-request: |
+    For each HTTP request, HTTPS `CONNECT`, or SOCKS5 TCP/UDP target.
+    1. Proxy disabled: block (`proxy_disabled`).
+    2. Host matches a `deny` pattern: block (`denied`). Deny always wins.
+    3. Local or private destination without permission: block
+       (`not_allowed_local`).
+    4. Host matches no `allow` pattern (including when there are no allow
+       entries at all): `not_allowed`, the only outcome the policy decider
+       may override; see [Codex.Safety.NetworkProxy.network-approval].
+    5. Limited mode: only `GET`, `HEAD`, `OPTIONS`. HTTPS must be
+       intercepted to see the method, so `CONNECT` and SOCKS5 `:443` without
+       MITM are blocked (`mitm_required`); other SOCKS5 traffic is blocked.
+    6. With MITM active, run matching hooks (scheme, port, host, method,
+       path prefix, query, headers, body) and their actions.
+    Blocks are HTTP 403 with an `x-proxy-error` header
+    (`blocked-by-allowlist`, `blocked-by-denylist`,
+    `blocked-by-method-policy`, `blocked-by-policy`). Each decision emits an
+    audit event `codex.network_proxy.policy_decision` without URL paths or
+    queries.
+  network-approval: |
+    How an allowlist miss becomes a question instead of a failure.
+    1. Only under a managed permission profile and approval policy other than
+       `never`; otherwise the miss is denied.
+    2. Attribute the request to the tool call that launched it, via a
+       per-execution proxy identity. Unattributable requests are denied.
+    3. A host already approved for the session is allowed immediately.
+    4. Concurrent requests to the same host and port in one turn share one
+       pending decision.
+    5. Build a `network_access` approval (host, protocol, port, triggering
+       command) and send it through [Codex.Safety.Approvals.route-request],
+       so [Codex.Safety.Guardian] or the person answers.
+    6. Allow once or for the session lets the connection through; a network
+       policy amendment also persists a `network_rule` via
+       [Codex.Safety.ExecPolicy.persist-amendment] and updates the live
+       allow or deny list.
+    7. If the command already failed on the block, the failure carries a
+       structured policy decision and the orchestrator offers a network
+       retry ([Codex.Safety.Approvals.escalate-on-denial]).
+
+components:
+  Mitm:
+    description: >
+      HTTPS man-in-the-middle, on automatically in limited mode or when hooks
+      are configured. The CA private key stays in proxy memory; public CA
+      bundles are written under `CODEX_HOME/proxy/` and passed to commands
+      through the usual CA env variables. Actions: strip or inject request
+      headers (injected secrets read from env or file, optionally only
+      replacing an exact `placeholder` value), substitute placeholder
+      markers in bodies (16 to 256 byte markers, 8 MiB default and 16 MiB
+      maximum body), and re-sign AWS SigV4 requests made with a placeholder
+      access key (feature `credential_masking`), so a command can use a
+      credential it never sees.
+
+data:
+  domain-lists: >
+    The effective allow and deny lists: the profile's `domains`, plus
+    `network_rule` entries from [Codex.Safety.ExecPolicy], plus hosts added
+    at runtime by approvals. The proxy keeps them in memory and they can be
+    changed live.
+
+connects_to:
+  Codex.Safety.Approvals: Asks for review of allowlist misses attributed to a tool call.
+  Codex.Observability: Emits policy-decision audit events.

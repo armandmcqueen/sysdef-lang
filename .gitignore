@@ -1,3 +1,5 @@
 .DS_Store
 /dist/
 /sysdef
+__pycache__/
+/prototypes/**/.serve/

@@ -1,0 +1,44 @@
+[
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Sdk",
+  "quote": "Send `initialize` with clientInfo and `experimentalApi`, record the\n           server version",
+  "step": null
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Tui.ChatWidget",
+  "quote": "sends `turn/start` with the\n           structured user input (text with element ranges, local and remote\n           images, file, skill, plugin and app mentions)",
+  "step": null
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Tui.BottomPane",
+  "quote": "The choice is converted to the protocol decision (Accept,\n           AcceptForSession, an amendment variant, Decline, Cancel) and replied\n           to the server request.",
+  "step": null
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Sdk.Python",
+  "quote": "The default handler\n           accepts command and file-change approvals",
+  "step": null
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Sdk.Python",
+  "quote": "`retry_on_overload` retries transient server-overload errors",
+  "step": null
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Tui.AppLoop",
+  "quote": "Enter on a prompt sends `thread/revert` to cut the thread before that\n           turn",
+  "step": null
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Tui.ChatWidget",
+  "quote": "Enter while a turn runs sends `turn/steer`, adding the input to the\n           running turn.",
+  "step": null
+ }
+]

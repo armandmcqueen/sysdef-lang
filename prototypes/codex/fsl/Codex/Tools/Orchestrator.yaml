@@ -1,0 +1,78 @@
+component: Codex.Tools.Orchestrator
+description: >
+  The one sequence every machine-touching tool runs through: decide whether
+  approval is needed, ask, run under the selected sandbox, and on a sandbox
+  denial possibly ask again and retry with wider permissions. Tools plug in
+  through the `ToolRuntime` trait (`Approvable` + `Sandboxable`): they supply
+  their approval requirement, approval request, sandbox preference and a
+  `run` for one attempt. Implemented in `core/src/tools/orchestrator.rs` and
+  `sandboxing.rs`; used by [Codex.Tools.Shell] and [Codex.Tools.ApplyPatch].
+  What the policies mean is specified in [Codex.Safety.Approvals],
+  [Codex.Safety.Sandbox] and [Codex.Safety.ExecPolicy]; this unit is only the
+  order of operations.
+
+must:
+  fresh-review-for-escalation: >
+    A Guardian approval covers only the action it reviewed. Retrying outside
+    the sandbox requires a new approval unless the first one came from the
+    user or a hook (and was not a once-per-attempt human requirement).
+  no-silent-unsandboxing: >
+    Under approval policies `never` and `on-request`, a sandbox denial is
+    returned to the model as a denial with the original output; the command
+    is never rerun unsandboxed without asking.
+
+data:
+  approval-requirement:
+    description: What the tool's policy check decided before the first attempt.
+    type: >
+      Skip (with bypass_sandbox when an exec-policy allow rule grants full
+      trust) | NeedsApproval (optional reason and a proposed exec-policy
+      amendment) | NeedsHumanApproval (a human must decide every attempt) |
+      Forbidden (reason)
+  default-requirement: >
+    When the tool supplies none: approval policy `never` skips;
+    `on-request` and granular ask only when the filesystem sandbox is
+    restricted; `untrusted` always asks. A granular policy that disallows
+    sandbox prompts turns "ask" into Forbidden.
+  approval-cache: >
+    Per session, keyed by the serialized approval key (for example the
+    command, or each file of a patch). A decision of "approved for session"
+    is stored per key, and a later request whose keys are all stored skips
+    the prompt.
+
+behavior:
+  run: |
+    1. Compute the [Codex.Tools.Orchestrator.approval-requirement] (the
+       tool's own, else [Codex.Tools.Orchestrator.default-requirement]).
+       Forbidden returns a rejection. Skip proceeds silently. Otherwise
+       request approval from the session, which routes to the user, a hook or
+       [Codex.Safety.Guardian] and honors the
+       [Codex.Tools.Orchestrator.approval-cache]. A denial ends the call.
+    2. Choose the first attempt's sandbox. A `require_escalated` request that
+       was approved, or Skip with bypass, runs the first attempt without a
+       sandbox. If the profile has denied-read rules, escalation instead runs
+       a widened sandbox that keeps those rules. Otherwise the platform
+       sandbox is used when the permission profile requires one.
+    3. Decide whether managed networking applies (a network proxy for this
+       environment), and run the attempt.
+    4. Success, or any error that is not a sandbox denial: return it.
+    5. On a sandbox denial, stop and return the denial if the tool does not
+       escalate on failure, if the policy does not allow asking to run
+       unsandboxed (only `untrusted` and granular with sandbox approval do,
+       plus `on-request` for a blocked network host), or if denied-read rules
+       are in force and the denial was not about network.
+    6. Otherwise build a retry reason ("Network access to HOST is blocked by
+       policy." or the fixed "command failed; retry without sandbox?") and ask for approval of the
+       escalated action, unless the first approval already covers it.
+    7. Run the second attempt with no sandbox (or the same sandbox with
+       network approved, when denied-read rules apply) and return its result.
+  telemetry: >
+    Each run reports a sandbox outcome (denied, escalated, timed_out, signal)
+    with the durations of the first and escalated attempts.
+
+connects_to:
+  Codex.Safety.Approvals: Requests approval decisions and reads the approval policy.
+  Codex.Safety.Sandbox: Selects and applies the platform sandbox for each attempt.
+  Codex.Safety.NetworkProxy: >
+    Starts a network approval for attempts with managed networking; a host
+    blocked by the proxy surfaces as a sandbox denial with network context.

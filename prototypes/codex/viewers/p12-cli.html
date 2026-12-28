@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P12 · Terminal CLI</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  main { max-width: 1040px; margin: 0 auto; padding: 22px 28px 120px; }
+  .lead { font-size: 15px; line-height: 1.55; max-width: 860px; }
+  pre.term { font-family: var(--mono); font-size: 12.5px; line-height: 1.5; background: #1d1f23; color: #e6e3dc; padding: 12px 14px; border-radius: 7px; white-space: pre; overflow-x: auto; margin: 6px 0 0; }
+  pre.term.run { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 14px; }
+  pre.term .prompt { color: #8fd18f; font-weight: 600; }
+  pre.term .exit { color: #8b8f98; }
+  /* terminal styles as sysdef.py emits them: 1 bold, 2 dim, 3 italic, 4 underline, 3x colors */
+  pre.term .a1 { font-weight: 700; } pre.term .a2 { color: #8b8f98; } pre.term .a3 { font-style: italic; } pre.term .a4 { text-decoration: underline; }
+  pre.term .a31 { color: #f08a80; } pre.term .a32 { color: #8fd18f; } pre.term .a33 { color: #e5c76b; }
+  pre.term .a34 { color: #7aa7f0; } pre.term .a35 { color: #d59be0; } pre.term .a36 { color: #6fd0d6; }
+  .ex { margin-top: 26px; }
+  .ex .q { font-size: 14.5px; }
+  .ex .cmd { font-family: var(--mono); font-size: 12px; font-weight: 600; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; margin-right: 8px; background: var(--panel); }
+  .note { color: var(--muted); font-size: 13px; margin-top: 8px; max-width: 860px; }
+  #stale { display: none; color: var(--warn); font-weight: 600; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="lead">This prototype is not a page: it is <code>sysdef.py</code>, a command-line tool in this folder. Each command answers one lookup question about the sysdef. Short names work (<code>Approvals</code> for <code>Codex.Safety.Approvals</code>; case and <code>-</code> vs <code>_</code> do not matter).</p>
+  <pre class="term run"><span class="prompt">$ cd prototypes/codex/viewers</span>
+<span class="prompt">$ uv run sysdef.py --help</span></pre>
+  <p class="note">Every block below is the real output of the command on its first line, as a terminal 124 columns wide shows it, captured from the sysdef with hash <code>1f63c74bb5741265</code>. When piped, the same commands print no color and one unwrapped line per record. To capture them again: <code>uv run gen_p12_page.py</code>. <span id="labels"></span></p>
+  <p id="stale">The sysdef has changed since these outputs were captured. Run <code>uv run gen_p12_page.py</code> to refresh them.</p>
+  <section class="ex" id="show-unit">
+  <div class="q"><span class="cmd">show</span>What is this? A unit: its description, one line per entry, then its connections.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py show Approvals</span>
+<span class="a1 a36">Codex.Safety.Approvals</span><span class="a2"> (unit)</span><span class="a2">  [fsl] fsl/Codex/Safety/Approvals.yaml:1</span><span class="a2">  (also in hl: --layer hl)</span>
+  When a reviewer is asked, who the reviewer is, what they can answer, and what each answer authorises. Also owns the
+  attempt sequence around a tool call: approval, first attempt under the sandbox, and the escalated retry after a sandbox
+  denial (`core/src/tools/orchestrator.rs`, routing in `core/src/tools/approvals.rs`, patch rules in `core/src/safety.rs`).
+  The per-tool runtimes that invoke this live under <span class="a36">[Tools.Router]</span>.
+  <span class="a2">data     </span><span class="a33">approval-requirement</span>: <span class="a3">skip | needs-approval | needs-human-approval | forbidden</span><span class="a2"> — </span>The per-call result
+             of policy evaluation, carried through review and retry.
+             .skip<span class="a2"> — </span>Run without asking; `bypass_sandbox` set only by explicit execpolicy allow rules. …
+             .needs-approval<span class="a2"> — </span>Ask the configured reviewer; carries a reason and optional proposed amendment.
+             .needs-human-approval<span class="a2"> — </span>A managed `prompt-user` checkpoint; carries a reason.
+             .forbidden<span class="a2"> — </span>Reject with a reason returned to the model.
+  <span class="a2">data     </span><span class="a33">approval-action</span>: <span class="a3">exec_command | write_stdin | apply_patch | mcp_tool_call | network_access | </span>
+             <span class="a3">request_permissions</span><span class="a2"> — </span>What is being approved. …
+  <span class="a2">data     </span><span class="a33">review-decision</span>: <span class="a3">approved | approved_execpolicy_amendment | approved_for_session | </span>
+             <span class="a3">approved_mcp_policy_amendment | network_policy_amendment | denied | timed_out | abort</span><span class="a2"> — </span>`denied` carries a
+             rejection message and lets the turn continue; `abort` interrupts the turn; `timed_out` is only produced by
+             automatic review. …
+  <span class="a2">data     </span><span class="a33">session-approval-cache</span><span class="a2"> — </span>Per-session map from approval key to `approved_for_session`. …
+  <span class="a2">behavior </span><span class="a34">requirement-mapping</span><span class="a2"> — </span>Turns an execpolicy decision into an <span class="a36">[Safety.Approvals.approval-requirement]</span>.<span class="a2">  </span>
+             <span class="a2">(4 steps)</span>
+  <span class="a2">behavior </span><span class="a34">route-request</span><span class="a2"> — </span>Runs for every approval request, whatever the tool.<span class="a2">  (7 steps)</span>
+  <span class="a2">behavior </span><span class="a34">human-checkpoint</span><span class="a2"> — </span>For `prompt-user` matches, documented in the app-server README.<span class="a2">  (3 steps)</span>
+  <span class="a2">behavior </span><span class="a34">attempt-with-escalation</span><span class="a2"> — </span>The orchestrator&#x27;s sequence for one sandboxable tool call.<span class="a2">  (4 steps)</span>
+  <span class="a2">behavior </span><span class="a34">escalate-on-denial</span><span class="a2"> — </span>Return the denial to the model if the tool does not escalate, or the policy
+             disallows unsandboxed retries (`never`, `on-request`, granular with `sandbox_approval` off). …<span class="a2">  (4 steps)</span>
+  <span class="a2">behavior </span><span class="a34">patch-safety</span><span class="a2"> — </span>`apply_patch` admission (`assess_patch_safety`).<span class="a2">  (3 steps)</span>
+  <span class="a2">config   </span><span class="a35">approval-policy</span>: <span class="a3">untrusted | on-request | granular | never</span> = <span class="a1">on-request (`on-failure` is accepted as a</span>
+             <span class="a1">legacy alias)</span><span class="a2"> — </span>Key `approval_policy`; restricted by `allowed_approval_policies` in <span class="a36">[Config.Requirements]</span>.
+             .untrusted<span class="a2"> — </span>Every command not explicitly allowed by a rule is reviewed. …
+             .on-request<span class="a2"> — </span>The model decides: it asks by requesting escalation or extra permissions on a call. …
+             .granular<span class="a2"> — </span>Like on-request, with per-category switches; a disabled category is auto-rejected instead of
+               shown: `sandbox_approval`, `rules`, `skill_approval`, `request_permissions`, `mcp_elicitations`.
+             .never<span class="a2"> — </span>Nothing is ever asked; anything needing approval is rejected and the sandbox is the only guard.
+  <span class="a2">config   </span><span class="a35">approvals-reviewer</span>: <span class="a3">user | auto_review</span> = <span class="a1">user (`guardian_subagent` is a legacy alias of auto_review)</span><span class="a2"> —</span>
+             Key `approvals_reviewer`. …
+  <span class="a2">connects </span><span class="a2">→ </span><span class="a1 a36">Safety.ExecPolicy</span><span class="a2"> — </span>Asks for the decision for each lowered command.
+  <span class="a2">connects </span><span class="a2">→ </span><span class="a1 a36">Safety.Guardian</span><span class="a2"> — </span>Offers approval actions for automatic review.
+  <span class="a2">connects </span><span class="a2">→ </span><span class="a1 a36">Safety.Sandbox</span><span class="a2"> — </span>Runs each attempt under the selected sandbox or none.
+  <span class="a2">connects </span><span class="a2">→ </span><span class="a1 a36">Observability</span><span class="a2"> — </span>Records each decision with its source.
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="show-entry">
+  <div class="q"><span class="cmd">show</span>A non-unit name prints that entry in full. A config entry also answers to its real key.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py show approval_policy</span>
+<span class="a35">Codex.Safety.Approvals.approval-policy</span><span class="a2"> (config)</span><span class="a2">  [fsl] fsl/Codex/Safety/Approvals.yaml:11</span>
+  <span class="a2">type     </span><span class="a3">untrusted | on-request | granular | never</span>
+  <span class="a2">default  </span><span class="a1">on-request (`on-failure` is accepted as a legacy alias)</span>
+  Key `approval_policy`; restricted by `allowed_approval_policies` in <span class="a36">[Config.Requirements]</span>.
+  .untrusted
+      Every command not explicitly allowed by a rule is reviewed. Used for untrusted projects.
+  .on-request
+      The model decides: it asks by requesting escalation or extra permissions on a call. Sandbox failures are returned to
+      the model, not retried, except a blocked network host.
+  .granular
+      Like on-request, with per-category switches; a disabled category is auto-rejected instead of shown:
+      `sandbox_approval`, `rules`, `skill_approval`, `request_permissions`, `mcp_elicitations`.
+  .never
+      Nothing is ever asked; anything needing approval is rejected and the sandbox is the only guard.
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="show-depth">
+  <div class="q"><span class="cmd">show</span>With --depth, child units follow, indented, cut to their first sentence (… marks the cut).</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py show Config --layer hl --depth 1</span>
+<span class="a1 a36">Codex.Config</span><span class="a2"> (unit)</span><span class="a2">  [hl] hl/Codex/Config.yaml:1</span><span class="a2">  (also in fsl: --layer fsl)</span>
+  Turns many TOML sources into one settled configuration for each thread. There are two separate stacks. Configuration
+  layers set values: built-in defaults, system files, the User&#x27;s `~/.codex/config.toml`, named profiles, a project&#x27;s
+  `.codex/config.toml`, and command-line overrides, later ones winning. Requirements, from an Administrator, constrain
+  values: they pin a setting or limit it to a list, and they are checked again whenever a value changes at runtime. Config
+  can be edited by clients and applied to running threads without a restart.
+  <span class="a2">must     </span><span class="a32">traceable</span><span class="a2"> — </span>Every effective setting can be traced to the layer or requirement that produced it.
+  <span class="a2">must     </span><span class="a32">noncompliant-falls-back</span><span class="a2"> — </span>A configured value that requirements forbid is replaced by a permitted one,
+             with a visible warning; broken policy fails closed.
+  <span class="a2">must not </span><span class="a31">requirements-widened</span><span class="a2"> — </span>No layer, profile or override widens what requirements allow.
+  <span class="a2">must not </span><span class="a31">repository-redirects-secrets</span><span class="a2"> — </span>A repository&#x27;s own config cannot decide where credentials are sent,
+             which model provider is used, or which local commands run; and an untrusted project&#x27;s config is not loaded at
+             all.
+  <span class="a2">connects </span><span class="a2">→ </span><span class="a1 a36">ChatGptBackend</span><span class="a2"> — </span>Fetches cloud-managed configuration and requirements.
+  <span class="a2">connects </span><span class="a2">→ </span><span class="a1 a36">Host</span><span class="a2"> — </span>Reads config files and device-management settings.
+
+  <span class="a1 a36">Codex.Config.Layers</span><span class="a2"> (unit)</span><span class="a2">  [hl] hl/Codex/Config.yaml:30</span><span class="a2">  (also in fsl: --layer fsl)</span>
+    The ordered stack of sources that set values, and how they merge.
+
+  <span class="a1 a36">Codex.Config.Requirements</span><span class="a2"> (unit)</span><span class="a2">  [hl] hl/Codex/Config.yaml:33</span><span class="a2">  (also in fsl: --layer fsl)</span>
+    Administrator policy from a system file, device management or the ChatGPT backend. …
+
+  <span class="a1 a36">Codex.Config.Features</span><span class="a2"> (unit)</span><span class="a2">  [hl] hl/Codex/Config.yaml:39</span><span class="a2">  (also in fsl: --layer fsl)</span>
+    A registry of named feature flags, each at a stage from under development through experimental and stable to removed. …
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="find">
+  <div class="q"><span class="cmd">find</span>Where is this mentioned? Names first, then sentences.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py find approval_policy</span>
+<span class="a1">Names matching &#x27;approval_policy&#x27;: 2</span><span class="a2">  (case, and - vs _, ignored)</span>
+  <span class="a35">Safety.Approvals.</span><span class="a1 a4 a35">approval-policy</span><span class="a2"> (config)</span><span class="a2"> key </span>`<span class="a1 a4">approval_policy</span>`: <span class="a3">untrusted | on-request | granular | never</span> = <span class="a1">on-request </span>
+    <span class="a1">(`on-failure` is accepted as a legacy alias)</span><span class="a2"> — </span>Key `approval_policy`; restricted by `allowed_approval_policies` in
+    <span class="a36">[Config.Requirements]</span>.
+  <span class="a33">Core.Turn.turn-context</span><span class="a33">.</span><span class="a1 a4 a33">approval_policy</span><span class="a2"> (field, fsl)</span><span class="a2"> — </span>and the permission profile / sandbox policy.
+
+<span class="a1">Sentences containing &#x27;approval_policy&#x27;: 2</span>
+  <span class="a35">Safety.Approvals.approval-policy</span><span class="a2">  [fsl]</span>
+      Key `<span class="a1 a4">approval_policy</span>`; restricted by `allowed_approval_policies` in <span class="a36">[Config.Requirements]</span>.
+  <span class="a33">Sdk.TypeScript.thread-options</span><span class="a2">  [fsl]</span>
+      `<span class="a1 a4">approval_policy</span>=&quot;...&quot;`, `sandbox_workspace_write.network_access=...`, `web_search=&quot;...&quot;`).
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="refs">
+  <div class="q"><span class="cmd">refs</span>What does it reference?</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py refs Approvals</span>
+<span class="a1 a36">Codex.Safety.Approvals</span><span class="a2"> (unit)</span><span class="a1"> references 14 names in 14 places (itself and its entries)</span>
+ <span class="a2"> → </span><span class="a1 a36">Safety.ExecPolicy</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Asks for the decision for each lowered command.
+ <span class="a2"> → </span><span class="a1 a36">Safety.Guardian</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Offers approval actions for automatic review.
+ <span class="a2"> → </span><span class="a1 a36">Safety.Sandbox</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Runs each attempt under the selected sandbox or none.
+ <span class="a2"> → </span><span class="a1 a36">Observability</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Records each decision with its source.
+ <span class="a2"> → </span><span class="a1 a36">Tools.Router</span><span class="a2"> (unit)</span><span class="a2">  [fsl description]</span>
+      The per-tool runtimes that invoke this live under <span class="a36">[Tools.Router]</span>.
+ <span class="a2"> → </span><span class="a34">Safety.ExecPolicy.propose-amendment</span><span class="a2"> (behavior)</span><span class="a2">  [from .requirement-mapping, fsl behavior step 4]</span>
+      Otherwise `prompt-user` gives needs-human-approval and `prompt` gives needs-approval with the proposal from
+      <span class="a36">[Safety.ExecPolicy.propose-amendment]</span>.
+ <span class="a2"> → </span><span class="a1 a36">Extensibility.Hooks</span><span class="a2"> (unit)</span><span class="a2">  [from .route-request, fsl behavior step 2]</span>
+      Run `PermissionRequest` hooks (<span class="a36">[Extensibility.Hooks]</span>).
+ <span class="a2"> → </span><span class="a34">Safety.Guardian.review</span><span class="a2"> (behavior)</span><span class="a2">  [from .route-request, fsl behavior step 3]</span>
+      Otherwise pick the reviewer: human checkpoints go to the person; else offer to <span class="a36">[Safety.Guardian.review]</span> when the
+      policy is on-request or granular and the reviewer is `auto_review`; if Guardian declines to decide, ask the person.
+ <span class="a2"> → </span><span class="a1 a36">Core.Session</span><span class="a2"> (unit)</span><span class="a2">  [from .route-request, fsl behavior step 4]</span>
+      Ask the person: emit an exec, patch or permissions approval request on the session&#x27;s event stream (<span class="a36">[Core.Session]</span>);
+      app-server maps it to `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` or
+      `item/permissions/requestApproval` (<span class="a36">[AppServer]</span>).
+ <span class="a2"> → </span><span class="a1 a36">AppServer</span><span class="a2"> (unit)</span><span class="a2">  [from .route-request, fsl behavior step 4]</span>
+      Ask the person: emit an exec, patch or permissions approval request on the session&#x27;s event stream (<span class="a36">[Core.Session]</span>);
+      app-server maps it to `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` or
+      `item/permissions/requestApproval` (<span class="a36">[AppServer]</span>).
+ <span class="a2"> → </span><span class="a34">Safety.ExecPolicy.persist-amendment</span><span class="a2"> (behavior)</span><span class="a2">  [from .route-request, fsl behavior step 7]</span>
+      `approved_execpolicy_amendment` and network amendments are persisted by <span class="a36">[Safety.ExecPolicy.persist-amendment]</span>.
+ <span class="a2"> → </span><span class="a34">Safety.Sandbox.select-sandbox</span><span class="a2"> (behavior)</span><span class="a2">  [from .attempt-with-escalation, fsl behavior step 3]</span>
+      Run the attempt via <span class="a36">[Safety.Sandbox.select-sandbox]</span>, with a network approval scope from
+      <span class="a36">[Safety.NetworkProxy.network-approval]</span>.
+ <span class="a2"> → </span><span class="a34">Safety.NetworkProxy.network-approval</span><span class="a2"> (behavior)</span><span class="a2">  [from .attempt-with-escalation, fsl behavior step 3]</span>
+      Run the attempt via <span class="a36">[Safety.Sandbox.select-sandbox]</span>, with a network approval scope from
+      <span class="a36">[Safety.NetworkProxy.network-approval]</span>.
+ <span class="a2"> → </span><span class="a1 a36">Config.Requirements</span><span class="a2"> (unit)</span><span class="a2">  [from .approval-policy, fsl config]</span>
+      Key `approval_policy`; restricted by `allowed_approval_policies` in <span class="a36">[Config.Requirements]</span>.
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="backrefs">
+  <div class="q"><span class="cmd">backrefs</span>What references it?</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py backrefs Sandbox</span>
+<span class="a1 a36">Codex.Safety.Sandbox</span><span class="a2"> (unit)</span><span class="a1"> is referenced by 12 names in 13 places (itself and its entries)</span>
+ <span class="a2"> ← </span><span class="a1 a36">Core.Memories</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Confines the consolidation agent to the memory root with no network.
+ <span class="a2"> ← </span><span class="a1 a36">Safety.Approvals</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Runs each attempt under the selected sandbox or none.
+ <span class="a2"> ← </span><span class="a1 a36">Tools.Orchestrator</span><span class="a2"> (unit)</span><span class="a2">  [fsl connects_to]</span>
+      Selects and applies the platform sandbox for each attempt.
+ <span class="a2"> ← </span><span class="a34">Cli.Arg0Dispatch.dispatch</span><span class="a2"> (behavior)</span><span class="a2">  [fsl behavior step 2]</span>
+      If argv0&#x27;s file name is `codex-linux-sandbox`, run the Linux sandbox helper (see <span class="a36">[Safety.Sandbox]</span>); if it is
+      `apply_patch` or `applypatch`, run the standalone patch CLI (see <span class="a36">[Tools.ApplyPatch]</span>).
+ <span class="a2"> ← </span><span class="a32">Environments.sandbox-on-the-executor</span><span class="a2"> (must)</span><span class="a2">  [fsl must]</span>
+      The harness sends portable sandbox intent; the executor resolves it to concrete wrapper argv for its own OS, through
+      <span class="a36">[Safety.Sandbox]</span>.
+ <span class="a2"> ← </span><span class="a34">Extensibility.Mcp.sandbox-state</span><span class="a2"> (behavior)</span><span class="a2">  [fsl behavior step 1]</span>
+      On every tool call, Codex puts the issuing turn&#x27;s sandbox policy in `_meta[&quot;codex/sandbox-state&quot;]`, as an opaque value
+      meant for `codex sandbox --sandbox-state-json` (<span class="a36">[Safety.Sandbox]</span>).
+ <span class="a2"> ← </span><span class="a34">Safety.Approvals.attempt-with-escalation</span><span class="a2"> (behavior)</span><span class="a2">  [to .select-sandbox, fsl behavior step 3]</span>
+      Run the attempt via <span class="a36">[Safety.Sandbox.select-sandbox]</span>, with a network approval scope from
+      <span class="a36">[Safety.NetworkProxy.network-approval]</span>.
+ <span class="a2"> ← </span><span class="a1 a36">Safety.NetworkProxy</span><span class="a2"> (unit)</span><span class="a2">  [fsl description]</span>
+      When managed networking is active, sandboxed commands can reach only the proxy&#x27;s loopback listeners (<span class="a36">[Safety.Sandbox]</span>)
+      and receive `HTTP_PROXY`, `HTTPS_PROXY`, `WS_PROXY`, `WSS_PROXY` and `ALL_PROXY` pointing at them; the proxy then
+      allows, denies or asks per request.
+ <span class="a2"> ← </span><span class="a1 a36">Safety.Permissions</span><span class="a2"> (unit)</span><span class="a2">  [fsl description]</span>
+      Profiles are compiled from config (named profiles or the legacy `sandbox_mode`), constrained by <span class="a36">[Config.Requirements]</span>,
+      and enforced by <span class="a36">[Safety.Sandbox]</span>.
+ <span class="a2"> ← </span><span class="a1 a36">Safety</span><span class="a2"> (unit)</span><span class="a2">  [fsl description]</span>
+      Between them sit command rules (<span class="a36">[Safety.ExecPolicy]</span>), the per-OS enforcement mechanisms (<span class="a36">[Safety.Sandbox]</span>), a
+      filtering egress proxy (<span class="a36">[Safety.NetworkProxy]</span>) and an optional model-based reviewer that answers approval requests
+      instead of the person (<span class="a36">[Safety.Guardian]</span>).
+ <span class="a2"> ← </span><span class="a34">Safety.decide-command</span><span class="a2"> (behavior)</span><span class="a2">  [to .select-sandbox, fsl behavior step 5]</span>
+      Run the first attempt under the sandbox chosen by <span class="a36">[Safety.Sandbox.select-sandbox]</span> for the turn&#x27;s permission profile,
+      with network routed through <span class="a36">[Safety.NetworkProxy]</span> when managed networking is active.
+ <span class="a2"> ← </span><span class="a1 a36">Tools.Orchestrator</span><span class="a2"> (unit)</span><span class="a2">  [fsl description]</span>
+      What the policies mean is specified in <span class="a36">[Safety.Approvals]</span>, <span class="a36">[Safety.Sandbox]</span> and <span class="a36">[Safety.ExecPolicy]</span>; this unit is only
+      the order of operations.
+ <span class="a2"> ← </span><span class="a32">Tools.Shell.approved-then-sandboxed</span><span class="a2"> (must)</span><span class="a2">  [fsl must]</span>
+      Every command, including each retry, goes through <span class="a36">[Tools.Orchestrator]</span> with an approval requirement computed by
+      <span class="a36">[Safety.ExecPolicy]</span>; the spawned process is wrapped by the selected <span class="a36">[Safety.Sandbox]</span>.
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="path">
+  <div class="q"><span class="cmd">path</span>The shortest chain of references from one unit to another.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py path Tui Sandbox</span>
+<span class="a1 a36">Codex.Tui</span><span class="a2">  (2 hops)</span>
+  <span class="a1">→ </span><span class="a1 a36">Codex.Safety.Approvals</span>
+      <span class="a2">Tui.judges-safety references Safety.Approvals  [hl must_not]</span>
+      It shows the request and relays the User&#x27;s decision to <span class="a36">[Safety.Approvals]</span>.
+  <span class="a1">→ </span><span class="a1 a36">Codex.Safety.Sandbox</span>
+      <span class="a2">[fsl connects_to]</span>
+      Runs each attempt under the selected sandbox or none.
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="path-undirected">
+  <div class="q"><span class="cmd">path</span>When no chain leads that way, direction is ignored, and the output says so.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py path TelemetryCollector Sdk</span>
+<span class="a2">No chain of references leads from </span><span class="a1 a36">TelemetryCollector</span><span class="a2"> to </span><span class="a1 a36">Sdk</span><span class="a2">. Ignoring direction, the shortest chain is:</span>
+<span class="a1 a36">Codex.TelemetryCollector</span><span class="a2">  (3 hops, direction ignored)</span>
+  <span class="a1">← </span><span class="a1 a36">Codex.Observability</span>
+      <span class="a2">Observability references TelemetryCollector  [hl connects_to]</span>
+      Exports logs, traces and metrics.
+  <span class="a1">← </span><span class="a1 a36">Codex.AppServer</span>
+      <span class="a2">AppServer references Observability  [fsl connects_to]</span>
+      Exports traces, metrics and logs as service `codex-app-server`.
+  <span class="a1">← </span><span class="a1 a36">Codex.Sdk</span>
+      <span class="a2">Sdk references AppServer  [hl connects_to]</span>
+      The Python SDK speaks its protocol over stdio.
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="path-none">
+  <div class="q"><span class="cmd">path</span>When nothing connects them at all.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py path Stdio Tui</span>
+<span class="a1 a36">Codex.AppServer.Transport.Stdio</span> → <span class="a1 a36">Codex.Tui</span>: <span class="a1">no path in the sysdef</span> (no chain of references connects them, in either
+  direction)
+<span class="exit">exit 1</span></pre>
+</section><section class="ex" id="steps">
+  <div class="q"><span class="cmd">steps</span>A behavior&#x27;s numbered steps, then what each reference in them is.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py steps attempt-with-escalation</span>
+<span class="a34">Codex.Safety.Approvals.attempt-with-escalation</span><span class="a2"> (behavior)</span><span class="a2">  [fsl] fsl/Codex/Safety/Approvals.yaml:130</span>
+  The orchestrator&#x27;s sequence for one sandboxable tool call.
+  <span class="a1"> 1. </span>Compute the requirement; forbidden returns at once. Skip proceeds silently unless strict auto-review is on;
+      anything else runs <span class="a36">[Safety.Approvals.route-request]</span>.
+  <span class="a1"> 2. </span>Choose the first-attempt override. If the profile has deny-read entries, only an approved `require_escalated`
+      widens it, and even then deny-read restrictions stay enforced. Otherwise an execpolicy `bypass_sandbox` or a
+      `require_escalated` request runs the first attempt unsandboxed; everything else runs sandboxed.
+  <span class="a1"> 3. </span>Run the attempt via <span class="a36">[Safety.Sandbox.select-sandbox]</span>, with a network approval scope from
+      <span class="a36">[Safety.NetworkProxy.network-approval]</span>.
+  <span class="a1"> 4. </span>Success or a non-sandbox error ends here. A sandbox denial continues to <span class="a36">[Safety.Approvals.escalate-on-denial]</span>.
+
+  <span class="a1">References in these steps:</span>
+    <span class="a36">[Safety.Approvals.route-request]</span><span class="a2"> (behavior)</span><span class="a2"> — </span>Runs for every approval request, whatever the tool.
+    <span class="a36">[Safety.Sandbox.select-sandbox]</span><span class="a2"> (behavior)</span><span class="a2"> — </span>Each tool states a preference: `forbid`, `require` or `auto`.
+    <span class="a36">[Safety.NetworkProxy.network-approval]</span><span class="a2"> (behavior)</span><span class="a2"> — </span>How an allowlist miss becomes a question instead of a failure.
+    <span class="a36">[Safety.Approvals.escalate-on-denial]</span><span class="a2"> (behavior)</span><span class="a2"> — </span>Return the denial to the model if the tool does not escalate, or
+        the policy disallows unsandboxed retries (`never`, `on-request`, granular with `sandbox_approval` off). …
+<span class="exit">exit 0</span></pre>
+</section><section class="ex" id="ambiguous">
+  <div class="q"><span class="cmd">names</span>An ambiguous short name lists copyable commands for each candidate and exits 2.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py show thread</span>
+&#x27;thread&#x27; is ambiguous: 2 names match. Use the full name:
+  uv run sysdef.py show Protocol.thread<span class="a2">    # Codex.AppServer.Protocol.thread (data)</span>
+  uv run sysdef.py show Codex.thread<span class="a2">    # Codex.thread (data)</span>
+<span class="exit">exit 2</span></pre>
+</section><section class="ex" id="unknown">
+  <div class="q"><span class="cmd">names</span>An unknown name suggests close matches and exits 1.</div>
+  <pre class="term"><span class="prompt">$ uv run sysdef.py show Aprovals</span>
+No name in the sysdef matches &#x27;Aprovals&#x27;.
+Did you mean:
+  Codex.Safety.Approvals  (unit)
+To search the prose instead: uv run sysdef.py find Aprovals
+<span class="exit">exit 1</span></pre>
+</section>
+</main>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P12 · Terminal CLI", "In a terminal, the fastest way to answer a lookup is a command.", ["source", "computed"]);
+  document.getElementById("labels").innerHTML = "Prose in the output is " + SD.label("source") + "; matches, back-references and paths are " + SD.label("computed") + ".";
+  if (SD.model.meta.source_hash !== "1f63c74bb5741265") document.getElementById("stale").style.display = "block";
+})();
+</script>
+</body>
+</html>

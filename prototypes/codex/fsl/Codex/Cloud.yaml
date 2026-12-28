@@ -1,0 +1,111 @@
+component: Codex.Cloud
+description: >
+  Codex's clients for OpenAI-hosted services beyond inference, all
+  authenticated with the ChatGPT login from [Codex.Auth] (bearer access token
+  plus the selected ChatGPT account id). At this commit there is no separate
+  "cloud tasks" subcommand: running in the cloud means opening a normal
+  interactive, exec or resume session with `--cloud` (optionally
+  `--env ENV_ID`), and the thread then lives on Codex Cloud instead of
+  locally. Fork is not supported in cloud mode, and explicit sandbox,
+  approval and web-search settings are rejected because the cloud backend
+  enforces its own.
+
+  Scope: the client side only. The cloud adapter that maps app-server
+  operations onto these clients lives in `codex-app-server-client`
+  (owned by [Codex.AppServer]); cloud-delivered managed configuration
+  (crate `codex-cloud-config`) belongs to [Codex.Config].
+
+must:
+  no-silent-retry-of-mutations: >
+    Cloud mutations (send message, interrupt, prewarm, rename, archive) are
+    never retried automatically. A timeout or server error after sending is
+    reported as "outcome unknown" because the work may have been admitted;
+    callers reconcile with server state before trying again.
+  idempotent-user-input: >
+    Every user message carries a client message id that the caller persists
+    and reuses when reconciling an uncertain submission, so the server can
+    report a duplicate instead of running it twice.
+
+components:
+  ThreadService:
+    description: >
+      Crate `codex-cloud-client`: a native gRPC (HTTP/2, protobuf, 64 MiB
+      message bound) client for the Codex Cloud ThreadService at
+      `https://codex-cloud-backend.chatgpt.com`. HTTPS is required (loopback
+      HTTP only for tests); redirects are rejected; proxy, custom CA and
+      network policy come from the shared HTTP client. The wire envelopes
+      mirror ThreadService field numbers by hand, so no protobuf compiler is
+      needed.
+    data:
+      operations:
+        description: The RPC surface used by the cloud session.
+        fields:
+          prewarm_thread: Prepare a thread in the default (or a chosen) managed environment, with optional model and provider. Becomes discoverable when the first message is admitted.
+          add_user_message: >
+            Ordered text and image parts (data URLs or file ids; HTTP image
+            URLs rejected locally). Admission mode is explicit:
+            `StartIfIdle`, `Steer` or `Queue`; the reply says started,
+            steered, duplicate or queued. Messages with images are capped at
+            3.75 MiB to stay under a 4 MiB forwarding limit.
+          interrupt_turn: Stops one turn; does not stop the thread or drop queued input.
+          attach: >
+            Live event stream for a thread. No history snapshot or replay
+            guarantee; dropping it detaches without stopping the thread.
+          list_turns / list_items: One page of stored history with opaque forward and backward cursors.
+          list_threads: Paginated thread discovery, optionally across all originators.
+          resume / read_thread / set_thread_name / archive_thread / activate: Thread lifecycle.
+          list_models / list_saved_environments: The account's cloud model catalog and saved environments.
+          attach_realtime: Realtime voice attachment for a cloud thread.
+    config:
+      setup-deadline:
+        description: Local deadline for resume and attach setup. Live streams have no idle deadline.
+        type: duration
+        default: 150 seconds
+    behavior:
+      reconcile-history: >
+        History pages and the live stream share no revision cursor, so live
+        item snapshots replace rows with the same thread, turn and item
+        identity (never append deltas onto fetched text), and a disconnect
+        forces an authoritative history reload.
+    connects_to:
+      Codex.ChatGptBackend: Calls ThreadService over gRPC with the ChatGPT bearer and account id.
+  BackendClient:
+    description: >
+      Crate `codex-backend-client`, with response types generated from the
+      backend OpenAPI spec in `codex-backend-openapi-models`. A REST client
+      for the ChatGPT backend that picks its path style from the base URL:
+      `/backend-api/wham/...` on ChatGPT hosts, `/api/codex/...` otherwise.
+      Endpoints cover usage and plan state shown in the UI (rate-limit
+      windows and reset credits, token, task and thread usage, turn costs,
+      plan limit history), the account profile and accounts check, user
+      settings and workspace messages, the managed config bundle consumed
+      by [Codex.Config], audio transcription and voice settings, and
+      Statsig bootstrap.
+    connects_to:
+      Codex.ChatGptBackend: REST calls with the ChatGPT bearer and `ChatGPT-Account-ID`.
+  ChatgptConnectors:
+    description: >
+      Crate `codex-chatgpt`: lists the user's ChatGPT apps (connectors) with
+      a cached directory and merges them with those a plugin declares.
+      Feeds [Codex.Extensibility.Connectors].
+    connects_to:
+      Codex.ChatGptBackend: Lists and describes connectors.
+  TcpTunnel:
+    description: >
+      `codex tcp-tunnel --environment-id ENV`, crate `codex-tcp-tunnel`: an
+      OpenSSH `ProxyCommand` that reaches a cloud environment's published
+      port through an authenticated gateway. It races QUIC/HTTP-3 CONNECT
+      against TLS/HTTP-2 CONNECT (started 250 ms later) and, if CONNECT is
+      blocked (405, 501, or a Zscaler 403), retries once as a WebSocket
+      upgrade to `/v1/tcp-tunnel` with subprotocol `portals-tcp-v1` (binary
+      frames of up to 64 KiB; an empty frame is EOF). Standard HTTPS proxy
+      settings are honored. One ten-second deadline covers transport,
+      credentials and admission, the gateway's certificate is verified
+      before any credential is sent, and SSH bytes are never replayed across
+      transports. The desktop app passes a one-use `--token-file` instead
+      of OAuth.
+    connects_to:
+      Codex.ChatGptBackend: Tunnels SSH bytes through the environment gateway.
+
+connects_to:
+  Codex.Auth: Takes the ChatGPT bearer token and account id for every call.

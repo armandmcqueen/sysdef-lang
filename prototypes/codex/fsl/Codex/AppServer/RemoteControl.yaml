@@ -1,0 +1,95 @@
+component: Codex.AppServer.RemoteControl
+description: >
+  Lets a user's other devices (the ChatGPT desktop and mobile apps,
+  [Codex.ClientApp]) drive this app-server without any inbound port. The
+  server dials out to [Codex.ChatGptBackend] over one websocket and the
+  backend relays any number of controller clients over it; each relayed
+  client stream appears to [Codex.AppServer.Processor] as an ordinary
+  connection with origin `remoteControl`. Implemented in
+  `app-server-transport/src/transport/remote_control/`.
+
+  Endpoints are derived from `chatgpt_base_url`: `wham/remote/control/server`
+  (websocket, `wss` when the base is https), `.../enroll`, `.../refresh`,
+  `.../pair`, `.../pair/status`. Only https on `chatgpt.com`,
+  `chatgpt-staging.com` or their subdomains, or http(s) on localhost, are
+  accepted.
+
+must:
+  needs-state-db: >
+    Remote control requires the SQLite state DB; when it is unavailable an
+    explicit enable is refused and startup with no other transport fails.
+  survives-reconnects: >
+    A controller does not lose server messages across a dropped relay
+    websocket. Met by [Codex.AppServer.RemoteControl.replay-buffer].
+
+config:
+  startup-mode:
+    description: >
+      `resolvePersisted` (plain start: enabled only if the stored preference
+      says so), `enabledEphemeral` (`--remote-control`, not persisted), or
+      `disabledEphemeral` (set by the daemon through the internal env var
+      `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1`, read and removed
+      at process start).
+    type: resolvePersisted | enabledEphemeral | disabledEphemeral
+    default: resolvePersisted
+
+data:
+  enrollment:
+    description: >
+      This server's registration with the backend, one per account scope,
+      kept in [Codex.Persistence.StateDb]. Created by POST enroll with the
+      user's ChatGPT credentials ([Codex.Auth]) and refreshed before expiry
+      (5 minute skew).
+    fields:
+      server_id: string
+      environment_id: string
+      remote_control_token: Bearer token for the relay websocket.
+      expires_at: timestamp
+      remote_control_enabled: >
+        The persisted desired state. 1 means enabled, 0 or null disabled.
+        Durable enable writes 1 and durable disable writes 0; runtime-only
+        changes do not write.
+      request: name (hostname), os, arch, app_server_version, installation_id.
+  envelope:
+    description: >
+      Relay frames, JSON tagged by `type`, protocol version 3. Every frame names
+      a `client_id` and `stream_id` (a UUIDv7 per controller session).
+    fields:
+      client-to-server: clientMessage{message} | clientMessageChunk | ack{segment_id?} | ping | clientClosed
+      server-to-client: serverMessage{message} | serverMessageChunk | pong{status active or unknown}
+      seq_id: Per-stream sequence number on server envelopes; an ack covers all envelopes up to it.
+      chunking: >
+        Messages over about 100 KiB are split into base64 chunks of at most
+        150 KiB, at most 1024 per message, reassembled up to 100 MiB.
+  replay-buffer: >
+    Outbound envelopes are kept per (client, stream) until acknowledged and
+    resent after a relay reconnect, which carries the last subscribe cursor in
+    `x-codex-subscribe-cursor`.
+
+behavior:
+  relay-loop: |
+    1. Resolve the desired state (persisted preference, startup mode, and
+       managed requirement `allow_remote_control`).
+    2. Load or create the enrollment; publish status through
+       `remoteControl/status/changed`.
+    3. Connect to the relay with the bearer token, `x-codex-installation-id`
+       and a host device kind header (30 s connect timeout).
+    4. Ping every 10 s; a 60 s pong timeout, or 30 s of total silence while a
+       controller is active, forces a reconnect. Reconnect backoff starts at
+       5 s, caps at 30 s, and resets after 60 s of healthy connection.
+    5. A first clientMessage for a new stream opens a connection; clientClosed,
+       or 10 minutes idle (swept every 30 s), closes it.
+    6. When the account owner changes, enrolled connections are invalidated
+       (see [Codex.AppServer.Transport.connection-auth]) and enrollment is
+       re-resolved for the new account.
+  pairing: |
+    1. A local client calls `remoteControl/pairing/start`; the server asks the
+       backend for a pairing code (and optionally a manual code).
+    2. The user enters or scans the code in the other app.
+    3. `remoteControl/pairing/status` polls whether the code was claimed.
+    4. Paired controllers are listed and revoked with
+       `remoteControl/client/list` and `remoteControl/client/revoke`.
+
+connects_to:
+  Codex.ChatGptBackend: Enrolls, refreshes tokens, pairs, and holds the relay websocket.
+  Codex.AppServer.Processor: Feeds each relayed client stream in as a connection.

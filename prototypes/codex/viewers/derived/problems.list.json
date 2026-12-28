@@ -1,0 +1,694 @@
+{
+ "source_hash": "1f63c74bb5741265",
+ "model": "claude-opus-5-5",
+ "usage": {
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 0
+  },
+  "cache_creation_input_tokens": 0,
+  "cache_read_input_tokens": 163020,
+  "inference_geo": "global",
+  "input_tokens": 827,
+  "iterations": [
+   {
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 163020,
+    "input_tokens": 827,
+    "model": null,
+    "output_tokens": 15212,
+    "type": "message"
+   }
+  ],
+  "output_tokens": 15212,
+  "output_tokens_details": {
+   "thinking_tokens": 7381
+  },
+  "service_tier": "standard",
+  "speed": "standard"
+ },
+ "problems": [
+  {
+   "id": "input-while-busy",
+   "name": "New user input arrives while the agent is working",
+   "statement": "The user sends more input while a turn is still running, and the harness must decide whether to start new work, fold the input into the current work, or hold it, without running two turns at once.",
+   "aliases": [
+    "steering a running agent",
+    "mid-turn user message",
+    "input queueing",
+    "concurrent turns"
+   ],
+   "where": [
+    "Codex.Core.Session.admit-input",
+    "Codex.Core.Session.pending-input",
+    "Codex.Core.Turn.steer-lands-between-steps",
+    "Codex.Core.Turn.preempt-on-input",
+    "Codex.Core.one-turn-per-thread"
+   ]
+  },
+  {
+   "id": "context-overflow",
+   "name": "Conversation outgrows the model's context window",
+   "statement": "A long conversation eventually exceeds what the model can read in one request, so older history must be shrunk without losing the thread of the work.",
+   "aliases": [
+    "context compaction",
+    "history summarization",
+    "context window limit",
+    "token overflow"
+   ],
+   "where": [
+    "Codex.Core.Compaction.thresholds",
+    "Codex.Core.Compaction.pre-turn",
+    "Codex.Core.Compaction.mid-turn",
+    "Codex.Core.Compaction.post-turn",
+    "Codex.Core.Compaction.local-summary",
+    "Codex.Core.Compaction.remote-v2",
+    "Codex.Core.Compaction.compaction-is-a-checkpoint"
+   ]
+  },
+  {
+   "id": "dangerous-action",
+   "name": "A model-requested action might be dangerous",
+   "statement": "The model asks to run a command or take an action whose consequences may be harmful, and the harness must decide whether it may run, needs a person's approval, or is refused.",
+   "aliases": [
+    "command approval",
+    "tool call permission",
+    "risky command detection",
+    "allow/deny rules"
+   ],
+   "where": [
+    "Codex.Safety.decide-command",
+    "Codex.Safety.ExecPolicy.evaluate",
+    "Codex.Safety.ExecPolicy.unmatched-fallback",
+    "Codex.Safety.Approvals.requirement-mapping",
+    "Codex.Safety.Approvals.route-request"
+   ]
+  },
+  {
+   "id": "contain-commands",
+   "name": "Limiting what a running command can touch",
+   "statement": "Even an approved command could read or write files or use the network beyond what the task needs, so its reach must be confined by the operating system.",
+   "aliases": [
+    "sandboxing",
+    "filesystem isolation",
+    "least privilege for tools",
+    "command containment"
+   ],
+   "where": [
+    "Codex.Safety.Permissions.permission-profile",
+    "Codex.Safety.Permissions.filesystem-policy",
+    "Codex.Safety.Sandbox.select-sandbox",
+    "Codex.Safety.Sandbox.Bubblewrap.build-namespace",
+    "Codex.Safety.Sandbox.Seatbelt",
+    "Codex.Safety.sandbox-by-default"
+   ]
+  },
+  {
+   "id": "sandbox-blocks-legit-work",
+   "name": "The sandbox blocks a legitimate command",
+   "statement": "A command fails because the containment denied it, and the harness must recognise the denial and decide whether to ask for wider permission and retry or report the failure.",
+   "aliases": [
+    "sandbox escalation",
+    "retry without sandbox",
+    "permission denied recovery",
+    "privilege escalation request"
+   ],
+   "where": [
+    "Codex.Safety.Sandbox.detect-denial",
+    "Codex.Safety.Approvals.escalate-on-denial",
+    "Codex.Tools.Orchestrator.run",
+    "Codex.Tools.Orchestrator.no-silent-unsandboxing",
+    "Codex.Tools.Orchestrator.fresh-review-for-escalation"
+   ]
+  },
+  {
+   "id": "network-egress",
+   "name": "Controlling which network hosts commands can reach",
+   "statement": "Commands the agent runs may need some network access but must not be able to reach arbitrary hosts or exfiltrate data.",
+   "aliases": [
+    "egress filtering",
+    "domain allowlist",
+    "network proxy for tools",
+    "data exfiltration prevention"
+   ],
+   "where": [
+    "Codex.Safety.NetworkProxy.evaluate-request",
+    "Codex.Safety.NetworkProxy.network-approval",
+    "Codex.Safety.NetworkProxy.domain-lists",
+    "Codex.Safety.NetworkProxy.network-settings"
+   ]
+  },
+  {
+   "id": "automated-approval",
+   "name": "Approving actions without a human present",
+   "statement": "Asking a person about every risky action is slow or impossible, so something else must judge approval requests without becoming a loophole when it fails or keeps being denied.",
+   "aliases": [
+    "auto-approval reviewer",
+    "LLM safety judge",
+    "unattended approvals",
+    "approval delegation"
+   ],
+   "where": [
+    "Codex.Safety.Guardian.review",
+    "Codex.Safety.Guardian.review-policy",
+    "Codex.Safety.Guardian.assessment",
+    "Codex.Safety.Guardian.fail-closed",
+    "Codex.Safety.Guardian.circuit-breaker"
+   ]
+  },
+  {
+   "id": "approval-fatigue",
+   "name": "Users get asked about the same action repeatedly",
+   "statement": "Repeatedly prompting for the same safe action wears users down, so approvals need to be remembered for a session or turned into lasting rules without granting overly broad trust.",
+   "aliases": [
+    "remember approval",
+    "always allow rule",
+    "approval caching",
+    "approval fatigue"
+   ],
+   "where": [
+    "Codex.Safety.Approvals.session-approval-cache",
+    "Codex.Safety.ExecPolicy.propose-amendment",
+    "Codex.Safety.ExecPolicy.persist-amendment",
+    "Codex.Safety.ExecPolicy.banned-prefix-suggestions"
+   ]
+  },
+  {
+   "id": "user-interrupt",
+   "name": "The user interrupts the agent mid-task",
+   "statement": "The user wants to stop a running turn immediately, even while the model is streaming or tools are executing, and the agent must know afterwards that it was stopped.",
+   "aliases": [
+    "cancel turn",
+    "stop button",
+    "abort running task",
+    "interrupt handling"
+   ],
+   "where": [
+    "Codex.Core.Session.interrupt",
+    "Codex.Core.Session.loop-never-blocks-on-a-turn",
+    "Codex.Tools.Router.cancel",
+    "Codex.AppServer.Processor.turn-submission",
+    "Codex.Core.every-turn-ends-once"
+   ]
+  },
+  {
+   "id": "tool-call-failure",
+   "name": "A tool call fails, is cancelled or is malformed",
+   "statement": "A tool call can name an unknown tool, carry bad arguments, be refused, crash or be cancelled, and the conversation must still stay well-formed for the next model request.",
+   "aliases": [
+    "malformed tool call",
+    "missing tool result",
+    "orphaned tool call",
+    "duplicate tool call"
+   ],
+   "where": [
+    "Codex.Core.tool-calls-are-answered",
+    "Codex.Tools.every-call-gets-an-output",
+    "Codex.Core.Context.ContextManager.normalize",
+    "Codex.Tools.Router.aborted-output",
+    "Codex.Tools.Router.call-id-runs-once",
+    "Codex.Tools.Router.dispatch"
+   ]
+  },
+  {
+   "id": "parallel-streaming-tools",
+   "name": "Running tools concurrently and before the response finishes",
+   "statement": "Waiting for the full model response and running tools one at a time is slow, but running them early and in parallel risks conflicts and out-of-order results.",
+   "aliases": [
+    "parallel tool calls",
+    "streaming tool execution",
+    "tool concurrency",
+    "result ordering"
+   ],
+   "where": [
+    "Codex.Tools.Router.parallel-gate",
+    "Codex.Tools.Router.results-in-emission-order",
+    "Codex.Core.Turn.sample",
+    "Codex.Core.Turn.response-process-mode"
+   ]
+  },
+  {
+   "id": "resume-after-restart",
+   "name": "A session must survive a process restart",
+   "statement": "After the harness exits or crashes, a conversation must be reloadable so the model continues with exactly the history it saw before.",
+   "aliases": [
+    "session persistence",
+    "crash recovery",
+    "conversation resume",
+    "transcript replay"
+   ],
+   "where": [
+    "Codex.Persistence.Rollout.record",
+    "Codex.Core.Session.reconstruct-history",
+    "Codex.Persistence.Rollout.rebuild-model-context",
+    "Codex.Core.ThreadManager.resume-thread",
+    "Codex.Core.history-is-replayable"
+   ]
+  },
+  {
+   "id": "branch-and-rewind",
+   "name": "Branching or rewinding a conversation",
+   "statement": "Users want to retry from an earlier message or explore an alternative path without corrupting or losing the original conversation.",
+   "aliases": [
+    "fork conversation",
+    "edit and retry",
+    "undo turns",
+    "conversation branching"
+   ],
+   "where": [
+    "Codex.Core.ThreadManager.fork-thread",
+    "Codex.Core.ThreadManager.fork-snapshot",
+    "Codex.Persistence.Rollout.fork-prefix",
+    "Codex.Persistence.ThreadStore.revert",
+    "Codex.Persistence.append-only-history",
+    "Codex.Core.ThreadManager.fork-never-shares-state"
+   ]
+  },
+  {
+   "id": "model-stream-failure",
+   "name": "A model request fails mid-stream",
+   "statement": "Model calls time out, get rate-limited or drop mid-response, and the harness must decide what to retry, when, and how without duplicating or losing partial output.",
+   "aliases": [
+    "retries with backoff",
+    "stream reconnect",
+    "rate limit handling",
+    "transport fallback"
+   ],
+   "where": [
+    "Codex.Models.ModelClient.retry-decision",
+    "Codex.Models.ModelClient.retry-respects-server-advice",
+    "Codex.Models.ModelClient.stream-idle-timeout",
+    "Codex.Models.ModelClient.stream-max-retries",
+    "Codex.Core.Turn.no-output-loss-on-retry"
+   ]
+  },
+  {
+   "id": "credential-expiry",
+   "name": "Credentials expire or change during a session",
+   "statement": "Access tokens expire, are refreshed by another process, or belong to an account that just changed, and requests must recover without mixing up accounts.",
+   "aliases": [
+    "token refresh",
+    "401 recovery",
+    "login session expiry",
+    "account switching"
+   ],
+   "where": [
+    "Codex.Auth.proactive-refresh",
+    "Codex.Auth.unauthorized-recovery",
+    "Codex.Models.ModelClient.unauthorized-recovery",
+    "Codex.Auth.tokens-never-cross-accounts",
+    "Codex.AppServer.stale-auth-cannot-act"
+   ]
+  },
+  {
+   "id": "multiple-providers",
+   "name": "Supporting many model providers through one interface",
+   "statement": "Users want to use different hosted or local model providers, each with its own endpoint, credentials and capabilities, without a separate client for each.",
+   "aliases": [
+    "provider abstraction",
+    "local models",
+    "model backend switching",
+    "LLM gateway"
+   ],
+   "where": [
+    "Codex.Models.one-protocol",
+    "Codex.Models.Providers.resolve-provider",
+    "Codex.Models.Providers.provider-definition",
+    "Codex.Models.Providers.built-in-providers",
+    "Codex.Models.leak-first-party-data-to-third-parties",
+    "Codex.Models.Catalog.model-info"
+   ]
+  },
+  {
+   "id": "prompt-cache-stability",
+   "name": "Keeping repeated requests cheap and cacheable",
+   "statement": "Each step resends the whole conversation, so the prompt must stay byte-stable at its start and changes must be appended rather than rewritten, or caching and incremental sending break.",
+   "aliases": [
+    "prompt caching",
+    "stable prompt prefix",
+    "context diffs",
+    "incremental requests"
+   ],
+   "where": [
+    "Codex.Core.Context.stable-prefix",
+    "Codex.Core.Context.prompt-assembly",
+    "Codex.Core.Context.prompt-layout",
+    "Codex.Core.Context.WorldState",
+    "Codex.Models.ModelClient.continuation-is-provably-safe",
+    "Codex.Models.stateless-requests"
+   ]
+  },
+  {
+   "id": "project-instructions",
+   "name": "Giving the agent project-specific standing instructions",
+   "statement": "Each codebase has conventions the agent should follow, and they need to be discovered and loaded into context within a budget.",
+   "aliases": [
+    "repository instruction files",
+    "project rules",
+    "custom system prompt",
+    "per-directory guidance"
+   ],
+   "where": [
+    "Codex.Core.Context.load-agents-md",
+    "Codex.Core.Context.project-docs-respect-trust",
+    "Codex.Core.Context.project-doc-max-bytes",
+    "Codex.Core.Context.developer-instructions"
+   ]
+  },
+  {
+   "id": "sub-agent-delegation",
+   "name": "Delegating work to sub-agents",
+   "statement": "The agent wants to split work across helper agents, which raises questions of permissions, fan-out limits, and how results get back to the parent.",
+   "aliases": [
+    "multi-agent orchestration",
+    "spawning child agents",
+    "agent fan-out",
+    "worker agents"
+   ],
+   "where": [
+    "Codex.Core.MultiAgent.spawn",
+    "Codex.Core.MultiAgent.execution-slot",
+    "Codex.Core.MultiAgent.completion",
+    "Codex.Core.MultiAgent.wait",
+    "Codex.Core.MultiAgent.child-never-exceeds-parent-authority",
+    "Codex.Core.MultiAgent.bounded-fanout"
+   ]
+  },
+  {
+   "id": "third-party-tools",
+   "name": "Third parties extend the tool set",
+   "statement": "External servers contribute tools at runtime, so their names must not collide with or override built-ins, they may fail to start or change, and their calls still need safety checks.",
+   "aliases": [
+    "external tool servers",
+    "tool plugins",
+    "dynamic tool registration",
+    "tool name collisions"
+   ],
+   "where": [
+    "Codex.Extensibility.Mcp.startup",
+    "Codex.Extensibility.Mcp.tool-naming",
+    "Codex.Extensibility.Mcp.tool-call",
+    "Codex.Extensibility.Mcp.refresh",
+    "Codex.Tools.external-tool-shadows-builtin",
+    "Codex.Extensibility.failures-are-isolated"
+   ]
+  },
+  {
+   "id": "extension-packaging",
+   "name": "Distributing and installing bundles of extensions",
+   "statement": "Users want to install packages that add several kinds of capability at once, from marketplaces, without running tampered or mutable code.",
+   "aliases": [
+    "plugin system",
+    "extension marketplace",
+    "package installation",
+    "signed plugins"
+   ],
+   "where": [
+    "Codex.Extensibility.Plugins.install",
+    "Codex.Extensibility.Plugins.load",
+    "Codex.Extensibility.Plugins.plugin-manifest",
+    "Codex.Extensibility.Plugins.verify-before-extract",
+    "Codex.Extensibility.Plugins.installed-copy-is-immutable"
+   ]
+  },
+  {
+   "id": "on-demand-knowhow",
+   "name": "Offering lots of reusable know-how without bloating context",
+   "statement": "There may be many reusable instruction sets the agent could use, but putting them all in the prompt would consume the context window.",
+   "aliases": [
+    "skills catalog",
+    "progressive disclosure",
+    "on-demand instructions",
+    "prompt library"
+   ],
+   "where": [
+    "Codex.Extensibility.Skills.discovery",
+    "Codex.Extensibility.Skills.catalog-injection",
+    "Codex.Extensibility.Skills.bounded-catalog",
+    "Codex.Extensibility.Skills.explicit-invocation",
+    "Codex.Extensibility.Skills.per-turn-activation"
+   ]
+  },
+  {
+   "id": "lifecycle-hooks",
+   "name": "Running user code at points in the agent lifecycle",
+   "statement": "Users want to observe, block or rewrite agent actions with their own scripts, but unreviewed or slow scripts must not run or hang the session.",
+   "aliases": [
+    "event hooks",
+    "pre/post tool hooks",
+    "lifecycle callbacks",
+    "custom guardrails"
+   ],
+   "where": [
+    "Codex.Extensibility.Hooks.discovery",
+    "Codex.Extensibility.Hooks.dispatch",
+    "Codex.Extensibility.Hooks.effects",
+    "Codex.Extensibility.Hooks.untrusted-hooks-run",
+    "Codex.Extensibility.Hooks.bounded-teardown-hooks"
+   ]
+  },
+  {
+   "id": "huge-tool-output",
+   "name": "Tool output is too large for the context",
+   "statement": "A command or tool can produce far more output than the model can usefully read, which would waste or overflow the context window.",
+   "aliases": [
+    "output truncation",
+    "large command output",
+    "tool result size limit",
+    "head and tail truncation"
+   ],
+   "where": [
+    "Codex.Tools.truncate-output",
+    "Codex.Tools.bounded-output",
+    "Codex.Core.Context.ContextManager.record",
+    "Codex.Tools.Shell.output-buffer",
+    "Codex.Persistence.Rollout.persisted-output-cap"
+   ]
+  },
+  {
+   "id": "safe-file-editing",
+   "name": "Letting the model edit files reliably and safely",
+   "statement": "Models produce imprecise edits, so changes must be located robustly, checked before writing, approved, and reported truthfully when they partly fail.",
+   "aliases": [
+    "file patching",
+    "code edits",
+    "diff application",
+    "edit tool"
+   ],
+   "where": [
+    "Codex.Tools.ApplyPatch.patch-format",
+    "Codex.Tools.ApplyPatch.locate-chunk",
+    "Codex.Tools.ApplyPatch.apply",
+    "Codex.Tools.ApplyPatch.report-partial-application",
+    "Codex.Safety.Approvals.patch-safety"
+   ]
+  },
+  {
+   "id": "long-running-processes",
+   "name": "Commands that run long or need interaction",
+   "statement": "Some commands run for minutes, serve indefinitely or expect input, so the agent needs to start them, come back to them later and talk to them without blocking the turn.",
+   "aliases": [
+    "background processes",
+    "interactive terminal",
+    "long-running commands",
+    "stdin to processes"
+   ],
+   "where": [
+    "Codex.Tools.Shell.exec-command",
+    "Codex.Tools.Shell.write-stdin",
+    "Codex.Tools.Shell.background-terminal",
+    "Codex.Tools.Shell.exec-response",
+    "Codex.Tools.Shell.sandbox-fixed-at-launch"
+   ]
+  },
+  {
+   "id": "code-calling-tools",
+   "name": "Letting the model write code that calls tools",
+   "statement": "Chaining many small tool calls one model step at a time is slow and floods context, but letting the model script tool calls risks bypassing safety checks.",
+   "aliases": [
+    "programmatic tool calling",
+    "scripted tool use",
+    "code execution sandbox",
+    "tool orchestration in code"
+   ],
+   "where": [
+    "Codex.Tools.CodeMode.exec",
+    "Codex.Tools.CodeMode.wait",
+    "Codex.Tools.CodeMode.cell",
+    "Codex.Tools.CodeMode.nested-calls-are-ordinary-calls",
+    "Codex.Tools.CodeMode.script-has-no-ambient-access"
+   ]
+  },
+  {
+   "id": "code-review-mode",
+   "name": "Reviewing code changes with an unbiased reviewer",
+   "statement": "Reviewing a change in the same conversation that produced it biases the result, so review needs its own isolated, restricted run with structured findings.",
+   "aliases": [
+    "code review agent",
+    "diff review",
+    "review findings",
+    "separate reviewer"
+   ],
+   "where": [
+    "Codex.Core.Review.review",
+    "Codex.Core.Review.exit-review",
+    "Codex.Core.Review.review-rubric",
+    "Codex.Core.Review.review-output",
+    "Codex.Core.Review.reviewer-cannot-escalate"
+   ]
+  },
+  {
+   "id": "observability",
+   "name": "Observing what the agent did without leaking content",
+   "statement": "Operators and developers need logs, traces, metrics and diagnostics about agent runs, but prompts and code must not leave the machine without consent.",
+   "aliases": [
+    "telemetry",
+    "tracing",
+    "analytics opt-out",
+    "debug logs"
+   ],
+   "where": [
+    "Codex.Observability.Otel",
+    "Codex.Observability.Analytics",
+    "Codex.Observability.Feedback",
+    "Codex.Observability.RolloutTrace",
+    "Codex.Observability.content-off-by-default",
+    "Codex.Observability.analytics-opt-out-honored"
+   ]
+  },
+  {
+   "id": "token-and-quota-accounting",
+   "name": "Tracking token use and rate limits",
+   "statement": "The harness must know how much context is used and how much usage quota remains, to drive compaction, show users their limits and avoid exhausting quotas.",
+   "aliases": [
+    "token counting",
+    "usage tracking",
+    "rate limit status",
+    "quota management"
+   ],
+   "where": [
+    "Codex.Core.Context.token-info",
+    "Codex.Core.Context.ContextManager.estimate-usage",
+    "Codex.Models.ModelClient.rate-limit-snapshot",
+    "Codex.Core.Memories.respect-quota",
+    "Codex.Cloud.BackendClient"
+   ]
+  },
+  {
+   "id": "org-policy-enforcement",
+   "name": "Organization policy must override user settings",
+   "statement": "An administrator needs to constrain settings such as sandbox, approvals and allowed servers so that no user, project or runtime change can loosen them.",
+   "aliases": [
+    "managed configuration",
+    "enterprise policy",
+    "admin constraints",
+    "config precedence"
+   ],
+   "where": [
+    "Codex.Config.Requirements.compose-requirements",
+    "Codex.Config.Requirements.constrained-value",
+    "Codex.Config.Requirements.violations-fall-back",
+    "Codex.Config.Requirements.fail-closed-on-bad-policy",
+    "Codex.Config.Features.pinning",
+    "Codex.Safety.managed-policy-is-a-floor"
+   ]
+  },
+  {
+   "id": "untrusted-repository",
+   "name": "An untrusted repository tries to configure the agent",
+   "statement": "Files inside a checked-out repository could redirect credentials, change providers or run commands if the harness loaded them as configuration.",
+   "aliases": [
+    "project trust",
+    "malicious repo config",
+    "workspace trust prompt",
+    "config injection"
+   ],
+   "where": [
+    "Codex.Config.Layers.project-trust",
+    "Codex.Config.Layers.trust-store",
+    "Codex.Config.Layers.project-denylist",
+    "Codex.Config.Layers.repo-cannot-redirect-credentials",
+    "Codex.Cli.dotenv-sets-codex-vars"
+   ]
+  },
+  {
+   "id": "unanswered-human-question",
+   "name": "A question to the human never gets answered",
+   "statement": "When the agent waits on an approval or a question, the client may disconnect, several clients may answer, or the turn may move on, and the agent must not hang forever.",
+   "aliases": [
+    "pending approval timeout",
+    "approval routing",
+    "multi-client prompts",
+    "stuck waiting for user"
+   ],
+   "where": [
+    "Codex.AppServer.Processor.server-request-routing",
+    "Codex.AppServer.approvals-never-hang",
+    "Codex.Tui.every-request-answered",
+    "Codex.Tui.BottomPane.approval-modal",
+    "Codex.Safety.Approvals.human-checkpoint"
+   ]
+  },
+  {
+   "id": "headless-runs",
+   "name": "Running the agent unattended in scripts and CI",
+   "statement": "Without a human present the agent must never wait for approval, and its output and exit status must be machine-readable and honest.",
+   "aliases": [
+    "non-interactive mode",
+    "CI agent run",
+    "JSON event output",
+    "exit codes"
+   ],
+   "where": [
+    "Codex.Exec.run-turn",
+    "Codex.Exec.server-requests",
+    "Codex.Exec.prompt-for-approval",
+    "Codex.Exec.stdout-is-clean",
+    "Codex.Exec.nonzero-on-failure",
+    "Codex.Exec.jsonl-event"
+   ]
+  },
+  {
+   "id": "cross-session-memory",
+   "name": "Remembering lessons across conversations",
+   "statement": "Each new conversation starts from scratch unless useful knowledge from past sessions is distilled and fed back, without slowing work or storing secrets.",
+   "aliases": [
+    "long-term memory",
+    "agent memory",
+    "session summarization",
+    "persistent notes"
+   ],
+   "where": [
+    "Codex.Core.Memories.startup",
+    "Codex.Core.Memories.phase-1",
+    "Codex.Core.Memories.phase-2",
+    "Codex.Core.Memories.ReadPath",
+    "Codex.Core.Memories.never-block-the-session",
+    "Codex.Core.Memories.remember-secrets"
+   ]
+  },
+  {
+   "id": "remote-execution",
+   "name": "Running the agent's actions on another machine",
+   "statement": "The code to work on may live on a remote box or container, while the model, config and credentials stay local, and tools must behave the same either way.",
+   "aliases": [
+    "remote execution environment",
+    "remote dev box",
+    "executor server",
+    "connection recovery"
+   ],
+   "where": [
+    "Codex.Environments.ExecServer",
+    "Codex.Environments.tools-are-location-blind",
+    "Codex.Environments.sandbox-on-the-executor",
+    "Codex.Environments.Selection.resolve-for-turn",
+    "Codex.Environments.Selection.target-environment",
+    "Codex.Environments.ExecServer.client-recovery"
+   ]
+  }
+ ]
+}

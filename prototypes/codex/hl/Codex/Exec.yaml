@@ -1,0 +1,22 @@
+component: Codex.Exec
+description: >
+  `codex exec` and `codex review`: one task, no human. It starts or
+  resumes a thread, runs one turn or one code review to completion,
+  prints the result or a machine-readable stream of events, and exits.
+  Meant for scripts and CI.
+
+must:
+  clean-output: >
+    Standard output carries only the final answer, or only valid JSON
+    lines when JSON output was asked for, so it can be piped.
+  honest-exit-code: >
+    The exit code is non-zero when the task failed or was interrupted.
+
+must_not:
+  wait-for-a-human: >
+    It never blocks on an approval. Anything that would need one is
+    refused.
+
+connects_to:
+  Codex.AppServer: Runs an in-process server and drives one thread.
+  Codex.Core.Review: Runs reviews.

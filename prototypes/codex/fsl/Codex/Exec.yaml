@@ -1,0 +1,144 @@
+component: Codex.Exec
+description: >
+  Headless, single-invocation Codex (`codex exec`, alias `codex e`; crate
+  `codex-exec`). It starts or resumes one thread, runs one turn to completion
+  (or a review, or a goal's chain of turns), streams progress and exits. It is
+  a client of [Codex.AppServer] through the same `codex-app-server-client`
+  facade as [Codex.Tui]: in-process by default, a WebSocket or Unix-socket
+  server with `--remote`, or a hosted backend with `--cloud`. Unlike the TUI it
+  never attaches to the shared local daemon implicitly. It identifies as
+  client `codex_exec` with session source `exec`, which is how resume pickers
+  can hide exec threads. It is also the process that [Codex.Sdk]'s TypeScript
+  SDK drives, so the `--json` stream is a public contract.
+
+must:
+  stdout-is-clean: >
+    In default mode stdout carries only the final agent message. With `--json`
+    stdout is valid JSONL, one event per line. Everything else (progress,
+    warnings, the config summary) goes to stderr.
+  nonzero-on-failure: >
+    Exit status is 1 when the turn failed, was interrupted, an error
+    notification arrived that will not be retried, or the output was cut off by
+    an interrupt; 0 only on a completed turn. Met in
+    [Codex.Exec.run-turn] step 5.
+must_not:
+  prompt-for-approval: >
+    Exec never waits on a human. Approval and user-input server requests are
+    answered at once (see [Codex.Exec.server-requests]), and a stderr warning
+    is printed up front when the effective settings would ask a human
+    (approval policy not `never` and reviewer `user`).
+  run-outside-repo-silently: >
+    Exec refuses to start outside a git repository unless
+    `--skip-git-repo-check` or `--dangerously-bypass-approvals-and-sandbox` is
+    given. This guards against an unattended agent editing an arbitrary
+    directory.
+
+data:
+  jsonl-event:
+    description: >
+      One line of `--json` output (`--experimental-json` is an alias). A stable,
+      simplified projection of app-server notifications, defined in
+      `exec_events.rs` and exported as TypeScript types for the SDK.
+    type: >
+      thread.started | turn.started | turn.completed | turn.failed |
+      item.started | item.updated | item.completed | error
+    fields:
+      thread.started: "`thread_id`, usable later with `exec resume`."
+      turn.completed: >
+        `usage` with `input_tokens`, `cached_input_tokens`,
+        `cache_write_input_tokens`, `output_tokens`, `reasoning_output_tokens`.
+      turn.failed: "`error.message`."
+      error: "`message`; a fatal stream error."
+      item:
+        description: >
+          `{id, type, ...}`, tagged by `type`.
+        type: >
+          agent_message (text, which is a JSON string when an output schema is
+          set) | reasoning (summary text) | command_execution (command,
+          aggregated_output, exit_code, status in_progress, completed, failed or
+          declined) | file_change (changes with path and kind add, delete or
+          update; emitted only when completed) | mcp_tool_call | collab_tool_call
+          | web_search | todo_list (the plan; updated as steps change, completed
+          at turn end) | tool_call | function_call_output | sub_agent_activity |
+          hook_prompt | error (non-fatal)
+  prompt-input: >
+    The positional PROMPT. With no prompt, or `-`, it is read from stdin (an
+    error if stdin is a terminal or empty). If both a prompt and piped stdin
+    are given, stdin is appended as `<stdin>...</stdin>` after the prompt.
+    `-i/--image` attaches images.
+
+config:
+  json:
+    description: "`--json`: emit [Codex.Exec.jsonl-event] lines instead of human output."
+    default: "false"
+  output-schema:
+    description: >
+      `--output-schema FILE`: a JSON Schema file. It is sent as the turn's
+      `outputSchema`, so the model's final message must be JSON matching it.
+      Not allowed with review.
+  output-last-message:
+    description: >
+      `-o/--output-last-message FILE`: also write the final message to FILE.
+      The file is opened before the agent starts, so sandboxed activity cannot
+      redirect the write, and it is not overwritten when output was truncated.
+  ephemeral:
+    description: "`--ephemeral`: do not persist the thread's rollout to disk."
+    default: "false"
+  other-flags: >
+    `--skip-git-repo-check`, `--trust` (persist project trust),
+    `--ignore-user-config` (skip `$CODEX_HOME/config.toml`; auth still used),
+    `--ignore-rules` (skip execpolicy `.rules`), `--strict-config`,
+    `--thread-source`, `--color always|never|auto`, plus the shared session
+    flags of [Codex.Cli.Subcommands]. `CODEX_API_KEY` in the environment is
+    honoured as the API key for exec only.
+
+behavior:
+  run-turn: |
+    1. Load config with CLI overrides. `--dangerously-bypass-approvals-and-sandbox`
+       forces approval policy `never` (and sandbox off). Check the git repository
+       requirement and read the prompt.
+    2. Start the app-server client, then send `thread/start`, or `thread/resume`
+       for `exec resume ID|--last` (thread id or exact name, filtered to the cwd
+       unless `--all`), or `thread/fork` for `exec fork ID`. Emit
+       `thread.started`.
+    3. Send `turn/start` with the input items, the output schema and any model
+       or effort overrides. For `exec review` send `review/start` instead (see
+       [Codex.Exec.review]).
+    4. Loop on the event stream. Notifications for this thread and turn go
+       through the event processor (human or JSONL); server requests go to
+       [Codex.Exec.server-requests]; Ctrl+C sends `turn/interrupt`; a
+       disconnect is a fatal error.
+    5. Mark failure if an `error` notification for this turn has
+       `will_retry = false`, or `turn/completed` has status failed or
+       interrupted. On `turn/completed` the processor asks to shut down; exec
+       sends `thread/unsubscribe`, shuts the client down within its bounded
+       timeout, prints the final message (stdout, and the `-o` file) and exits
+       per [Codex.Exec.nonzero-on-failure].
+    6. Goal following: if the thread has an active goal, exec waits up to 30 s
+       for the next automatic turn rooted in its own prompt and follows it,
+       instead of exiting after the first turn.
+  server-requests: |
+    1. `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`,
+       `item/tool/requestUserInput`, `item/permissions/requestApproval` and the
+       legacy approval requests are rejected with "not supported in exec mode".
+       The engine treats that as a denial, so the turn continues without the
+       action.
+    2. `mcpServer/elicitation/request` is answered Cancel.
+    3. A Cloud thread that becomes blocked on approval or user input aborts
+       exec with a message to continue in an interactive client.
+  review: |
+    1. `codex exec review` or `codex review`, with exactly one target:
+       `--uncommitted` (staged, unstaged and untracked changes), `--base BRANCH`,
+       `--commit SHA` (optional `--title`), or a custom PROMPT.
+    2. Send `review/start` for the thread; the review runs as in
+       [Codex.Core.Review] and its findings are the final message.
+  human-output: >
+    Without `--json`, a config summary (model, provider, approval, sandbox,
+    reasoning effort) and each item as it completes are printed to stderr,
+    colored per `--color`, and only the final agent message goes to stdout.
+
+connects_to:
+  Codex.AppServer: >
+    Drives one thread through v2 JSON-RPC (`thread/start|resume|fork`,
+    `turn/start`, `turn/interrupt`, `review/start`, `thread/unsubscribe`) over
+    the in-process facade, `--remote` or `--cloud`.

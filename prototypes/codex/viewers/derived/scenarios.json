@@ -1,0 +1,2757 @@
+{
+ "items": [
+  {
+   "title": "What happens when the user stops a running turn while a command the agent started is still executing?",
+   "situation": "The agent is partway through a turn and a shell command it launched is still running when the user presses Esc or Ctrl+C.",
+   "category": "interruption",
+   "trace": [
+    {
+     "n": 1,
+     "text": "Pressing Esc or Ctrl+C while a turn runs sends an interrupt request to the server.",
+     "fqn": "Codex.Tui.ChatWidget.submit",
+     "step": "5",
+     "quote": "Esc or Ctrl+C while a turn runs sends `turn/interrupt`"
+    },
+    {
+     "n": 2,
+     "text": "The server records a pending interrupt and replies only when the turn reaches a terminal state.",
+     "fqn": "Codex.AppServer.Processor.turn-submission",
+     "step": "4",
+     "quote": "`turn/interrupt` records a pending interrupt and replies only when the target turn reaches a terminal state"
+    },
+    {
+     "n": 3,
+     "text": "The server submits operations, including interrupts, to the thread's session in the engine.",
+     "fqn": "Codex.AppServer.Processor",
+     "quote": "Submits operations (turn input, approvals, interrupts) and consumes each thread's event stream."
+    },
+    {
+     "n": 4,
+     "text": "The session takes the active turn out.",
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "1",
+     "quote": "Take the active turn out of the session."
+    },
+    {
+     "n": 5,
+     "text": "The session cancels the turn's token.",
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "2",
+     "quote": "Cancel its token"
+    },
+    {
+     "n": 6,
+     "text": "A turn interrupt cancels the token of each tool call.",
+     "fqn": "Codex.Tools.Router.cancel",
+     "step": "1",
+     "quote": "A turn interrupt cancels each call's token."
+    },
+    {
+     "n": 7,
+     "branch": "the command is still running inside its tool call, not yet a background terminal"
+    },
+    {
+     "n": 8,
+     "text": "The command handler, which must kill its process, is awaited.",
+     "fqn": "Codex.Tools.Router.cancel",
+     "step": "2",
+     "quote": "Handlers that observe the token and promise to finish (exec, which must kill its process) are awaited",
+     "answers": true
+    },
+    {
+     "n": 9,
+     "text": "The cancelled call still gets an aborted output, so call and result stay paired in history.",
+     "fqn": "Codex.Tools.Router.cancel",
+     "step": "3",
+     "quote": "Each cancelled call still produces an [Codex.Tools.Router.aborted-output] so history stays paired."
+    },
+    {
+     "n": 10,
+     "text": "The session waits up to 100 ms for the turn's task to stop, then hard-aborts it.",
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "2",
+     "quote": "wait up to 100 ms (`GRACEFULL_INTERRUPTION_TIMEOUT_MS`) for the task to stop, then hard-abort it"
+    },
+    {
+     "n": 11,
+     "text": "An interrupted marker is recorded in history so the next turn knows.",
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "3",
+     "quote": "record an interrupted marker in history ... so the next turn knows"
+    },
+    {
+     "n": 12,
+     "text": "The session emits an aborted-turn event with reason Interrupted and sets its status to Interrupted.",
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "4",
+     "quote": "Emit `TurnAborted{reason: Interrupted}` and set status `Interrupted`."
+    }
+   ],
+   "outcome": {
+    "text": "The turn ends as aborted with reason Interrupted and the thread's status is Interrupted.",
+    "cite": {
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "4",
+     "quote": "Emit `TurnAborted{reason: Interrupted}` and set status `Interrupted`."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "Every started turn emits exactly one terminal event"
+    },
+    {
+     "fqn": "Codex.Core.tool-calls-are-answered",
+     "quote": "a call interrupted or never dispatched gets a synthetic \"aborted\" output"
+    },
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 11,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 8,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the user sends new instructions while the agent is still working on a turn?",
+   "situation": "A turn is running and the user presses Enter on a new message in the composer.",
+   "category": "interruption",
+   "trace": [
+    {
+     "n": 1,
+     "text": "Pressing Enter while a turn runs sends a steer request, adding the input to the running turn.",
+     "fqn": "Codex.Tui.ChatWidget.submit",
+     "step": "2",
+     "quote": "Enter while a turn runs sends `turn/steer`, adding the input to the running turn."
+    },
+    {
+     "n": 2,
+     "text": "The terminal UI shows the steer as pending until its echo arrives.",
+     "fqn": "Codex.Tui.ChatWidget.submit",
+     "step": "2",
+     "quote": "The steer shows as pending until its echo arrives"
+    },
+    {
+     "n": 3,
+     "text": "The server requires the steer's expected turn id to match the running turn.",
+     "fqn": "Codex.AppServer.Processor.turn-submission",
+     "step": "3",
+     "quote": "`turn/steer` requires `expectedTurnId` to match the running turn."
+    },
+    {
+     "n": 4,
+     "text": "The server submits the turn input to the thread's session.",
+     "fqn": "Codex.AppServer.Processor",
+     "quote": "Submits operations (turn input, approvals, interrupts)"
+    },
+    {
+     "n": 5,
+     "text": "The session checks the turn id, that the turn is regular, the input non-empty, and the output schema unchanged.",
+     "fqn": "Codex.Core.Session.admit-input",
+     "step": "2",
+     "quote": "check the turn id matches, the turn is a regular turn, the input is not empty and the output schema is unchanged"
+    },
+    {
+     "n": 6,
+     "branch": "all checks pass"
+    },
+    {
+     "n": 7,
+     "text": "The input is appended to the running turn's pending-input queue.",
+     "fqn": "Codex.Core.Session.admit-input",
+     "step": "2",
+     "quote": "then append the input to the turn's [Codex.Core.Session.pending-input]",
+     "answers": true
+    },
+    {
+     "n": 8,
+     "text": "The session replies that the input was steered.",
+     "fqn": "Codex.Core.Session.admit-input",
+     "step": "2",
+     "quote": "and reply `Steered`"
+    },
+    {
+     "n": 9,
+     "text": "Input arriving mid-stream cancels the step's preempt token: the stream stops and finished tool calls are kept.",
+     "fqn": "Codex.Core.Turn.preempt-on-input",
+     "quote": "User input arriving mid-stream cancels it: the stream stops, finished tool calls are kept"
+    },
+    {
+     "n": 10,
+     "text": "The loop goes straight to the next step so the model sees the new input sooner.",
+     "fqn": "Codex.Core.Turn.preempt-on-input",
+     "quote": "the loop goes straight to the next step so the model sees the new input sooner"
+    },
+    {
+     "n": 11,
+     "text": "Except at the first step or right after a compaction, each step drains the pending input into history.",
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "4a",
+     "quote": "Unless this is the first step or the step right after a compaction, drain [Codex.Core.Session.pending-input] into history"
+    }
+   ],
+   "outcome": {
+    "text": "The steered input is drained into the running turn's history at a step boundary.",
+    "cite": {
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "4a",
+     "quote": "Unless this is the first step or the step right after a compaction, drain [Codex.Core.Session.pending-input] into history"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.one-turn-per-thread",
+     "quote": "New user input either steers the running turn or waits; it never starts a second concurrent turn."
+    },
+    {
+     "fqn": "Codex.Core.Turn.steer-lands-between-steps",
+     "quote": "Input steered into a running turn is sent to the model at the next step boundary"
+    },
+    {
+     "fqn": "Codex.Core.Session.input-decision-is-synchronous",
+     "quote": "A caller submitting input learns whether it started a turn, steered one, or was declined"
+    },
+    {
+     "fqn": "Codex.Tui.input-not-lost",
+     "quote": "submissions made while a turn runs are steered or queued"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 7,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a client disconnects mid-turn while an approval question is waiting, and later rejoins?",
+   "situation": "The server has sent an approval request to a client, the client's connection drops before it answers, and the client later resumes the same thread.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The approval request is sent to every connection subscribed to the thread.",
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "1",
+     "quote": "The request is sent to every connection subscribed to the thread"
+    },
+    {
+     "n": 2,
+     "text": "The engine holds the tool call on the pending approval until a matching answer arrives.",
+     "fqn": "Codex.Core.Session",
+     "quote": "Parks tool calls on pending approvals until the matching answer op arrives."
+    },
+    {
+     "n": 3,
+     "text": "On disconnect, the server cancels that connection's disconnect token and stops replays to it.",
+     "fqn": "Codex.AppServer.Processor.connection-close",
+     "step": "1",
+     "quote": "Cancel the session's disconnect token and stop replays to it."
+    },
+    {
+     "n": 4,
+     "text": "The connection is removed from the thread's subscribers; a thread left with none arms its unload timer.",
+     "fqn": "Codex.AppServer.Processor.connection-close",
+     "step": "5",
+     "quote": "Remove it from every thread's subscribers; threads left with none arm their unload timer."
+    },
+    {
+     "n": 5,
+     "text": "That delay is how long the thread stays loaded after its last subscriber leaves; it restarts if an observer returns.",
+     "fqn": "Codex.AppServer.Processor.thread-unload-delay-secs",
+     "quote": "How long a loaded thread stays in memory after its last subscriber leaves; the timer restarts if an observer comes back."
+    },
+    {
+     "n": 6,
+     "text": "The server's stated rule is that a server request is cancelled with an error on disconnect rather than left pending.",
+     "fqn": "Codex.AppServer.approvals-never-hang",
+     "quote": "on disconnect, turn transition, overload or shutdown it is cancelled with an error rather than left pending"
+    },
+    {
+     "n": 7,
+     "branch": "the client resumes the thread while it is still loaded and the request is still pending"
+    },
+    {
+     "n": 8,
+     "text": "A thread still registered is returned as its live handle.",
+     "fqn": "Codex.Core.ThreadManager.resume-thread",
+     "step": "1",
+     "quote": "If the id is registered, return the live handle (warm resume)."
+    },
+    {
+     "n": 9,
+     "text": "After resume returns, the rejoining connection is sent start events for unfinished items of the current turn missing from the response.",
+     "fqn": "Codex.AppServer.Processor.resume-replay",
+     "quote": "the joining connection receives `item/started` for each unfinished item of the current turn missing from the response"
+    },
+    {
+     "n": 10,
+     "text": "Then pending server requests are sent, before new live events.",
+     "fqn": "Codex.AppServer.Processor.resume-replay",
+     "quote": "then pending server requests, before new live events",
+     "answers": true
+    },
+    {
+     "n": 11,
+     "text": "Pending requests are replayed one at a time, each after the previous write completes.",
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "4",
+     "quote": "A connection that resumes the thread later is replayed the still pending requests, one at a time after its previous write completes."
+    },
+    {
+     "n": 12,
+     "text": "This replay is best effort.",
+     "fqn": "Codex.AppServer.Processor.resume-replay",
+     "quote": "Replay is best effort."
+    }
+   ],
+   "outcome": {
+    "text": "The rejoining client is replayed the still-pending requests one at a time.",
+    "cite": {
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "4",
+     "quote": "A connection that resumes the thread later is replayed the still pending requests, one at a time after its previous write completes."
+    }
+   },
+   "requirements": [],
+   "lines_removed": 0,
+   "lines_kept": 11,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 10,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the connection to a remote machine running the agent's commands drops mid-turn?",
+   "situation": "A turn is running commands on a remote environment reached through an execution server, and the connection to that server drops.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "Environments other than the local machine are reached through an execution server over a WebSocket or stdio.",
+     "fqn": "Codex.Environments",
+     "quote": "every other environment is reached through [Codex.Environments.ExecServer], a JSON-RPC server that exposes the same two backends over a WebSocket or stdio"
+    },
+    {
+     "n": 2,
+     "text": "When the connection drops, the environment becomes Recovering.",
+     "fqn": "Codex.Environments.ExecServer.client-recovery",
+     "step": "1",
+     "quote": "The environment becomes Recovering",
+     "answers": true
+    },
+    {
+     "n": 3,
+     "text": "The client reconnects and asks to resume its server session, retrying for up to 50 seconds.",
+     "fqn": "Codex.Environments.ExecServer.client-recovery",
+     "step": "1",
+     "quote": "the client reconnects and sends `initialize` with `resumeSessionId`, retrying for up to 50 s"
+    },
+    {
+     "n": 4,
+     "text": "On the remote side, a dropped connection detaches the session rather than destroying it.",
+     "fqn": "Codex.Environments.ExecServer.session",
+     "quote": "A dropped connection detaches it rather than destroying it"
+    },
+    {
+     "n": 5,
+     "text": "The detached session is kept for 80 seconds with its undelivered output, then expired.",
+     "fqn": "Codex.Environments.ExecServer.session",
+     "quote": "it is kept for 80 s ... together with undelivered RPC output, then expired."
+    },
+    {
+     "n": 6,
+     "branch": "reconnecting does not succeed"
+    },
+    {
+     "n": 7,
+     "text": "The environment becomes Disconnected.",
+     "fqn": "Codex.Environments.ExecServer.client-recovery",
+     "step": "2",
+     "quote": "on failure the environment becomes Disconnected."
+    },
+    {
+     "n": 8,
+     "text": "If the session is not resumed within the retention window, its processes are terminated.",
+     "fqn": "Codex.Environments.ExecServer.processes-die-with-session",
+     "quote": "If the session is not resumed within the retention window after its connection drops, its processes are terminated."
+    },
+    {
+     "gap": "what happens to the in-flight tool call and the running turn once a remote environment becomes Disconnected",
+     "searched": [
+      "Codex.Environments.ExecServer.client-recovery",
+      "Codex.Environments.ExecServer.processes-die-with-session",
+      "Codex.Environments.build-registry",
+      "Codex.Environments.Selection.resolve-for-turn",
+      "Codex.Environments.Selection.target-environment",
+      "Codex.Tools.Shell.exec-command",
+      "Codex.Tools.every-call-gets-an-output",
+      "Codex.Tools.Router.dispatch",
+      "Codex.Core.Turn.sample",
+      "Codex.Core.Turn.turn-loop"
+     ],
+     "verified": true,
+     "n": 9
+    }
+   ],
+   "outcome": {
+    "text": "The remote environment ends up Disconnected.",
+    "cite": {
+     "fqn": "Codex.Environments.ExecServer.client-recovery",
+     "step": "2",
+     "quote": "on failure the environment becomes Disconnected."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Environments.ExecServer.processes-die-with-session",
+     "quote": "If the session is not resumed within the retention window after its connection drops, its processes are terminated."
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 7,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 2,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the process dies in the middle of a turn and the conversation is later resumed?",
+   "situation": "The Codex process crashes while a turn is running, and later someone resumes that thread.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "Everything the model has seen is recorded to the session log before or as it is used.",
+     "fqn": "Codex.Core.history-is-replayable",
+     "quote": "Everything the model has seen is recorded to the rollout before or as it is used"
+    },
+    {
+     "n": 2,
+     "text": "Each item is queued to the log recorder's background writer task.",
+     "fqn": "Codex.Persistence.Rollout.record",
+     "step": "2",
+     "quote": "Queue it to the recorder's background writer task."
+    },
+    {
+     "gap": "whether rollout items still queued for the background writer are lost when the process dies",
+     "searched": [
+      "Codex.Persistence.Rollout.record",
+      "Codex.Persistence.Rollout",
+      "Codex.Core.history-is-replayable",
+      "Codex.Core.Session",
+      "Codex.Persistence.ThreadStore.live-append",
+      "Codex.Persistence.ThreadStore.LiveThread",
+      "Codex.Core.Session.shutdown"
+     ],
+     "verified": true,
+     "n": 3
+    },
+    {
+     "gap": "whether a turn left unfinished by a process crash gets a terminal event or interrupted marker in the rollout",
+     "searched": [
+      "Codex.Core.every-turn-ends-once",
+      "Codex.Persistence.Rollout.fork-prefix",
+      "Codex.Persistence.Rollout.rebuild-model-context",
+      "Codex.Core.ThreadManager.fork-snapshot",
+      "Codex.Core.Session.reconstruct-history",
+      "Codex.AppServer.Daemon.thread-recovery",
+      "Codex.Core.Session.interrupt",
+      "Codex.Core.Session.TaskRunner.run-task"
+     ],
+     "verified": true,
+     "n": 4
+    },
+    {
+     "gap": "whether a per-thread writer lock left by a dead process blocks reopening the thread",
+     "searched": [
+      "Codex.Persistence.Rollout.one-writer-per-thread",
+      "Codex.Persistence.Rollout",
+      "Codex.Persistence.ThreadStore.create-and-resume",
+      "Codex.Persistence.codex-home-layout",
+      "Codex.Persistence.ThreadStore.delete",
+      "Codex.Core.ThreadManager.resume-thread"
+     ],
+     "verified": true,
+     "n": 5
+    },
+    {
+     "n": 6,
+     "text": "The server loads threads through the thread manager.",
+     "fqn": "Codex.AppServer.Processor",
+     "quote": "Loads, creates and shuts down threads."
+    },
+    {
+     "n": 7,
+     "text": "If the thread is not registered as live, its log is loaded and a thread is started with resumed history.",
+     "fqn": "Codex.Core.ThreadManager.resume-thread",
+     "step": "2",
+     "quote": "Otherwise load the rollout and start a thread with `InitialHistory::Resumed`",
+     "answers": true
+    },
+    {
+     "n": 8,
+     "text": "Replay starts from the newest compaction checkpoint carrying replacement history; older items are ignored.",
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "1",
+     "quote": "Find the newest `Compacted` item that carries a replacement history; replay starts from it, older items are ignored."
+    },
+    {
+     "n": 9,
+     "text": "Model-visible items after it are replayed.",
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "2",
+     "quote": "Replay response items after it, applying legacy rollback markers."
+    },
+    {
+     "n": 10,
+     "text": "The newest surviving turn settings and world-state snapshot are restored as the baseline.",
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "3",
+     "quote": "Restore the newest surviving turn context as the reference baseline and the newest world-state snapshot"
+    },
+    {
+     "n": 11,
+     "text": "Any tool call missing its output gets a synthetic aborted output with a deterministic id.",
+     "fqn": "Codex.Core.Context.ContextManager.normalize",
+     "step": "1",
+     "quote": "a missing one gets a synthetic aborted output with a deterministic id"
+    },
+    {
+     "gap": "whether a thread resumed after a crash continues the crashed turn on its own or waits for new input",
+     "searched": [
+      "Codex.Core.ThreadManager.resume-thread",
+      "Codex.Core.ThreadManager.codex-thread",
+      "Codex.Core.Session.initialize",
+      "Codex.Core.Session.submission-loop",
+      "Codex.Core.Session.reconstruct-history",
+      "Codex.AppServer.Daemon.thread-recovery",
+      "Codex.AppServer.Processor.resume-replay",
+      "Codex.Core.op"
+     ],
+     "verified": true,
+     "n": 12
+    }
+   ],
+   "outcome": {
+    "text": "The thread is restarted from its session log and its model history is rebuilt.",
+    "cite": {
+     "fqn": "Codex.Core.ThreadManager.resume-thread",
+     "step": "2",
+     "quote": "Otherwise load the rollout and start a thread with `InitialHistory::Resumed`; the session rebuilds model history by [Codex.Core.Session.reconstruct-history]."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.tool-calls-are-answered",
+     "quote": "a call interrupted or never dispatched gets a synthetic \"aborted\" output"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.compaction-is-a-checkpoint",
+     "quote": "resume reproduces it from the `Compacted` rollout item without re-running compaction"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 8,
+   "lines_recovered": 0,
+   "gaps": 4,
+   "answer": {
+    "n": 7,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the model's reply stream goes silent partway through a response?",
+   "situation": "The model has started streaming an answer, then nothing more arrives on the open stream.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "Silence on an open stream for the configured time counts as a retryable idle-timeout error.",
+     "fqn": "Codex.Models.ModelClient.stream-idle-timeout",
+     "quote": "Silence on an open stream for this long is a retryable \"idle timeout waiting for SSE\" error.",
+     "answers": true
+    },
+    {
+     "n": 2,
+     "text": "The model client enforces this timeout while it parses the incoming stream into events.",
+     "fqn": "Codex.Models.ModelClient.stream",
+     "step": "4",
+     "quote": "parse SSE frames into events, enforcing [Codex.Models.ModelClient.stream-idle-timeout]"
+    },
+    {
+     "n": 3,
+     "text": "The turn runs the retry decision when a stream fails.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "quote": "Run by [Codex.Core.Turn] when a stream fails"
+    },
+    {
+     "n": 4,
+     "text": "Idle timeouts are classed as errors retried with backoff.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "1",
+     "quote": "Backoff: stream errors, idle timeouts, 5xx, connection failures"
+    },
+    {
+     "n": 5,
+     "text": "The turn emits a stream-error event showing a reconnect counter.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "On a retryable stream error, emit `StreamError` (\"Reconnecting... n/max\")"
+    },
+    {
+     "n": 6,
+     "text": "It retries up to the provider's stream retry limit, five by default.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "retry up to the provider's `stream_max_retries` (default 5)"
+    },
+    {
+     "n": 7,
+     "text": "Before each retry it sleeps until the server's deadline or a doubling backoff starting at 200 ms.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "5",
+     "quote": "sleep until the server deadline or backoff of 200 ms doubling with 10 percent jitter, then retry"
+    },
+    {
+     "n": 8,
+     "text": "Items already recorded from the partial response are neither duplicated nor lost.",
+     "fqn": "Codex.Core.Turn.no-output-loss-on-retry",
+     "quote": "items already recorded from a partial response are not duplicated or lost"
+    },
+    {
+     "n": 9,
+     "branch": "the stream is over HTTP and every retry also goes silent"
+    },
+    {
+     "n": 10,
+     "text": "Otherwise the error is surfaced.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "6",
+     "quote": "Else surface the error"
+    },
+    {
+     "n": 11,
+     "text": "An error is reported and the turn then completes.",
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "(an error is reported with `Error` and then completes)"
+    }
+   ],
+   "outcome": {
+    "text": "When retrying is no longer possible, the error is surfaced.",
+    "cite": {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "6",
+     "quote": "Else surface the error"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.Turn.no-output-loss-on-retry",
+     "quote": "A transient stream failure is retried with backoff"
+    },
+    {
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "Every started turn emits exactly one terminal event"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 1,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when retries over the WebSocket connection to the model are exhausted?",
+   "situation": "A provider that supports WebSockets keeps failing to connect, and every retry fails as well.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "If the provider supports WebSockets and the session is not in HTTP fallback, the client tries the WebSocket transport.",
+     "fqn": "Codex.Models.ModelClient.stream",
+     "step": "1",
+     "quote": "If the provider has `supports_websockets` and the session is not in HTTP fallback, try [Codex.Models.ModelClient.websocket-stream]"
+    },
+    {
+     "n": 2,
+     "text": "The turn runs the retry decision when a stream fails.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "quote": "Run by [Codex.Core.Turn] when a stream fails"
+    },
+    {
+     "n": 3,
+     "text": "Connection failures are classed as errors retried with backoff.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "1",
+     "quote": "Backoff: stream errors, idle timeouts, 5xx, connection failures"
+    },
+    {
+     "n": 4,
+     "text": "With the unbounded-connection-retries feature, connection failures in user sessions retry forever.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "3",
+     "quote": "With the UnboundedConnectionRetries feature, connection failures in user sessions retry forever"
+    },
+    {
+     "n": 5,
+     "branch": "that feature is not on"
+    },
+    {
+     "n": 6,
+     "text": "The turn retries up to the provider's stream retry limit, five by default.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "retry up to the provider's `stream_max_retries` (default 5)"
+    },
+    {
+     "n": 7,
+     "text": "With retries exhausted on WebSocket, the session switches to HTTP for a five-minute cooldown.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "4",
+     "quote": "retries are exhausted on WebSocket, switch the session to HTTP for a 5-minute cooldown",
+     "answers": true
+    },
+    {
+     "n": 8,
+     "text": "The user is warned that Codex is falling back from WebSockets to HTTPS.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "4",
+     "quote": "warn the user \"Falling back from WebSockets to HTTPS transport\""
+    },
+    {
+     "n": 9,
+     "text": "The retry count is reset and the request is retried.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "4",
+     "quote": "reset the retry count and retry"
+    },
+    {
+     "n": 10,
+     "text": "Even when switching transport, the client never retries earlier than any deadline the server gave.",
+     "fqn": "Codex.Models.ModelClient.retry-respects-server-advice",
+     "quote": "the client never retries earlier than that deadline, even when it switches transport"
+    },
+    {
+     "n": 11,
+     "text": "Over HTTP the request is posted to the provider's responses endpoint as an event stream.",
+     "fqn": "Codex.Models.ModelClient.stream",
+     "step": "2",
+     "quote": "`POST {base_url}/responses` with `Accept: text/event-stream`"
+    },
+    {
+     "n": 12,
+     "text": "The model client emits telemetry for retries and transport fallback.",
+     "fqn": "Codex.Models.ModelClient",
+     "quote": "Emits request, retry and transport-fallback telemetry."
+    }
+   ],
+   "outcome": {
+    "text": "The session moves to HTTP for a cooldown, the user is warned, and the request is retried with a fresh retry count.",
+    "cite": {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "4",
+     "quote": "switch the session to HTTP for a 5-minute cooldown (or longer if server advice says so), warn the user \"Falling back from WebSockets to HTTPS transport\", reset the retry count and retry"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Models.ModelClient.retry-respects-server-advice",
+     "quote": "the client never retries earlier than that deadline, even when it switches transport"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 11,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 7,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the model endpoint rejects a request as unauthorized?",
+   "situation": "The sign-in token Codex sent with a model request has expired, and the endpoint answers with an unauthorized error.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "On an unauthorized response, the client runs its recovery routine and resends.",
+     "fqn": "Codex.Models.ModelClient.stream",
+     "step": "3",
+     "quote": "On 401, run [Codex.Models.ModelClient.unauthorized-recovery] and resend",
+     "answers": true
+    },
+    {
+     "n": 2,
+     "text": "If the provider owns its own auth, it is asked to recover once.",
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "step": "1",
+     "quote": "If the provider owns its auth (Bedrock, command or gateway auth), ask it to recover once."
+    },
+    {
+     "n": 3,
+     "branch": "the login is Codex's own ChatGPT sign-in"
+    },
+    {
+     "n": 4,
+     "text": "The client steps through the sign-in component's recovery, one step per unauthorized response, resending after each successful step.",
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "step": "2",
+     "quote": "step through [Codex.Auth.unauthorized-recovery], one step per 401, resending after each successful step"
+    },
+    {
+     "n": 5,
+     "text": "First, stored credentials are re-read, accepted only if they belong to the same account.",
+     "fqn": "Codex.Auth.unauthorized-recovery",
+     "step": "1",
+     "quote": "Reload: re-read storage, accepted only if it is still the same account"
+    },
+    {
+     "n": 6,
+     "text": "This covers another process having refreshed the token already.",
+     "fqn": "Codex.Auth.unauthorized-recovery",
+     "step": "1",
+     "quote": "another process may have refreshed already"
+    },
+    {
+     "n": 7,
+     "text": "Next, the token is refreshed from the sign-in authority.",
+     "fqn": "Codex.Auth.unauthorized-recovery",
+     "step": "2",
+     "quote": "Refresh the token from the OAuth authority."
+    },
+    {
+     "n": 8,
+     "text": "Refreshed or reloaded tokens are saved only if the stored login is still the same account and login.",
+     "fqn": "Codex.Auth.tokens-never-cross-accounts",
+     "quote": "Refreshed or reloaded tokens are persisted only if the stored login is still the same account and login"
+    },
+    {
+     "n": 9,
+     "branch": "a recovery step succeeds"
+    },
+    {
+     "n": 10,
+     "text": "The request is resent after the successful step.",
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "step": "2",
+     "quote": "resending after each successful step"
+    }
+   ],
+   "outcome": {
+    "text": "After a successful recovery step, the request is resent.",
+    "cite": {
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "step": "2",
+     "quote": "resending after each successful step"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Auth.tokens-never-cross-accounts",
+     "quote": "a refresh racing a logout or a different login never overwrites it"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 8,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 1,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a headless run hits the account's usage limit?",
+   "situation": "A script runs a one-shot headless task and the model provider reports that the account's usage limit has been reached.",
+   "category": "scale",
+   "trace": [
+    {
+     "n": 1,
+     "text": "A failed response becomes a typed error; usage limit is one of the kinds.",
+     "fqn": "Codex.Models.ModelClient.response-event",
+     "quote": "`response.failed` becomes a typed error from its `error.code` (context window exceeded, quota, usage limit"
+    },
+    {
+     "n": 2,
+     "text": "A reached usage limit is never retried.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "1",
+     "quote": "Never retried: usage limit reached"
+    },
+    {
+     "n": 3,
+     "text": "The turn updates its rate-limit snapshot and ends.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "Usage-limit errors update the rate-limit snapshot and end the turn.",
+     "answers": true
+    },
+    {
+     "n": 4,
+     "text": "Rate-limit snapshots are forwarded to clients for the status display.",
+     "fqn": "Codex.Models.ModelClient.rate-limit-snapshot",
+     "quote": "forwarded to clients for the status display"
+    },
+    {
+     "n": 5,
+     "text": "An error is reported and the turn then completes.",
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "(an error is reported with `Error` and then completes)"
+    },
+    {
+     "n": 6,
+     "text": "The server translates engine errors into client notifications.",
+     "fqn": "Codex.AppServer.Processor.thread-listener",
+     "step": "2",
+     "quote": "token counts, diffs, plan updates, warnings and errors likewise"
+    },
+    {
+     "gap": "which retry flag or final turn status a usage-limit failure carries when it reaches the client",
+     "searched": [
+      "Codex.AppServer.Protocol.Notifications",
+      "Codex.AppServer.Protocol.turn",
+      "Codex.AppServer.Processor.thread-listener",
+      "Codex.Core.every-turn-ends-once",
+      "Codex.Core.Turn.sample",
+      "Codex.Models.ModelClient.retry-decision",
+      "Codex.Core.Session.TaskRunner",
+      "Codex.Exec.nonzero-on-failure",
+      "Codex.Exec.jsonl-event",
+      "Codex.AppServer.Protocol.Notifications.turn-events"
+     ],
+     "verified": true,
+     "n": 7
+    },
+    {
+     "n": 8,
+     "text": "The headless run marks failure on an unretried error notification, or a failed or interrupted turn.",
+     "fqn": "Codex.Exec.run-turn",
+     "step": "5",
+     "quote": "Mark failure if an `error` notification for this turn has `will_retry = false`, or `turn/completed` has status failed or interrupted"
+    },
+    {
+     "n": 9,
+     "text": "It prints the final message and exits according to its exit-code rule.",
+     "fqn": "Codex.Exec.run-turn",
+     "step": "5",
+     "quote": "prints the final message (stdout, and the `-o` file) and exits per [Codex.Exec.nonzero-on-failure]"
+    },
+    {
+     "n": 10,
+     "text": "The exit status is 1 when the turn failed.",
+     "fqn": "Codex.Exec.nonzero-on-failure",
+     "quote": "Exit status is 1 when the turn failed"
+    }
+   ],
+   "outcome": {
+    "text": "The run's exit status is 1 when the turn failed.",
+    "cite": {
+     "fqn": "Codex.Exec.nonzero-on-failure",
+     "quote": "Exit status is 1 when the turn failed"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Models.respectful-retries",
+     "quote": "never for errors that cannot succeed, such as an exhausted usage limit"
+    },
+    {
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "Every started turn emits exactly one terminal event"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 9,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 3,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the provider reports that the request exceeded the context window?",
+   "situation": "A model request is rejected because the prompt is longer than the model's context window allows.",
+   "category": "scale",
+   "trace": [
+    {
+     "n": 1,
+     "text": "A failed response becomes a typed error such as context window exceeded.",
+     "fqn": "Codex.Models.ModelClient.response-event",
+     "quote": "`response.failed` becomes a typed error from its `error.code` (context window exceeded"
+    },
+    {
+     "n": 2,
+     "text": "A context-window-exceeded error is never retried.",
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "1",
+     "quote": "Never retried: usage limit reached, quota or spend limit exceeded, context window exceeded"
+    },
+    {
+     "n": 3,
+     "text": "The turn marks the context window as full.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "Context-window-exceeded marks the window full"
+    },
+    {
+     "n": 4,
+     "text": "The turn ends with an error.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "ends the turn with an error",
+     "answers": true
+    },
+    {
+     "n": 5,
+     "text": "This is so the next turn's pre-turn check compacts first.",
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "so the next turn's pre-turn check compacts first."
+    },
+    {
+     "n": 6,
+     "text": "When auto-compaction is allowed, the next turn runs pre-turn compaction before recording its new input.",
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "2",
+     "quote": "run pre-turn compaction (see [Codex.Core.Compaction.pre-turn]) before recording the new input"
+    },
+    {
+     "n": 7,
+     "text": "The pre-turn check compacts if the token limit is reached or a background candidate is ready.",
+     "fqn": "Codex.Core.Compaction.pre-turn",
+     "step": "2",
+     "quote": "If token-limit-reached, or a background candidate is ready, compact."
+    },
+    {
+     "n": 8,
+     "text": "The token limit counts as reached when total tokens reached the usable window.",
+     "fqn": "Codex.Core.Compaction.thresholds",
+     "quote": "or total tokens reached the usable window"
+    },
+    {
+     "n": 9,
+     "text": "Compaction replaces old history with a shorter equivalent to fit the window.",
+     "fqn": "Codex.Core.Compaction",
+     "quote": "Keeps a thread inside the model's context window by replacing old history with a shorter equivalent"
+    },
+    {
+     "n": 10,
+     "text": "A failed or ineffective compaction ends the turn with an error instead of looping.",
+     "fqn": "Codex.Core.Compaction.no-compaction-loop",
+     "quote": "A failed or ineffective compaction ends the turn with an error rather than compacting again in a loop"
+    },
+    {
+     "n": 11,
+     "text": "If pre-turn compaction fails, the new input is still recorded.",
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "2",
+     "quote": "on failure the input is still recorded"
+    }
+   ],
+   "outcome": {
+    "text": "The turn ends with an error, so that the next turn's pre-turn check compacts first.",
+    "cite": {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "Context-window-exceeded marks the window full and ends the turn with an error, so the next turn's pre-turn check compacts first."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Models.respectful-retries",
+     "quote": "such as an exhausted usage limit or an over-long prompt"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.no-compaction-loop",
+     "quote": "rather than compacting again in a loop"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 11,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 4,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the sandbox blocks a command and the approval policy allows asking to retry it outside the sandbox?",
+   "situation": "A model-requested shell command fails inside the sandbox in a way that looks like the sandbox stopped it, and the approval policy permits asking for an unsandboxed retry.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The command's first attempt runs under the sandbox chosen for the turn's permissions.",
+     "fqn": "Codex.Safety.decide-command",
+     "step": "5",
+     "quote": "Run the first attempt under the sandbox chosen by"
+    },
+    {
+     "n": 2,
+     "text": "A failed sandboxed run can be classified as a sandbox denial, which triggers the escalation path.",
+     "fqn": "Codex.Safety.Sandbox.detect-denial",
+     "quote": "Classifies a failed sandboxed run as a sandbox denial, which triggers"
+    },
+    {
+     "n": 3,
+     "text": "Output mentioning things like \"operation not permitted\" or \"permission denied\" counts as a denial.",
+     "fqn": "Codex.Safety.Sandbox.detect-denial",
+     "step": "2",
+     "quote": "Output containing \"operation not permitted\", \"permission denied\""
+    },
+    {
+     "n": 4,
+     "text": "Because the attempt failed and looks like a sandbox denial, the escalate-on-denial sequence runs.",
+     "fqn": "Codex.Safety.decide-command",
+     "step": "6",
+     "quote": "If the attempt fails and looks like a sandbox denial, run"
+    },
+    {
+     "n": 5,
+     "text": "If the policy disallows unsandboxed retries (never, on-request, or granular with sandbox approval off), the denial goes back to the model.",
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "or the policy disallows unsandboxed retries (`never`, `on-request`, granular with `sandbox_approval` off)"
+    },
+    {
+     "n": 6,
+     "branch": "the policy allows asking to retry unsandboxed"
+    },
+    {
+     "n": 7,
+     "text": "Codex asks again, giving a retry reason.",
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "Ask again with a retry reason",
+     "answers": true
+    },
+    {
+     "n": 8,
+     "text": "An earlier approval by the automatic reviewer does not carry over, since it covered only the sandboxed action.",
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "a Guardian approval does not carry over, since it covered only the sandboxed action"
+    },
+    {
+     "n": 9,
+     "branch": "the retry is approved"
+    },
+    {
+     "n": 10,
+     "text": "The command is retried once, without the sandbox.",
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed"
+    },
+    {
+     "n": 11,
+     "text": "The sandbox outcome is recorded as escalated.",
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Record sandbox outcome `escalated`"
+    }
+   ],
+   "outcome": {
+    "text": "The command is retried once without the sandbox.",
+    "cite": {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Safety.Guardian.verdict-binds-reviewed-action",
+     "quote": "An escalated retry after a sandbox denial needs a fresh review"
+    },
+    {
+     "fqn": "Codex.Safety.model-widens-own-authority",
+     "quote": "every widening (escalation, extra writable roots, network hosts, persistent rules) passes through a reviewer chosen by the approval policy, or is rejected"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 9,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 7,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the user declines a command approval in the terminal interface?",
+   "situation": "The agent wants to run a command that needs approval, the terminal interface shows the request, and the user picks decline.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "A command-approval request arrives from the server.",
+     "fqn": "Codex.Tui.BottomPane.approval-modal",
+     "step": "1",
+     "quote": "A server request arrives: `item/commandExecution/requestApproval`,"
+    },
+    {
+     "n": 2,
+     "text": "The approval overlay shows the highlighted command and the reason.",
+     "fqn": "Codex.Tui.BottomPane.approval-modal",
+     "step": "2",
+     "quote": "The approval overlay shows the command (highlighted) ... plus the reason"
+    },
+    {
+     "n": 3,
+     "text": "The offered options include declining or cancelling the turn.",
+     "fqn": "Codex.Tui.BottomPane.approval-modal",
+     "step": "2",
+     "quote": "decline, or cancel the turn"
+    },
+    {
+     "n": 4,
+     "branch": "the user chooses decline"
+    },
+    {
+     "n": 5,
+     "text": "The choice is converted to a protocol decision and sent as the reply to the server request.",
+     "fqn": "Codex.Tui.BottomPane.approval-modal",
+     "step": "3",
+     "quote": "The choice is converted to the protocol decision (Accept, AcceptForSession, an amendment variant, Decline, Cancel) and replied to the server request."
+    },
+    {
+     "n": 6,
+     "text": "Decline means deny, and the agent continues the turn.",
+     "fqn": "Codex.AppServer.Protocol.approval-decision",
+     "quote": "Deny; the agent continues the turn."
+    },
+    {
+     "n": 7,
+     "text": "The server takes the first response, converts it to an engine decision and submits it.",
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "2",
+     "quote": "The first response wins; it is converted to a Core decision"
+    },
+    {
+     "n": 8,
+     "text": "Other clients that received the request are told it was resolved.",
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "3",
+     "quote": "The other recipients receive `serverRequest/resolved`."
+    },
+    {
+     "n": 9,
+     "text": "In the session, the answer resolves the matching pending approval on the running turn.",
+     "fqn": "Codex.Core.Session.submission-loop",
+     "quote": "approvals resolve the matching pending approval on the active turn"
+    },
+    {
+     "n": 10,
+     "text": "A denied decision carries a rejection message and lets the turn continue.",
+     "fqn": "Codex.Safety.Approvals.review-decision",
+     "quote": "`denied` carries a rejection message and lets the turn continue"
+    },
+    {
+     "n": 11,
+     "text": "The denial becomes a rejection the model sees, such as \"rejected by user\".",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "become a rejection the model sees (\"rejected by user\"",
+     "answers": true
+    }
+   ],
+   "outcome": {
+    "text": "The model gets a rejection message and the turn continues.",
+    "cite": {
+     "fqn": "Codex.Safety.Approvals.review-decision",
+     "quote": "`denied` carries a rejection message and lets the turn continue"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Tui.every-request-answered",
+     "quote": "Every server request (approval, elicitation, user-input question) receives exactly one reply"
+    },
+    {
+     "fqn": "Codex.Tui.decide-safety",
+     "quote": "The TUI never judges whether an action is safe."
+    },
+    {
+     "fqn": "Codex.AppServer.approvals-never-hang",
+     "quote": "A server-initiated request (approval, user input, dynamic tool call) is always eventually answered, resolved, or failed back into Core"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 11,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the user's config picks an approval policy the administrator does not allow?",
+   "situation": "The user's config file sets an approval policy that is not in the administrator's list of allowed approval policies.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The approval policy setting is restricted by the administrator's list of allowed approval policies.",
+     "fqn": "Codex.Safety.Approvals.approval-policy",
+     "quote": "restricted by `allowed_approval_policies` in"
+    },
+    {
+     "n": 2,
+     "text": "For an allowed-list requirement, the configured value must be in the list, and the first entry is the fallback.",
+     "fqn": "Codex.Config.Requirements.requirement-kinds",
+     "quote": "the configured value must be a member, and the first member is the fallback"
+    },
+    {
+     "n": 3,
+     "text": "When requirements are composed, a constrained value is built for each allowed-list field.",
+     "fqn": "Codex.Config.Requirements.compose-requirements",
+     "step": "5",
+     "quote": "building one `Constrained` per allowed-set field"
+    },
+    {
+     "n": 4,
+     "text": "While building the config, constrained fields are applied to the merged values.",
+     "fqn": "Codex.Config.build-config",
+     "step": "5",
+     "quote": "apply constrained fields"
+    },
+    {
+     "n": 5,
+     "text": "Codex tries to set the configured value; on failure it logs and adds a warning.",
+     "fqn": "Codex.Config.Requirements.violations-fall-back",
+     "step": "2",
+     "quote": "Allowed-set fields: try to set the configured value; on failure log, add the warning"
+    },
+    {
+     "n": 6,
+     "text": "The warning says the configured value is disallowed by requirements.",
+     "fqn": "Codex.Config.Requirements.violations-fall-back",
+     "step": "2",
+     "quote": "Configured value for `X` is disallowed by requirements"
+    },
+    {
+     "n": 7,
+     "text": "The first allowed value is used instead.",
+     "fqn": "Codex.Config.Requirements.violations-fall-back",
+     "step": "2",
+     "quote": "and use the first allowed value",
+     "answers": true
+    },
+    {
+     "n": 8,
+     "text": "Loading fails only if setting the fallback value also fails.",
+     "fqn": "Codex.Config.Requirements.violations-fall-back",
+     "step": "2",
+     "quote": "Only if that also fails does loading error out."
+    },
+    {
+     "n": 9,
+     "text": "The built config carries startup warnings, which every frontend shows.",
+     "fqn": "Codex.Config.effective-config",
+     "quote": "`startup_warnings`, which every frontend shows"
+    },
+    {
+     "n": 10,
+     "text": "Every later change, including user actions at run time, goes through the constraint check, so it lasts as long as the value.",
+     "fqn": "Codex.Config.Requirements.constrained-value",
+     "quote": "goes through `can_set`, so the constraint lives as long as the value"
+    }
+   ],
+   "outcome": {
+    "text": "The disallowed value is replaced by the first allowed value, with a warning.",
+    "cite": {
+     "fqn": "Codex.Config.Requirements.violations-fall-back",
+     "step": "2",
+     "quote": "on failure log, add the warning ... and use the first allowed value"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Config.user-overrides-admin",
+     "quote": "No user, project, profile or `-c` value can widen what a requirement allows."
+    },
+    {
+     "fqn": "Codex.Config.noncompliant-falls-back",
+     "quote": "A configured value that requirements forbid is replaced by a permitted one, with a visible warning"
+    },
+    {
+     "fqn": "Codex.Safety.managed-policy-is-a-floor",
+     "quote": "users and the model can tighten them but never loosen them"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 7,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when an administrator's rule demands a human decision but no client able to give one is connected?",
+   "situation": "A command matches an administrator-managed rule that requires a person to decide, but no connected client has declared it can present such prompts.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "This kind of rule is managed-only and requires a fresh human decision every time.",
+     "fqn": "Codex.Safety.ExecPolicy.decision",
+     "quote": "Managed-only. A fresh human decision is required every time"
+    },
+    {
+     "n": 2,
+     "text": "The rule's verdict maps to a requirement for human approval.",
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "Otherwise `prompt-user` gives needs-human-approval"
+    },
+    {
+     "n": 3,
+     "text": "A hook's allow does not settle it; human checkpoints still go to a person.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "2",
+     "quote": "A hook allow approves, except for human checkpoints, which still go to a person."
+    },
+    {
+     "n": 4,
+     "text": "The reviewer chosen for a human checkpoint is the person.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "human checkpoints go to the person"
+    },
+    {
+     "n": 5,
+     "text": "An approval request is emitted on the session's event stream.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on the session's event stream"
+    },
+    {
+     "n": 6,
+     "text": "The prompt is marked as a human command with a fresh approval id.",
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "The prompt is sent with `kind: \"humanCommand\"` and a fresh"
+    },
+    {
+     "n": 7,
+     "text": "The server sends it only to clients that opted into the experimental API and declared they can give human approvals.",
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "2",
+     "quote": "App-server only sends it to clients that initialised with `experimentalApi: true` and `requiredHumanApproval: true`"
+    },
+    {
+     "n": 8,
+     "branch": "no such client is connected"
+    },
+    {
+     "n": 9,
+     "text": "With no such client connected, the command is rejected.",
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "2",
+     "quote": "with no such client connected the command is rejected",
+     "answers": true
+    },
+    {
+     "gap": "what message the model receives when a human-checkpoint command is rejected because no client declared it can give human approvals",
+     "searched": [
+      "Codex.Safety.Approvals.human-checkpoint",
+      "Codex.Safety.Approvals.route-request",
+      "Codex.AppServer.Processor.server-request-routing",
+      "Codex.AppServer.Protocol.initialize-params",
+      "Codex.Safety.Approvals.approval-requirement",
+      "Codex.Safety.Approvals.review-decision",
+      "Codex.Tools.Orchestrator.run",
+      "Codex.Safety.human-checkpoints-need-a-human"
+     ],
+     "verified": true,
+     "n": 10
+    }
+   ],
+   "outcome": {
+    "text": "With no capable client connected, the command is rejected.",
+    "cite": {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "2",
+     "quote": "with no such client connected the command is rejected"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Safety.human-checkpoints-need-a-human",
+     "quote": "hooks, Guardian and remembered approvals cannot satisfy it"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "quote": "Actions an Administrator marks as needing a person always get a fresh human decision, whatever else is configured."
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 8,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 9,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a sandboxed command tries to reach a host that matches no allow rule?",
+   "situation": "With managed networking on, a sandboxed command opens a connection to a host that is not on the proxy's allow list.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "Sandboxed commands can reach only the local proxy's loopback listeners.",
+     "fqn": "Codex.Safety.NetworkProxy",
+     "quote": "sandboxed commands can reach only the proxy's loopback listeners"
+    },
+    {
+     "n": 2,
+     "text": "A host matching no allow pattern gets the not-allowed outcome, the only one the policy decider may override.",
+     "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+     "step": "4",
+     "quote": "Host matches no `allow` pattern (including when there are no allow entries at all): `not_allowed`, the only outcome the policy decider may override"
+    },
+    {
+     "n": 3,
+     "text": "Each proxy decision is recorded as an audit event without URL paths or queries.",
+     "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+     "quote": "Each decision emits an audit event `codex.network_proxy.policy_decision` without URL paths or queries."
+    },
+    {
+     "n": 4,
+     "text": "The miss can become a question only under a managed permission profile and a policy other than never; otherwise it is denied.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "1",
+     "quote": "Only under a managed permission profile and approval policy other than `never`; otherwise the miss is denied."
+    },
+    {
+     "n": 5,
+     "branch": "the profile is managed and the policy is not never"
+    },
+    {
+     "n": 6,
+     "text": "The request is attributed to the tool call that launched it.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "2",
+     "quote": "Attribute the request to the tool call that launched it, via a per-execution proxy identity."
+    },
+    {
+     "n": 7,
+     "text": "Requests that cannot be attributed are denied.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "2",
+     "quote": "Unattributable requests are denied."
+    },
+    {
+     "n": 8,
+     "text": "A host already approved for the session is allowed immediately.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "3",
+     "quote": "A host already approved for the session is allowed immediately."
+    },
+    {
+     "n": 9,
+     "text": "Concurrent requests to the same host and port in one turn share one pending decision.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "4",
+     "quote": "Concurrent requests to the same host and port in one turn share one pending decision."
+    },
+    {
+     "n": 10,
+     "text": "A network-access approval naming host, protocol, port and command is sent through normal approval routing.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "5",
+     "quote": "Build a `network_access` approval (host, protocol, port, triggering command) and send it through",
+     "answers": true
+    },
+    {
+     "n": 11,
+     "branch": "the reviewer allows the host"
+    },
+    {
+     "n": 12,
+     "text": "Allowing once or for the session lets the connection through.",
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "6",
+     "quote": "Allow once or for the session lets the connection through"
+    }
+   ],
+   "outcome": {
+    "text": "The approval lets the connection through.",
+    "cite": {
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "6",
+     "quote": "Allow once or for the session lets the connection through"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Safety.model-widens-own-authority",
+     "quote": "every widening (escalation, extra writable roots, network hosts, persistent rules) passes through a reviewer chosen by the approval policy, or is rejected"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 10,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the automatic reviewer that stands in for the person denies an action, or times out or fails while reviewing it?",
+   "situation": "The model asks for an action that needs approval, the approval reviewer is set to automatic review, and the review does not come back as an approval.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The approval request is offered to the automatic reviewer when the policy is on-request or granular and the reviewer is set to automatic review.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "offer to [Codex.Safety.Guardian.review] when the policy is on-request or granular and the reviewer is `auto_review`"
+    },
+    {
+     "n": 2,
+     "text": "The reviewer runs as a Codex thread on a reviewer model taken from the model catalog.",
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "3",
+     "quote": "Run the reviewer: a Codex thread on a reviewer model resolved from the catalog"
+    },
+    {
+     "n": 3,
+     "text": "Recoverable failures are retried, up to 3 attempts within the deadline.",
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "4",
+     "quote": "Retry recoverable failures, up to 3 attempts within the deadline."
+    },
+    {
+     "n": 4,
+     "text": "The review has one overall time budget that covers setup and retries.",
+     "fqn": "Codex.Safety.Guardian.auto-review",
+     "quote": "Overall review budget including setup and retries"
+    },
+    {
+     "n": 5,
+     "text": "A final denial may be resampled once, and if that reconsideration fails the denial stands.",
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "4",
+     "quote": "A terminal denial may be resampled once ... a failed reconsideration keeps the denial"
+    },
+    {
+     "n": 6,
+     "text": "The review returns approved, denied with its rationale, timed out, or could-not-complete, which counts as a denial.",
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "5",
+     "quote": "Return approved, denied (with the rationale), timed out, or \"could not complete\" (a denial)",
+     "answers": true
+    },
+    {
+     "n": 7,
+     "text": "A denial becomes a rejection that the model sees.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`denied` and network denials become a rejection the model sees"
+    },
+    {
+     "n": 8,
+     "text": "One form of that rejection reads that automatic approval review denied the action.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "\"automatic approval review denied the action\""
+    },
+    {
+     "n": 9,
+     "text": "A denial carries a rejection message and lets the turn continue.",
+     "fqn": "Codex.Safety.Approvals.review-decision",
+     "quote": "`denied` carries a rejection message and lets the turn continue"
+    },
+    {
+     "n": 10,
+     "text": "A timed-out review returns retry guidance specific to the model.",
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`timed_out` returns model-specific retry guidance"
+    },
+    {
+     "n": 11,
+     "text": "Denials are counted per turn: 3 in a row, or 10 within the last 50 reviews.",
+     "fqn": "Codex.Safety.Guardian.circuit-breaker",
+     "step": "1",
+     "quote": "Count denials per turn: 3 consecutive, or 10 within the last 50 reviews"
+    },
+    {
+     "n": 12,
+     "text": "On reaching a limit, the user is warned and the turn is interrupted.",
+     "fqn": "Codex.Safety.Guardian.circuit-breaker",
+     "step": "2",
+     "quote": "On reaching a limit, warn and interrupt the turn"
+    }
+   ],
+   "outcome": {
+    "text": "The denied action becomes a rejection message for the model and the turn continues.",
+    "cite": {
+     "fqn": "Codex.Safety.Approvals.review-decision",
+     "quote": "`denied` carries a rejection message and lets the turn continue"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Safety.Guardian.fail-closed",
+     "quote": "a failed review never becomes an allow"
+    },
+    {
+     "fqn": "Codex.Safety.fail-closed",
+     "quote": "If a check cannot be done, because a sandbox is missing or a reviewer fails, the action is refused or handed to the User."
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 12,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 6,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the conversation reaches the automatic compaction limit in the middle of a multi-step turn?",
+   "situation": "The model has just asked for tools inside a long turn, and the conversation's token count has reached the point where it must be compacted.",
+   "category": "scale",
+   "trace": [
+    {
+     "n": 1,
+     "text": "After a step, the turn needs follow-up if the model needs it or input is queued.",
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "4c",
+     "quote": "Decide `needs_follow_up` = model needs follow-up OR input is queued."
+    },
+    {
+     "n": 2,
+     "text": "If follow-up is needed and the automatic compaction limit is reached, the turn runs mid-turn compaction and continues.",
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "4d",
+     "quote": "If follow-up is needed and the auto-compact limit is reached, run mid-turn compaction and continue"
+    },
+    {
+     "n": 3,
+     "text": "The automatic compaction limit is the smaller of a catalog or configured token limit and 90 percent of the context window.",
+     "fqn": "Codex.Core.Compaction.thresholds",
+     "quote": "min(`model_auto_compact_token_limit` from catalog or config, 90 percent of the context window)"
+    },
+    {
+     "n": 4,
+     "text": "If the token limit is reached or a background candidate is ready, the turn compacts, then continues with the next step.",
+     "fqn": "Codex.Core.Compaction.mid-turn",
+     "quote": "if token-limit-reached or a background candidate is ready, compact, then continue the turn with the next step",
+     "answers": true
+    },
+    {
+     "n": 5,
+     "branch": "the provider does not offer server-side compaction"
+    },
+    {
+     "n": 6,
+     "text": "For such a provider, the model itself is asked to write a summary with a fixed prompt.",
+     "fqn": "Codex.Core.Compaction",
+     "quote": "local: any other provider. The model itself is asked to write a summary with a fixed prompt."
+    },
+    {
+     "n": 7,
+     "text": "If the summary request exceeds the window, the oldest history item is dropped and the request retried.",
+     "fqn": "Codex.Core.Compaction.local-summary",
+     "step": "2",
+     "quote": "If the request exceeds the window, drop the oldest history item and retry"
+    },
+    {
+     "n": 8,
+     "text": "A replacement history is built from the last assistant message, installed, and recorded as a compaction item.",
+     "fqn": "Codex.Core.Compaction.local-summary",
+     "step": "3",
+     "quote": "Build the replacement history from the last assistant message, install it, and record a `Compacted` item."
+    },
+    {
+     "n": 9,
+     "text": "The session log is not rewritten; a compaction record carrying the summary and the full replacement history is appended.",
+     "fqn": "Codex.Core.Compaction",
+     "quote": "The rollout is never rewritten: compaction appends a `Compacted` rollout item carrying the summary and the full replacement history"
+    },
+    {
+     "n": 10,
+     "text": "Hooks run before and after compaction, and they may stop the turn.",
+     "fqn": "Codex.Core.Compaction",
+     "quote": "PreCompact and PostCompact hooks (which may stop the turn)"
+    },
+    {
+     "n": 11,
+     "text": "The model continues from the summary plus the retained recent items.",
+     "fqn": "Codex.Core.Compaction.mid-turn",
+     "quote": "The model continues from the summary plus the retained recent items."
+    },
+    {
+     "n": 12,
+     "text": "A failed or ineffective compaction ends the turn with an error instead of compacting again in a loop.",
+     "fqn": "Codex.Core.Compaction.no-compaction-loop",
+     "quote": "A failed or ineffective compaction ends the turn with an error rather than compacting again in a loop"
+    }
+   ],
+   "outcome": {
+    "text": "The model continues from the summary plus the retained recent items.",
+    "cite": {
+     "fqn": "Codex.Core.Compaction.mid-turn",
+     "quote": "The model continues from the summary plus the retained recent items."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.Compaction.no-compaction-loop",
+     "quote": "ends the turn with an error rather than compacting again in a loop"
+    },
+    {
+     "fqn": "Codex.Persistence.append-only-history",
+     "quote": "compaction are recorded by adding records or creating new files, never by rewriting earlier lines"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 11,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 4,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a conversation is forked while its current turn is still unfinished?",
+   "situation": "A client asks to fork a thread whose agent is still in the middle of a turn.",
+   "category": "interruption",
+   "trace": [
+    {
+     "n": 1,
+     "text": "A client can ask the server to fork a thread, optionally before a given turn.",
+     "fqn": "Codex.AppServer.Protocol.MethodFamilies.thread-lifecycle",
+     "quote": "`thread/fork` (optionally before a given turn)"
+    },
+    {
+     "n": 2,
+     "text": "The server uses the thread manager to create, resume, fork and shut down threads.",
+     "fqn": "Codex.AppServer",
+     "quote": "Creates, resumes, forks and shuts down threads"
+    },
+    {
+     "n": 3,
+     "text": "The source thread's recorded items are taken from disk or from a live snapshot.",
+     "fqn": "Codex.Core.ThreadManager.fork-thread",
+     "step": "1",
+     "quote": "Take the source's rollout items (from disk, or a live snapshot)."
+    },
+    {
+     "n": 4,
+     "text": "The items are cut according to the chosen fork snapshot.",
+     "fqn": "Codex.Core.ThreadManager.fork-thread",
+     "step": "2",
+     "quote": "Cut them per the [Codex.Core.ThreadManager.fork-snapshot]."
+    },
+    {
+     "n": 5,
+     "branch": "the fork copies the history as it stands now"
+    },
+    {
+     "n": 6,
+     "text": "If the copied history ends mid-turn, the same interruption marker a real interrupt adds is appended.",
+     "fqn": "Codex.Core.ThreadManager.fork-snapshot",
+     "quote": "if it ends mid-turn, append the same `<turn_aborted>` marker a real interrupt adds",
+     "answers": true
+    },
+    {
+     "n": 7,
+     "text": "That marker says the user interrupted the previous turn on purpose and commands may have partially executed.",
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "3",
+     "quote": "The user interrupted the previous turn on purpose... commands may have partially executed"
+    },
+    {
+     "n": 8,
+     "text": "A new thread starts from the copied history and records which thread it was forked from.",
+     "fqn": "Codex.Core.ThreadManager.fork-thread",
+     "step": "3",
+     "quote": "Start a new thread with `InitialHistory::Forked` and record `forked_from_thread_id`."
+    },
+    {
+     "n": 9,
+     "text": "The thread manager creates thread records and session logs through the thread store.",
+     "fqn": "Codex.Core.ThreadManager",
+     "quote": "Creates, opens and lists thread records and rollouts."
+    },
+    {
+     "n": 10,
+     "text": "A paginated fork references the source's prefix and starts its own file at the next record number.",
+     "fqn": "Codex.Persistence.ThreadStore.fork",
+     "step": "2",
+     "quote": "A paginated fork references the source prefix through history_base and starts its own file at the next ordinal"
+    },
+    {
+     "gap": "whether the source thread's unfinished turn keeps running after the fork",
+     "searched": [
+      "Codex.Core.ThreadManager.fork-thread",
+      "Codex.Core.ThreadManager.fork-snapshot",
+      "Codex.Core.ThreadManager.fork-never-shares-state",
+      "Codex.Persistence.ThreadStore.fork",
+      "Codex.Persistence.Rollout.fork-prefix",
+      "Codex.Core.Session.interrupt",
+      "Codex.AppServer.Protocol.MethodFamilies.thread-lifecycle",
+      "Codex.AppServer.Processor.turn-submission",
+      "Codex.AppServer.Processor"
+     ],
+     "verified": true,
+     "n": 11
+    }
+   ],
+   "outcome": {
+    "text": "The fork is a new thread with its own id and session log, and nothing it does is visible to the source thread.",
+    "cite": {
+     "fqn": "Codex.Core.ThreadManager.fork-never-shares-state",
+     "quote": "A fork is a new thread with a new id and its own rollout; nothing the fork does is visible to the source thread."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.ThreadManager.fork-never-shares-state",
+     "quote": "A fork is a new thread with a new id and its own rollout"
+    },
+    {
+     "fqn": "Codex.Persistence.append-only",
+     "quote": "Rewinding or forking a thread writes a new record; it does not rewrite the old one."
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 9,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 6,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a command the model runs prints far more output than the model's output budget allows?",
+   "situation": "The model runs a shell command that floods its terminal with a very large amount of text.",
+   "category": "scale",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The tool collects the command's output until the process exits or its wait time passes.",
+     "fqn": "Codex.Tools.Shell.exec-command",
+     "step": "5",
+     "quote": "Collect output until the process exits or yield_time_ms passes."
+    },
+    {
+     "n": 2,
+     "text": "Each process keeps a head-and-tail buffer capped at 1 MiB; the beginning and end are kept and the middle dropped.",
+     "fqn": "Codex.Tools.Shell.output-buffer",
+     "quote": "Per process, a head-and-tail buffer capped at 1 MiB: the beginning and end are kept and the middle dropped."
+    },
+    {
+     "n": 3,
+     "text": "Each response to the model has an output budget, 10000 by default.",
+     "fqn": "Codex.Tools.Shell.exec-command-args",
+     "quote": "Output budget for this response. Default 10000."
+    },
+    {
+     "n": 4,
+     "text": "Large exec output is cut in the middle, keeping head and tail, with a marker such as 'N tokens truncated'.",
+     "fqn": "Codex.Tools.truncate-output",
+     "step": "1",
+     "quote": "Tools that produce large text (exec, MCP, resource reads) truncate in the middle, keeping head and tail, with a marker like `…N tokens truncated…`",
+     "answers": true
+    },
+    {
+     "n": 5,
+     "text": "The reply to the model includes the original token count if the output was truncated.",
+     "fqn": "Codex.Tools.Shell.exec-response",
+     "quote": "Original token count: <n> ... (if truncated)"
+    },
+    {
+     "n": 6,
+     "text": "When the output is recorded into history it is stamped with the step's truncation policy, so replay applies the same budget.",
+     "fqn": "Codex.Tools.truncate-output",
+     "step": "2",
+     "quote": "When an output item is recorded into history it is stamped with the step's truncation policy, so replay applies the same budget."
+    },
+    {
+     "n": 7,
+     "text": "History truncates tool outputs to the turn's truncation policy, 10000 bytes by default for unknown models.",
+     "fqn": "Codex.Core.Context.ContextManager.record",
+     "step": "2",
+     "quote": "Truncate tool outputs to the turn's truncation policy ... default 10000 bytes for unknown models"
+    },
+    {
+     "n": 8,
+     "text": "Exec output reserves room for its header so history never truncates an already-truncated body twice.",
+     "fqn": "Codex.Tools.truncate-output",
+     "step": "3",
+     "quote": "Exec output additionally reserves room for its metadata header so the history pass never truncates an already-truncated body twice."
+    },
+    {
+     "n": 9,
+     "text": "In-memory history holds the truncated form, while the session log keeps the full payload.",
+     "fqn": "Codex.Core.Context.history-entry",
+     "quote": "The in-memory history records the truncated form of tool outputs; the rollout keeps the full payload."
+    },
+    {
+     "n": 10,
+     "text": "Command output larger than the saved-output cap is truncated before it is written to the session log.",
+     "fqn": "Codex.Persistence.Rollout.persisted-output-cap",
+     "quote": "MCP tool results and command output larger than this are truncated before they are written."
+    }
+   ],
+   "outcome": {
+    "text": "The model gets the output cut in the middle, keeping head and tail, with a truncation marker.",
+    "cite": {
+     "fqn": "Codex.Tools.truncate-output",
+     "step": "1",
+     "quote": "truncate in the middle, keeping head and tail, with a marker like `…N tokens truncated…`"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Tools.bounded-output",
+     "quote": "Tool output entering history is bounded by the model's truncation policy"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 0,
+   "answer": {
+    "n": 4,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the model tries to spawn a sub-agent beyond the allowed number of open sub-agents or nesting depth?",
+   "situation": "An agent calls the spawn tool again although its tree already has many open sub-agents, or the new child would nest too deep.",
+   "category": "scale",
+   "trace": [
+    {
+     "n": 1,
+     "text": "A spawn starts when the model calls the spawn-agent tool.",
+     "fqn": "Codex.Core.MultiAgent.spawn",
+     "quote": "Triggered by the `spawn_agent` tool."
+    },
+    {
+     "n": 2,
+     "branch": "the agent tree uses the scheme that caps open children and nesting depth"
+    },
+    {
+     "n": 3,
+     "text": "Capacity is reserved by checking the parent's depth plus one against the depth limit, and the open-thread count in the shared registry.",
+     "fqn": "Codex.Core.MultiAgent.spawn",
+     "step": "1",
+     "quote": "V1 checks depth (parent depth + 1 against max-depth) and open-thread count in the shared registry"
+    },
+    {
+     "n": 4,
+     "text": "There is a cap on open spawned threads per root session.",
+     "fqn": "Codex.Core.MultiAgent.max-threads",
+     "quote": "V1 cap on open spawned threads per root session"
+    },
+    {
+     "n": 5,
+     "text": "A spawn whose depth would exceed the nesting limit is refused.",
+     "fqn": "Codex.Core.MultiAgent.max-depth",
+     "quote": "a spawn whose depth would exceed it is refused",
+     "answers": true
+    },
+    {
+     "n": 6,
+     "text": "The sub-agent tools are registered through the tool router.",
+     "fqn": "Codex.Core.MultiAgent.ToolSurface",
+     "quote": "Registered through [Codex.Tools.Router]."
+    },
+    {
+     "n": 7,
+     "text": "Every tool call the model emits, including a rejected one, gets exactly one output item.",
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item, including unknown tools, malformed arguments, rejections"
+    },
+    {
+     "gap": "what the tool output tells the model when a spawn is refused at the open-thread cap or the depth limit",
+     "searched": [
+      "Codex.Core.MultiAgent.spawn",
+      "Codex.Core.MultiAgent.max-threads",
+      "Codex.Core.MultiAgent.max-depth",
+      "Codex.Core.MultiAgent.bounded-fanout",
+      "Codex.Core.MultiAgent.ToolSurface",
+      "Codex.Core.MultiAgent.execution-slot",
+      "Codex.Tools.every-call-gets-an-output",
+      "Codex.Tools.Router.dispatch",
+      "Codex.Core.MultiAgent"
+     ],
+     "verified": true,
+     "n": 8
+    }
+   ],
+   "outcome": {
+    "text": "A spawn that would exceed the nesting limit is refused.",
+    "cite": {
+     "fqn": "Codex.Core.MultiAgent.max-depth",
+     "quote": "a spawn whose depth would exceed it is refused"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.MultiAgent.bounded-fanout",
+     "quote": "so a model cannot fork without limit"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.children-never-exceed-parent",
+     "quote": "how many may run and how deep they nest is bounded"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 6,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 5,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a sub-agent's turn ends in an error?",
+   "situation": "A parent agent has handed work to a sub-agent, and the sub-agent's turn finishes with an error instead of a normal answer.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The sub-agent's turn reports the error and then completes, like any turn.",
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "an error is reported with `Error` and then completes"
+    },
+    {
+     "n": 2,
+     "text": "The sub-agent's status is worked out only from the events it emits.",
+     "fqn": "Codex.Core.MultiAgent.agent-status",
+     "quote": "Derived purely from the agent's emitted events"
+    },
+    {
+     "n": 3,
+     "text": "A completed turn gives a status of either completed or errored.",
+     "fqn": "Codex.Core.MultiAgent.agent-status",
+     "quote": "TurnComplete gives completed (carrying the last agent message) or errored"
+    },
+    {
+     "n": 4,
+     "text": "Errored counts as a final status, since only pending, running and interrupted are not final.",
+     "fqn": "Codex.Core.MultiAgent.agent-status",
+     "quote": "Final statuses are everything except pending_init, running and interrupted."
+    },
+    {
+     "n": 5,
+     "branch": "the agent tree uses the mailbox-based version with running slots"
+    },
+    {
+     "n": 6,
+     "text": "The running slot the sub-agent held is released when its turn ends.",
+     "fqn": "Codex.Core.MultiAgent.execution-slot",
+     "step": "2",
+     "quote": "released when the turn ends, is interrupted or is stopped"
+    },
+    {
+     "n": 7,
+     "text": "The controller formats a completion notice saying the agent errored, with a truncated error.",
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "1",
+     "quote": "the controller formats a completion notice (\"Agent errored: ... with a truncated error",
+     "answers": true
+    },
+    {
+     "n": 8,
+     "text": "The notice is authored by the sub-agent and addressed to its parent.",
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "1",
+     "quote": "authored by the child and addressed to its parent"
+    },
+    {
+     "n": 9,
+     "text": "The notice is placed in the parent's mailbox.",
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "2",
+     "quote": "V2 places it in the parent's mailbox"
+    },
+    {
+     "n": 10,
+     "text": "The parent sees the notice at its next sampling boundary.",
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "3",
+     "quote": "The parent sees it at its next sampling boundary"
+    },
+    {
+     "n": 11,
+     "text": "If the parent is idle, the notice is kept until it is consumed.",
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "3",
+     "quote": "A notice for an idle parent is kept until consumed."
+    },
+    {
+     "gap": "whether a sub-agent task that ended in an error is retried or re-spawned automatically",
+     "searched": [
+      "Codex.Core.MultiAgent.completion",
+      "Codex.Core.MultiAgent.spawn",
+      "Codex.Core.MultiAgent.execution-slot",
+      "Codex.Core.MultiAgent.ToolSurface",
+      "Codex.Core.MultiAgent.results-reach-the-parent",
+      "Codex.Core.MultiAgent.agent-status",
+      "Codex.Core.Turn.sample",
+      "Codex.Models.ModelClient.retry-decision",
+      "Codex.Core.Session.TaskRunner.run-task",
+      "Codex.Core.MultiAgent"
+     ],
+     "verified": true,
+     "n": 12
+    }
+   ],
+   "outcome": {
+    "text": "If the parent is idle, the error notice is kept until the parent consumes it.",
+    "cite": {
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "3",
+     "quote": "A notice for an idle parent is kept until consumed."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Core.MultiAgent.results-reach-the-parent",
+     "quote": "When a child's turn reaches a final status the parent learns of it without polling, even if the parent is idle"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 7,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when an external tool server is slow to start or fails to start?",
+   "situation": "A thread starts with several configured tool servers, and one of them is slow to come up and then fails.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "When the thread is set up, tool-server connections are started and prewarmed in the background.",
+     "fqn": "Codex.Core.Session.initialize",
+     "step": "3",
+     "quote": "Start MCP server connections (prewarmed in the background"
+    },
+    {
+     "n": 2,
+     "text": "Servers marked required are waited for before the first turn calls the model.",
+     "fqn": "Codex.Core.Session.initialize",
+     "step": "3",
+     "quote": "servers marked required are awaited before the first turn samples"
+    },
+    {
+     "n": 3,
+     "text": "The session owns the thread's tool-server connections.",
+     "fqn": "Codex.Core.Session",
+     "quote": "Owns the thread's MCP connections"
+    },
+    {
+     "n": 4,
+     "text": "Each enabled server is started in its environment, all at once by default.",
+     "fqn": "Codex.Extensibility.Mcp.startup",
+     "step": "3",
+     "quote": "Start each enabled server in its environment, all at once by default."
+    },
+    {
+     "n": 5,
+     "text": "The handshake and the listing of its tools must finish within the startup timeout.",
+     "fqn": "Codex.Extensibility.Mcp.startup",
+     "step": "4",
+     "quote": "then paginated tools/list, all within the startup timeout"
+    },
+    {
+     "n": 6,
+     "text": "The startup timeout defaults to 30 seconds and covers the handshake plus the first tool listing.",
+     "fqn": "Codex.Extensibility.Mcp.mcp-servers",
+     "quote": "Default 30. Covers initialize plus the first tools/list."
+    },
+    {
+     "n": 7,
+     "text": "A tool call waits until its tool reports ready, for example while its server is still starting.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "2",
+     "quote": "Wait until the tool reports ready (for example an MCP server still starting)"
+    },
+    {
+     "n": 8,
+     "branch": "the server is not marked required and fails to start"
+    },
+    {
+     "n": 9,
+     "text": "The failure is reported as a startup status event and the server is skipped.",
+     "fqn": "Codex.Extensibility.Mcp.required-servers-fail-loudly",
+     "quote": "Other failures are reported as `mcpServer/startupStatus/updated` events and skipped.",
+     "answers": true
+    },
+    {
+     "n": 10,
+     "text": "Only a server marked required can fail the session.",
+     "fqn": "Codex.Extensibility.failures-are-isolated",
+     "quote": "Only an MCP server marked `required` can fail the session."
+    },
+    {
+     "gap": "whether a tool server that failed to start is retried automatically",
+     "searched": [
+      "Codex.Extensibility.Mcp.startup",
+      "Codex.Extensibility.Mcp.refresh",
+      "Codex.Extensibility.Mcp.required-servers-fail-loudly",
+      "Codex.Extensibility.Mcp.mcp-servers",
+      "Codex.Extensibility.failures-are-isolated",
+      "Codex.Extensibility.broken-extension-is-skipped",
+      "Codex.Core.Session.initialize",
+      "Codex.Core.Session",
+      "Codex.Tools.Router.dispatch",
+      "Codex.Config.runtime-refresh"
+     ],
+     "verified": true,
+     "n": 11
+    }
+   ],
+   "outcome": {
+    "text": "The failed server is reported in a startup status event and skipped.",
+    "cite": {
+     "fqn": "Codex.Extensibility.Mcp.required-servers-fail-loudly",
+     "quote": "Other failures are reported as `mcpServer/startupStatus/updated` events and skipped."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Extensibility.Mcp.required-servers-fail-loudly",
+     "quote": "Other failures are reported as `mcpServer/startupStatus/updated` events and skipped."
+    },
+    {
+     "fqn": "Codex.Extensibility.failures-are-isolated",
+     "quote": "A broken extension (a server that will not start, a malformed SKILL.md, a crashing hook) is warned about and skipped."
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 9,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 9,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a user's hook blocks a tool call?",
+   "situation": "The model asks to run a tool, and a hook script the user has configured and trusted refuses it.",
+   "category": "permission",
+   "trace": [
+    {
+     "n": 1,
+     "text": "At discovery, a hook is kept only if it is enabled and is managed, built in or trusted.",
+     "fqn": "Codex.Extensibility.Hooks.discovery",
+     "step": "4",
+     "quote": "keep it only if it is enabled and managed, built in or trusted"
+    },
+    {
+     "n": 2,
+     "text": "Before the tool's handler runs, the router runs the pre-tool-use hooks.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "5",
+     "quote": "Run PreToolUse hooks"
+    },
+    {
+     "n": 3,
+     "text": "Hooks are selected whose matcher matches the tool's name.",
+     "fqn": "Codex.Extensibility.Hooks.dispatch",
+     "step": "1",
+     "quote": "Select the handlers whose matcher matches the event's subject: the tool name for tool events"
+    },
+    {
+     "n": 4,
+     "text": "The selected hooks run concurrently, receiving the event as JSON on standard input.",
+     "fqn": "Codex.Extensibility.Hooks.dispatch",
+     "step": "2",
+     "quote": "Run them concurrently, with the event JSON on stdin."
+    },
+    {
+     "n": 5,
+     "text": "For tool events, that input includes the tool's name, its input and the call's id.",
+     "fqn": "Codex.Extensibility.Hooks.hook-input",
+     "quote": "Tool events add tool_name, tool_input and tool_use_id."
+    },
+    {
+     "n": 6,
+     "branch": "the hook exits with code 2"
+    },
+    {
+     "n": 7,
+     "text": "Exit code 2 means block, and the hook's error output is the reason.",
+     "fqn": "Codex.Extensibility.Hooks.dispatch",
+     "step": "3",
+     "quote": "Exit 2 means block, with stderr as the reason."
+    },
+    {
+     "n": 8,
+     "text": "The tool does not run.",
+     "fqn": "Codex.Extensibility.Hooks.effects",
+     "step": "1",
+     "quote": "The tool does not run",
+     "answers": true
+    },
+    {
+     "n": 9,
+     "text": "The model is told the call was blocked by the hook, with the reason.",
+     "fqn": "Codex.Extensibility.Hooks.effects",
+     "step": "1",
+     "quote": "the model gets \"Tool call blocked by PreToolUse hook: <reason>\""
+    },
+    {
+     "n": 10,
+     "text": "The router's finish event for a call can carry the outcome blocked.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "9",
+     "quote": "Emit the finish event with outcome completed, failed, blocked or aborted"
+    },
+    {
+     "gap": "what the user sees in the client when a PreToolUse hook blocks a tool call",
+     "searched": [
+      "Codex.Extensibility.Hooks.effects",
+      "Codex.Extensibility.Hooks.dispatch",
+      "Codex.Tools.Router.dispatch",
+      "Codex.AppServer.Processor.thread-listener",
+      "Codex.AppServer.Protocol.Notifications",
+      "Codex.AppServer.Protocol.item",
+      "Codex.Tui.ChatWidget",
+      "Codex.Exec.jsonl-event",
+      "Codex.Core.event"
+     ],
+     "verified": true,
+     "n": 11
+    }
+   ],
+   "outcome": {
+    "text": "The tool does not run, and the model is told the call was blocked by a hook.",
+    "cite": {
+     "fqn": "Codex.Extensibility.Hooks.effects",
+     "step": "1",
+     "quote": "The tool does not run, and the model gets \"Tool call blocked by PreToolUse hook: <reason>\""
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Extensibility.Hooks.untrusted-hooks-run",
+     "quote": "A hook that is not managed and not built in does not run until"
+    },
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 9,
+   "lines_recovered": 0,
+   "gaps": 1,
+   "answer": {
+    "n": 8,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when a file edit's context lines cannot be found in the file?",
+   "situation": "The model sends a patch whose surrounding context lines do not appear in the file it is editing.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The patch is verified against the environment's filesystem, reading each file it updates and computing the results.",
+     "fqn": "Codex.Tools.ApplyPatch.apply",
+     "step": "2",
+     "quote": "read every file an update touches and compute the resulting contents and diffs"
+    },
+    {
+     "text": "A patch is checked as a whole before any file changes.",
+     "fqn": "Codex.Tools.ApplyPatch.checked-before-written",
+     "quote": "A patch is checked as a whole before any file changes.",
+     "recovered": true,
+     "was_gap": "whether the chunk search below is part of this verification step, before any file is written",
+     "n": 2
+    },
+    {
+     "gap": "whether the context-line search for each chunk runs during verification or only later, when hunks are applied to disk",
+     "searched": [
+      "Codex.Tools.ApplyPatch.apply",
+      "Codex.Tools.ApplyPatch.locate-chunk",
+      "Codex.Tools.ApplyPatch.checked-before-written",
+      "Codex.Tools.ApplyPatch.report-partial-application",
+      "Codex.Tools.ApplyPatch.file-change",
+      "Codex.Tools.ApplyPatch.every-patch-is-assessed",
+      "Codex.Safety.Approvals.patch-safety"
+     ],
+     "verified": true,
+     "first_claim": "whether the chunk search below is part of this verification step, before any file is written",
+     "n": 3
+    },
+    {
+     "n": 4,
+     "text": "Each chunk's context and removed lines are searched for in the file, after the previous chunk's match, with decreasing strictness.",
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "quote": "Each update chunk's context and removed lines are searched for in the current file, starting after the previous chunk's match, with decreasing strictness"
+    },
+    {
+     "n": 5,
+     "text": "An exact match is tried.",
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "step": "1",
+     "quote": "exact match"
+    },
+    {
+     "n": 6,
+     "text": "Then a match ignoring trailing whitespace.",
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "step": "2",
+     "quote": "ignoring trailing whitespace"
+    },
+    {
+     "n": 7,
+     "text": "Then a match ignoring leading and trailing whitespace.",
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "step": "3",
+     "quote": "ignoring leading and trailing whitespace"
+    },
+    {
+     "n": 8,
+     "text": "Then a match after turning Unicode dashes, quotes and odd spaces into plain ASCII.",
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "step": "4",
+     "quote": "after normalizing Unicode dashes, quotes and odd spaces to ASCII"
+    },
+    {
+     "n": 9,
+     "text": "If nothing matches, the patch fails, and the error lists the lines that were expected.",
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "step": "4",
+     "quote": "No match fails the patch with the expected lines in the error.",
+     "answers": true
+    },
+    {
+     "n": 10,
+     "text": "The model is given the error text instead of a success summary.",
+     "fqn": "Codex.Tools.ApplyPatch.apply",
+     "step": "7",
+     "quote": "or the error text"
+    }
+   ],
+   "outcome": {
+    "text": "With no match, the patch fails and the error lists the expected lines.",
+    "cite": {
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "step": "4",
+     "quote": "No match fails the patch with the expected lines in the error."
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Errors the model can act on are returned to it as tool output rather than failing the turn."
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 9,
+   "lines_recovered": 1,
+   "gaps": 1,
+   "answer": {
+    "n": 9,
+    "stated": true
+   }
+  },
+  {
+   "title": "What happens when the model calls a tool that does not exist?",
+   "situation": "The model emits a tool call naming a tool that is not registered, or with arguments that are not well formed.",
+   "category": "failure",
+   "trace": [
+    {
+     "n": 1,
+     "text": "The tool call is parsed from the model's output, and its arguments are kept as a raw JSON string.",
+     "fqn": "Codex.Tools.Router.build-tool-call",
+     "step": "1",
+     "quote": "arguments stay a raw JSON string"
+    },
+    {
+     "n": 2,
+     "text": "The call id is reserved and the call is recorded.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "1",
+     "quote": "Reserve the call id; record the call"
+    },
+    {
+     "n": 3,
+     "text": "The router looks up the tool by name.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "3",
+     "quote": "Look up the tool."
+    },
+    {
+     "n": 4,
+     "text": "A payload of the wrong kind for the tool is a fatal error.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "3",
+     "quote": "a payload of the wrong kind is a fatal error"
+    },
+    {
+     "n": 5,
+     "branch": "the name is not a registered tool"
+    },
+    {
+     "n": 6,
+     "text": "An unknown name sends an \"unsupported call\" message naming the tool back to the model.",
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "3",
+     "quote": "Unknown names return \"unsupported call: NAME\" to the model",
+     "answers": true
+    },
+    {
+     "n": 7,
+     "text": "Every tool call gets exactly one output, including calls to unknown tools or with malformed arguments.",
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item, including unknown tools, malformed arguments"
+    },
+    {
+     "n": 8,
+     "text": "Errors the model can act on come back as tool output rather than failing the turn.",
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Errors the model can act on are returned to it as tool output rather than failing the turn."
+    },
+    {
+     "n": 9,
+     "text": "The turn's sampling loop collects call results in order before the next model request.",
+     "fqn": "Codex.Tools.Router",
+     "quote": "returns futures the loop drains in order before the next request"
+    },
+    {
+     "n": 10,
+     "text": "Because the reply contained a tool call, its output must be sent back to the model.",
+     "fqn": "Codex.Core.Turn.sampling-result",
+     "quote": "True if the response contained any tool call (its output must be sent back)"
+    },
+    {
+     "text": "For a client-executed tool search call, a failure to parse its arguments is sent back to the model.",
+     "fqn": "Codex.Tools.Router.build-tool-call",
+     "quote": "a parse failure goes back to the model",
+     "recovered": true,
+     "was_gap": "what output a tool returns to the model when its JSON arguments cannot be parsed",
+     "step": "3",
+     "n": 11
+    },
+    {
+     "gap": "what output text a function or MCP tool returns to the model when its JSON arguments cannot be parsed",
+     "searched": [
+      "Codex.Tools.Router.build-tool-call",
+      "Codex.Tools.Router.dispatch",
+      "Codex.Tools.every-call-gets-an-output",
+      "Codex.Extensibility.Mcp.tool-call",
+      "Codex.Tools.Shell.exec-command",
+      "Codex.Tools.CodeMode.exec",
+      "Codex.Tools.ApplyPatch.apply",
+      "Codex.Tools.Router.aborted-output"
+     ],
+     "verified": true,
+     "first_claim": "what output a tool returns to the model when its JSON arguments cannot be parsed",
+     "n": 12
+    }
+   ],
+   "outcome": {
+    "text": "The model is told the call is unsupported.",
+    "cite": {
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "3",
+     "quote": "Unknown names return \"unsupported call: NAME\" to the model"
+    }
+   },
+   "requirements": [
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item"
+    },
+    {
+     "fqn": "Codex.Core.tool-calls-are-answered",
+     "quote": "Every tool call in model history has a matching output before the history is sent again"
+    }
+   ],
+   "lines_removed": 0,
+   "lines_kept": 10,
+   "lines_recovered": 1,
+   "gaps": 1,
+   "answer": {
+    "n": 6,
+    "stated": true
+   }
+  }
+ ],
+ "scenarios_dropped_empty": 0,
+ "lines_removed_no_quote": [],
+ "gap_pass": {
+  "calls": 11,
+  "gaps_checked": 14,
+  "recovered": 0,
+  "narrowed": 2,
+  "survived": 14,
+  "found_lines_kept": 2,
+  "found_lines_dropped": [],
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 1793220,
+   "input_tokens": 16052,
+   "output_tokens": 7988
+  },
+  "gaps_first_pass": 14
+ },
+ "meta": {
+  "task": "scenarios",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "built_at": "2026-12-12T08:17:03Z",
+  "source_hash": "1f63c74bb5741265",
+  "kept": 25,
+  "dropped": 0,
+  "citations_dropped": 0,
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 815100,
+   "input_tokens": 12945,
+   "output_tokens": 103600
+  },
+  "seconds": 375
+ }
+}

@@ -1,0 +1,125 @@
+component: Codex.Sdk
+description: >
+  Libraries that let a [Codex.Integrator] embed the agent in a program. Neither
+  SDK contains the agent: both run the native `codex` binary as a child process
+  and talk to it over stdio. They use different protocols on purpose. The
+  TypeScript SDK runs one `codex exec --experimental-json` process per turn and
+  reads the stable JSONL event stream of [Codex.Exec]. The Python SDK runs a
+  long-lived `codex app-server --listen stdio://` and speaks the full v2
+  JSON-RPC of [Codex.AppServer], so it can do more (steer, interrupt, login,
+  thread listing, goals) at the cost of coupling to a protocol that still
+  moves. Both pin the binary by shipping it as a platform package.
+
+must:
+  binary-matches-sdk: >
+    The SDK runs the binary its own package depends on, not whatever `codex` is
+    on PATH, unless the caller gives an explicit path. Met in both SDKs'
+    binary resolution.
+  thread-continuity: >
+    A thread object keeps the server thread id, so later turns continue the
+    same conversation (TypeScript passes `resume ID` to exec; Python addresses
+    the thread id in each request).
+
+components:
+  TypeScript:
+    description: >
+      npm package `@openai/codex-sdk` (sdk/typescript, Node 18+). Classes
+      `Codex` (options: `codexPathOverride`, `baseUrl`, `apiKey`, `config`
+      object flattened to `--config` TOML pairs, `env`), `Thread`
+      (`startThread`, `resumeThread(id)`, `run`, `runStreamed`) and the internal
+      `CodexExec` that spawns the process. Event and item types mirror
+      [Codex.Exec.jsonl-event].
+    data:
+      thread-options: >
+        `model`, `sandboxMode`, `workingDirectory`, `additionalDirectories`,
+        `skipGitRepoCheck`, `modelReasoningEffort`, `networkAccessEnabled`,
+        `webSearchMode`, `approvalPolicy`, `threadSource`. Each maps to an exec
+        flag or a `--config` override (e.g. `approval_policy="..."`,
+        `sandbox_workspace_write.network_access=...`, `web_search="..."`).
+      turn-options: "`outputSchema` (a plain JSON object), `signal` (AbortSignal)."
+    behavior:
+      run-streamed: |
+        1. If `outputSchema` is set, write it to
+           `<tmp>/codex-output-schema-XXXX/schema.json` and pass
+           `--output-schema`. The directory is removed when the turn ends.
+        2. Build argv: `exec --experimental-json`, the overrides, then
+           `resume <threadId>` when the thread already has an id, then
+           `--image` for each local image.
+        3. Spawn with the caller's env (or `env` option), set
+           `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=codex_sdk_ts` unless already
+           set, `CODEX_API_KEY` from `apiKey`, and prepend the package's helper
+           PATH dirs. Text inputs are joined and written to stdin, which is then
+           closed.
+        4. Parse each stdout line as JSON and yield it. On `thread.started`
+           record the thread id.
+        5. After stdout ends, a nonzero exit or a signal throws an error that
+           includes the captured stderr. Aborting the signal kills the child.
+      run: >
+        Consumes `runStreamed` and returns `{items, finalResponse, usage}`,
+        where `finalResponse` is the last completed `agent_message` text.
+        `turn.failed` throws.
+      binary-resolution: >
+        Same triple table as [Codex.Cli.NpmLauncher]: resolve
+        `@openai/codex` and then its platform package `@openai/codex-<os>-<arch>`
+        and run the vendored binary directly, without the JS launcher.
+  Python:
+    description: >
+      PyPI package `openai-codex` (sdk/python, import `openai_codex`). `Codex`
+      and `AsyncCodex` wrap `CodexClient`, a thread-safe JSON-RPC client.
+      Request and response models are generated from the app-server schema
+      (`generated/v2_all.py`). Public surface: login (`login_api_key`,
+      `login_chatgpt`, `login_chatgpt_device_code`, `account`, `logout`),
+      threads (`thread_start|list|resume|fork|archive|unarchive`, `models`),
+      `Thread.run|turn|read|set_name|compact`, and `TurnHandle.steer|interrupt|
+      stream|run`. `run` returns a `TurnResult` (status, error, timings,
+      `final_response`, items, usage).
+    data:
+      codex-config: >
+        `CodexConfig`: `codex_bin` (explicit binary), `launch_args_override`,
+        `config_overrides` (passed as `--config`), `cwd`, `env`, `client_name`
+        (default `codex_python_sdk`), `experimental_api` (default true).
+      approval-mode: >
+        Public `ApprovalMode`, mapped to thread start params:
+        `auto_review` (the default) gives approval policy `on-request` with
+        reviewer `auto_review`, so escalations are judged by
+        [Codex.Safety.Guardian] and not by the program; `deny_all` gives
+        approval policy `never`.
+      external-message: >
+        `ExternalMessage(tool_name, content, namespace)`: untrusted content
+        from another agent or tool, sent as the turn's `toolOutput` rather than
+        user input, so it has tool-level authority and cannot authorize or
+        approve anything.
+      runtime-package: >
+        `openai-codex-cli-bin` (sdk/python-runtime), a wheel-only per-platform
+        package holding `bin/codex` and a `codex-path` helper dir. The SDK pins
+        an exact version (currently `==0.153.4`). Newer request options check
+        the server's reported version against `MINIMUM_RUNTIME_VERSION`
+        (0.151.0).
+    behavior:
+      start: |
+        1. Resolve the binary: `codex_bin` if given, else the bundled
+           `codex_cli_bin` runtime (a missing runtime is an error).
+        2. Spawn `codex --config ... app-server --listen stdio://` with text
+           pipes. A reader thread routes stdout lines; a drain thread keeps the
+           last 400 stderr lines for error reports.
+        3. Send `initialize` with clientInfo and `experimentalApi`, record the
+           server version, then send the `initialized` notification.
+        4. On close, close stdin, terminate, and kill after 2 s.
+      route-messages: |
+        1. Responses are matched to waiting requests by JSON-RPC id.
+        2. Notifications are routed by turn id into per-turn buffers. Each
+           consumer (`stream`, `run`) holds its own cursor over the shared buffer,
+           so several readers see every event and none is lost between
+           `turn/start` returning and the first read.
+        3. Server requests go to the approval handler. The default handler
+           accepts command and file-change approvals and returns an empty
+           result for anything else. With the default `auto_review` mode such
+           requests normally do not reach the client.
+      retry: >
+        `retry_on_overload` retries transient server-overload errors: 3
+        attempts, 0.25 s initial delay doubling to at most 2 s, 20% jitter.
+
+connects_to:
+  Codex.Exec: The TypeScript SDK spawns `codex exec --experimental-json` per turn and parses its JSONL.
+  Codex.AppServer: The Python SDK spawns `codex app-server --listen stdio://` and speaks v2 JSON-RPC.
+  Codex.Auth: The Python SDK starts ChatGPT, device-code and API-key logins via `account/login/start`.

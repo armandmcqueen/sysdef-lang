@@ -1,0 +1,26 @@
+component: Codex.Observability
+description: >
+  What Codex records about itself, and where it goes. OpenTelemetry
+  logs, traces and metrics go to a collector the operator configures;
+  product analytics go to OpenAI; feedback the User files sends recent
+  logs; local logs and optional detailed traces of a run stay on the
+  machine; `codex doctor` diagnoses an installation.
+
+must:
+  content-needs-opt-in: >
+    The text of prompts and responses leaves the machine as telemetry
+    only after a specific opt-in, and only to a destination someone
+    configured.
+  analytics-can-be-off: >
+    Turning analytics off stops the built-in metrics and analytics.
+
+must_not:
+  repository-sets-telemetry: >
+    A repository's config cannot configure telemetry.
+  logs-uploaded-silently: >
+    Logs and conversations are uploaded only when the User files
+    feedback.
+
+connects_to:
+  Codex.TelemetryCollector: Exports logs, traces and metrics.
+  Codex.ChatGptBackend: Sends product analytics and feedback.

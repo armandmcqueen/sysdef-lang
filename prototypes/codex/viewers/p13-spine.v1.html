@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P13 · HL as the spine</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* Three columns: contents | the document | the margin (depth meters). */
+  .page { display: grid; grid-template-columns: 210px minmax(0, 700px) 190px; gap: 0 44px; max-width: 1260px; margin: 0 auto; padding: 0 24px 160px; }
+  .progress { position: fixed; top: 0; left: 0; height: 3px; background: var(--accent); z-index: 30; width: 0; }
+
+  nav.toc { position: sticky; top: 43px; align-self: start; max-height: calc(100vh - 43px); overflow: auto; padding: 30px 0 30px; font-size: 13.5px; }
+  nav.toc .cap { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); margin: 0 0 8px 8px; }
+  nav.toc a { display: grid; grid-template-columns: 12px 1fr auto; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 5px; color: var(--ink); cursor: pointer; border-left: 2px solid transparent; }
+  nav.toc a:hover { background: var(--line-soft); text-decoration: none; }
+  nav.toc a.here { background: var(--accent-soft); font-weight: 600; border-left-color: var(--accent); }
+  nav.toc a .w { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; font-weight: 400; }
+  nav.toc .sep { height: 10px; }
+  nav.toc .note { font-size: 11.5px; color: var(--faint); margin: 14px 8px 0; line-height: 1.4; }
+
+  main.doc { grid-column: 2 / 4; display: block; padding-top: 34px; }
+  /* Every block keeps the 700px measure; the 190px margin to its right holds the meter. */
+  .col { max-width: 700px; }
+  .lede h1 { font-family: var(--serif); font-size: 44px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+  .lede .facts { font-size: 13px; color: var(--muted); margin: 10px 0 6px; line-height: 1.6; }
+  .lede .facts b { color: var(--ink); font-weight: 600; }
+  .how { font-size: 12.5px; margin-top: 90px !important; color: var(--muted); border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 10px 14px; margin: 12px 0 24px; line-height: 1.5; }
+  .how p { margin: 0 0 6px; } .how p:last-child { margin: 0; }
+
+  .unit { position: relative; }
+  .unit.sub { margin-top: 74px; padding-top: 22px; border-top: 3px solid var(--sub); }
+  .unit.sys { margin-top: 0; }
+  .unit.kid { margin-top: 44px; }
+  .unit.grp { margin-top: 74px; padding-top: 22px; border-top: 3px solid #cfcabb; }
+  .unit > .col > h2 { font-family: var(--serif); font-size: 32px; font-weight: 600; letter-spacing: -0.015em; color: var(--sub); line-height: 1.15; margin-bottom: 4px; }
+  .unit.kid > .col > h3 { font-family: var(--serif); font-size: 22px; font-weight: 600; line-height: 1.2; margin-bottom: 2px; display: flex; align-items: baseline; gap: 8px; }
+  .unit.kid > .col > h3 .dot { width: 8px; height: 8px; margin: 0; flex: none; transform: translateY(-2px); }
+  .unit .path { font-family: var(--mono); font-size: 11.5px; color: var(--faint); margin-bottom: 10px; display: flex; gap: 8px; align-items: center; }
+  .unit .prose { font-size: 17.5px; line-height: 1.62; }
+  .unit .prose.small { font-size: 14.5px; line-height: 1.5; }
+  h4.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin: 24px 0 4px; font-weight: 600; }
+  .unit .item .prose { font-size: 16.5px; }
+  .unit .conn .prose { font-size: 14.5px; }
+  .subbar { display: flex; gap: 8px; align-items: center; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
+
+  /* The depth meter sits in the right margin, level with the unit's heading. */
+  .meter { position: absolute; left: 744px; top: 6px; width: 190px; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .unit.sub > .meter, .unit.grp > .meter { top: 32px; }
+  .unit.sys > .meter { top: 14px; }
+  .meter .bar { height: 7px; background: var(--line-soft); border-radius: 4px; overflow: hidden; margin-bottom: 4px; }
+  .meter .bar i { display: block; height: 100%; background: var(--sub, var(--accent)); border-radius: 4px; min-width: 2px; }
+  .meter .num { font-size: 13px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meter .none { font-style: italic; color: var(--faint); }
+
+  /* Fold toggles */
+  button.fold { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 11px; font-size: 12.5px; color: var(--ink); margin-top: 12px; }
+  button.fold:hover { border-color: var(--accent); }
+  button.fold .tw { color: var(--accent); font-size: 12px; width: 10px; }
+  button.fold .m { color: var(--muted); }
+  button.fold.req, button.fold.addbtn { border: 0; background: none; padding: 1px 0; margin-top: 2px; font-size: 11.5px; color: var(--faint); gap: 5px; }
+  button.fold.req { display: flex; }
+  button.fold.mechbtn { display: flex; width: fit-content; margin-top: 22px; }
+  button.fold.req .lbl { font-size: 9px; padding: 0 4px; opacity: 0.75; }
+  button.fold.addbtn { font-size: 12.5px; color: var(--muted); margin-top: 0; }
+  button.fold.addbtn:hover { color: var(--ink); }
+  button.fold.req:hover { color: var(--ink); }
+  button.mini { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 1px 10px; font-size: 12px; color: var(--muted); }
+  button.mini:hover { border-color: var(--accent); color: var(--ink); }
+
+  /* The FSL, opened beneath the HL: cool background, indented, so it never reads as the HL. */
+  .mech { margin: 8px 0 6px 18px; background: #f1f4fb; border: 1px solid #dbe3f5; border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; padding: 14px 18px 12px; }
+  /* One-line header that stays in view while a long mechanism is read. */
+  .mech > .mhead { position: sticky; top: 43px; z-index: 5; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); margin: -14px -18px 10px; padding: 7px 12px 7px 18px; background: #e6ecf9; border-bottom: 1px solid #d3dcf1; border-radius: 0 8px 0 0; white-space: nowrap; overflow: hidden; }
+  .mech > .mhead .grow { flex: 1; }
+  .mech .mech > .mhead { z-index: 6; background: #dce5f7; }
+  .mech .mhead .file { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+  .mech .prose { font-size: 15.5px; line-height: 1.55; }
+  .mech .item .prose, .mech ol.steps { font-size: 15px; }
+  .mech h4.sec { margin-top: 18px; border-bottom: 1px solid #dbe3f5; padding-bottom: 3px; }
+  .mech h4.sec .n { color: var(--faint); font-weight: 500; }
+  .mech .item { border-bottom-color: #e2e8f5; }
+  .mech table.fields td { border-top-color: #e2e8f5; }
+
+  .reqfold { margin: 4px 0 6px 0; background: var(--llm-soft); border-left: 3px solid var(--llm); border-radius: 0 6px 6px 0; padding: 8px 12px 8px; font-size: 13px; }
+  .reqfold .cap { font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 8px 0 3px; font-weight: 600; }
+  .reqfold .cap:first-child { margin-top: 0; }
+  .reqfold .link { background: var(--panel); border: 1px solid #e6daf5; border-radius: 6px; padding: 7px 10px; margin: 5px 0; }
+  .reqfold .link .prose, .reqfold .link .item .prose, .reqfold .link ol.steps { font-size: 14.5px; line-height: 1.5; }
+  .reqfold .link .prose { margin-top: 3px; }
+  .reqfold .link.same { border-color: var(--line); }
+  .reqfold .link .item { padding: 0; }
+  .reqfold .why { color: var(--muted); font-size: 12px; margin: 2px 0 4px; }
+  .reqfold .quote { background: var(--panel); padding: 4px 8px 4px 10px; border-radius: 0 4px 4px 0; }
+  .reqfold .nolink { color: var(--muted); font-style: italic; }
+
+  .added { margin-top: 30px; }
+  .addlist { margin-top: 6px; border: 1px dashed #c9d3ea; border-radius: 8px; padding: 8px 14px 4px; background: #f8f9fd; }
+  .addlist > .why { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+  .arow { border-top: 1px solid #e2e8f5; padding: 6px 0; }
+  .arow .top { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: baseline; cursor: pointer; }
+  .arow .top:hover .nm2 { color: var(--accent); }
+  .arow .nm2 { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+  .arow .tw { color: var(--accent); font-size: 12px; display: inline-block; width: 12px; }
+  .arow .wc { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .arow .fs { font-family: var(--serif); font-size: 14.5px; color: #444; margin: 1px 0 0 12px; line-height: 1.45; }
+  .arow > .mech { margin-left: 12px; }
+  @media (max-width: 1180px) { .page { grid-template-columns: 0 minmax(0, 700px) 190px; } nav.toc { display: none; } }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="page">
+  <nav class="toc" id="toc"></nav>
+  <main class="doc" id="doc"></main>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P13 · HL as the spine", "The HL is the page, in the sysdef's own words. Each part opens the FSL that carries it out; pay for detail only where you are curious.", ["source", "computed", "llm"]);
+  const reqs = await SD.derived("requirements");
+  const reqBy = {}; for (const it of (reqs?.items || [])) reqBy[it.req] = it;
+  const esc = SD.esc, E = SD.E, fmt = (n) => n.toLocaleString("en-US");
+  const ENTRY_FIELDS = ["actors", "must", "must_not", "data", "behavior", "config"];
+
+  // ---- computed: word counts ------------------------------------------------
+  // A unit's own words in a layer = its description and connection notes plus
+  // every entry it owns in that layer (requirements, behaviors, data, config, actors).
+  const ownWords = (fqn, layer) => {
+    const r = E[fqn].layers[layer]; if (!r) return 0;
+    let n = SD.words(r.text);
+    for (const f of ENTRY_FIELDS) for (const x of (r[f] || [])) n += SD.words(E[x]?.layers[layer]?.text);
+    return n;
+  };
+  // FSL-only units below a unit, stopping at any child that is itself in the HL
+  // (that child has its own meter), so no FSL word is counted twice.
+  const fslOnlyBelow = (fqn) => {
+    const out = [];
+    const walk = (f) => { for (const c of (E[f].layers.fsl?.components || [])) { if (E[c].layers.hl) continue; out.push(c); walk(c); } };
+    walk(fqn); return out;
+  };
+  const depth = (fqn) => E[fqn].layers.fsl ? ownWords(fqn, "fsl") + fslOnlyBelow(fqn).reduce((a, c) => a + ownWords(c, "fsl"), 0) : null;
+
+  const units = Object.values(E).filter((e) => e.kind === "unit");
+  const hlUnits = units.filter((e) => e.layers.hl), fslUnits = units.filter((e) => e.layers.fsl);
+  const shared = hlUnits.filter((e) => e.layers.fsl).length;
+  const hlWords = hlUnits.reduce((a, e) => a + ownWords(e.fqn, "hl"), 0);
+  const fslWords = fslUnits.reduce((a, e) => a + ownWords(e.fqn, "fsl"), 0);
+  const root = E[SD.root].layers.hl;
+  const subs = root.components.filter((f) => !E[f].layers.hl.external);
+  const exts = root.components.filter((f) => E[f].layers.hl.external);
+  // Whole-subsystem FSL words: every FSL unit whose name starts with the subsystem's.
+  const subTotal = (fqn) => fslUnits.filter((e) => e.fqn === fqn || e.fqn.startsWith(fqn + ".")).reduce((a, e) => a + ownWords(e.fqn, "fsl"), 0);
+  const maxSub = Math.max(...subs.map(subTotal));
+  const maxKid = Math.max(...hlUnits.filter((e) => !subs.includes(e.fqn)).map((e) => depth(e.fqn) || 0));
+  const DEF = "Depth (computed): the words of the FSL unit with this name (its description, connection notes and every entry it owns) plus the same for every FSL-only unit beneath it, stopping at a child that has its own HL heading.";
+
+  // ---- pieces ---------------------------------------------------------------
+  const meter = (fqn, level) => {
+    if (level === "sys") return `<div class="meter" title="Computed: all words in the FSL layer"><span class="num">${fmt(fslWords)}</span> FSL words behind the whole system</div>`;
+    if (level === "sub") {
+      const t = subTotal(fqn);
+      return `<div class="meter" style="--sub:${SD.color(fqn)}" title="Computed: the words of every FSL unit in this subsystem. Subsystem bars share one scale; the longest is ${fmt(maxSub)} words."><div class="bar"><i style="width:${(100 * t / maxSub).toFixed(1)}%"></i></div><span class="num">${fmt(t)}</span> FSL words in this subsystem</div>`;
+    }
+    const d = depth(fqn);
+    if (d == null) return `<div class="meter"><span class="none">not in the FSL</span></div>`;
+    const kids = fslOnlyBelow(fqn).length;
+    return `<div class="meter" style="--sub:${SD.color(fqn)}" title="${esc(DEF)} Bars of units inside subsystems share one scale; the longest is ${fmt(maxKid)} words.">
+      <div class="bar"><i style="width:${(100 * d / maxKid).toFixed(1)}%"></i></div>
+      <span class="num">${fmt(d)}</span> FSL words behind this${kids ? `<br>incl. ${kids} FSL-only unit${kids > 1 ? "s" : ""}` : ""}</div>`;
+  };
+  const connRows = (list) => `<div class="conn">${list.map((c) => `${SD.refChip(c.target)}<span class="prose small">${SD.inline(c.text)}</span>`).join("")}</div>`;
+  const connList = (list) => list && list.length ? `<h4 class="sec">Connects to</h4>${connRows(list)}` : "";
+
+  // ---- requirement folds (LLM-read links, plus the same-named FSL entry) -----
+  const hlReq = (fqn) => `${SD.renderEntry(fqn, "hl")}<button class="fold req" data-req="${esc(fqn)}" title="What the FSL says about this requirement"><span class="tw">▸</span>in the FSL ${E[fqn].layers.fsl ? SD.label("source", "same name") : ""}${SD.label("llm", "LLM")}</button><div class="reqfold" hidden></div>`;
+
+  // Letters-and-digits pattern for a quote, so brackets, backticks, punctuation and
+  // line breaks never stop a match. References are shortened as the renderer shows them.
+  const quoteRe = (quote, short) => {
+    let q = String(quote);
+    if (short) q = q.replace(/\[([A-Za-z][\w.-]*)\]/g, (m, f) => (E[f] ? SD.short(f) : m));
+    const toks = q.match(/[A-Za-z0-9]+/g);
+    return toks ? new RegExp(toks.join("[^A-Za-z0-9]*"), "i") : null;
+  };
+  // Wrap the quoted span inside rendered text in <mark>. Returns false if it is not there.
+  const markQuote = (el, quote) => {
+    const re = quoteRe(quote, true); if (!re) return false;
+    const nodes = []; let S = "";
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) { nodes.push([n, S.length]); S += n.nodeValue; }
+    const m = re.exec(S); if (!m) return false;
+    const a = m.index, b = a + m[0].length;
+    for (const [n, off] of nodes) {
+      const s = Math.max(a, off) - off, e = Math.min(b, off + n.nodeValue.length) - off;
+      if (s >= e) continue;
+      const r = document.createRange(); r.setStart(n, s); r.setEnd(n, e);
+      const mk = document.createElement("mark"); mk.className = "q"; r.surroundContents(mk);
+    }
+    return true;
+  };
+  // The whole step, or the whole sentence(s), that a citation's quote sits in.
+  const contextOf = (c) => {
+    const e = E[c.fqn]; if (!e) return null;
+    const re = quoteRe(c.quote, false);
+    for (const l of ["fsl", "hl"]) {
+      const r = e.layers[l]; if (!r) continue;
+      if (c.step && r.steps) for (const s of r.steps) {
+        if (s.n === String(c.step)) return { text: s.text, where: "step " + c.step };
+        for (const x of (s.sub || [])) if (s.n + x.n === String(c.step)) return { text: x.text, where: "step " + c.step };
+      }
+      const m = re && re.exec(r.text); if (!m) continue;
+      const cuts = [0]; const br = /[.!?:](?=\s+[A-Z\[`("'-])|\n+/g;
+      for (let k; (k = br.exec(r.text));) cuts.push(k.index + k[0].length);
+      cuts.push(r.text.length);
+      const start = Math.max(...cuts.filter((x) => x <= m.index)), end = Math.min(...cuts.filter((x) => x >= m.index + m[0].length));
+      return { text: r.text.slice(start, end).trim(), where: "" };
+    }
+    return null;
+  };
+  const dedupe = (list, key) => {
+    const by = new Map();
+    for (const c of list) { const k = key(c); if (by.has(k)) by.get(k).quotes.push(c.quote); else by.set(k, { ...c, quotes: [c.quote] }); }
+    return [...by.values()];
+  };
+  const Q = (quotes) => esc(quotes.join("␞"));
+  const reqFoldHtml = (fqn) => {
+    const it = reqBy[fqn], same = E[fqn].layers.fsl;
+    let h = "";
+    if (same) h += `<div class="cap">Same name in the FSL ${SD.label("source")}</div><div class="link same">${SD.renderEntry(fqn, "fsl")}</div>`;
+    h += `<div style="margin:${same ? 10 : 0}px 0 2px">${SD.provenance(reqs)}<div class="why">The links below were read by an LLM. Each highlighted span is its verbatim quote from the entity on the chip; judge the pairing yourself.</div></div>`;
+    if (!it) return h + `<div class="nolink" style="margin-top:6px">The LLM pass returned nothing for this requirement, so no link is shown.</div>`;
+    const refined = dedupe(it.refined_by, (c) => c.fqn), kept = dedupe(it.met_by, (c) => c.fqn + "|" + (c.step || ""));
+    const cited = (n, what) => `the LLM cited ${n || "no"} ${what}${n === 1 ? "" : "s"} (it was asked for at most 4${same && what === "FSL requirement" ? ", and not to cite the same-named entry" : ""})`;
+    h += `<div class="cap">FSL requirements the LLM linked</div><div class="why">${cited(refined.length, "FSL requirement")}</div>`;
+    for (const c of refined) h += `<div class="link">${SD.cite(c)}<div data-q="${Q(c.quotes)}">${SD.prose(E[c.fqn].layers.fsl.text, "small")}</div></div>`;
+    h += `<div class="cap">How it is kept</div><div class="why">${cited(kept.length, "place")}${kept.length ? "" : ". That is a gap in the reading, not a statement about Codex."}</div>`;
+    for (const c of kept) {
+      // One block per distinct step or sentence; several quotes from the same one share it.
+      const ctxs = new Map();
+      for (const q of c.quotes) { const ctx = contextOf({ ...c, quote: q }); const t = ctx ? ctx.text : q; ctxs.set(t, [...(ctxs.get(t) || []), q]); }
+      h += `<div class="link">${SD.cite(c)}${[...ctxs].map(([t, qs]) => `<div class="prose small" data-q="${Q(qs)}">${SD.inline(t)}</div>`).join("")}</div>`;
+    }
+    return h;
+  };
+  const fillReqFold = (box, fqn) => {
+    box.innerHTML = reqFoldHtml(fqn);
+    for (const el of box.querySelectorAll("[data-q]")) for (const q of el.dataset.q.split("␞"))
+      if (!markQuote(el, q)) el.insertAdjacentHTML("beforeend", `<div class="quote">quoted: “${SD.inline(q)}”</div>`);
+  };
+
+  // The HL's own entries of a unit, in the order the document reads best.
+  const hlEntries = (r) => {
+    let h = "";
+    if (r.actors?.length) h += `<h4 class="sec">Actors</h4>` + r.actors.map((f) => `<div class="item"><div class="head"><span class="nm" data-fqn="${esc(f)}">${esc(E[f].name)}</span></div>${SD.prose(E[f].layers.hl.description)}${(E[f].layers.hl.connects_to || []).length ? `<div style="margin-top:4px">${connRows(E[f].layers.hl.connects_to)}</div>` : ""}</div>`).join("");
+    const rq = [...(r.must || []), ...(r.must_not || [])];
+    if (rq.length) h += `<h4 class="sec">Requirements</h4>` + rq.map(hlReq).join("");
+    if (r.data?.length) h += `<h4 class="sec">Data</h4>` + r.data.map((f) => SD.renderEntry(f, "hl")).join("");
+    if (r.behavior?.length) h += `<h4 class="sec">Behavior</h4>` + r.behavior.map((f) => SD.renderEntry(f, "hl")).join("");
+    if (r.config?.length) h += `<h4 class="sec">Config</h4>` + r.config.map((f) => SD.renderEntry(f, "hl")).join("");
+    return h;
+  };
+
+  // A row that opens an FSL-only unit in place (used inside a parent's mechanism and in the "FSL adds" list).
+  const fslRow = (f, label, teaser) => `<div class="arow"><div class="top" data-mech="${esc(f)}"><span><span class="tw">▸</span><span class="nm2">${esc(label)}</span> <span class="kind">FSL only</span></span><span class="wc">${fmt(ownWords(f, "fsl"))} words</span></div>${teaser ? `<div class="fs">${SD.inline(SD.firstSentence(SD.describe(f, "fsl")))}</div>` : ""}<div class="mech" hidden></div></div>`;
+
+  // The FSL unit, rendered from its FSL record only (no HL intent box, no HL entries).
+  const mechHtml = (fqn) => {
+    const r = E[fqn].layers.fsl;
+    const sec = (title, list, render) => list && list.length ? `<h4 class="sec">${title} <span class="n">${list.length}</span></h4>${list.map(render).join("")}` : "";
+    const entry = (f) => SD.renderEntry(f, "fsl");
+    let h = `<div class="mhead">${SD.label("fsl")}<b style="color:var(--ink)">${esc(SD.short(fqn))}</b><span class="file">${esc(r.file)}:${r.line}</span><span>${fmt(ownWords(fqn, "fsl"))} words</span><span class="grow"></span><button class="mini" data-closemech>▴ close</button></div>`;
+    h += SD.prose(r.description || "");
+    h += sec("Actors", r.actors, (f) => `<div class="item"><div class="head"><span class="nm" data-fqn="${esc(f)}">${esc(E[f].name)}</span></div>${SD.prose(E[f].layers.fsl.description)}</div>`);
+    h += sec("Requirements", [...(r.must || []), ...(r.must_not || [])], entry);
+    h += sec("Behaviors", r.behavior, entry);
+    h += sec("Data", r.data, entry);
+    h += sec("Config", r.config, entry);
+    // Parts: FSL-only parts unfold right here; parts with an HL heading are read there.
+    h += sec("Parts", r.components, (c) => E[c].layers.hl
+      ? `<div class="arow"><div class="child">${SD.refChip(c, E[c].name)}<span class="s">has its own heading in the document</span></div></div>`
+      : fslRow(c, E[c].name, true));
+    if (r.connects_to?.length) h += `<h4 class="sec">Connects to <span class="n">${r.connects_to.length}</span></h4>${connRows(r.connects_to)}`;
+    return h;
+  };
+  const mechFold = (fqn) => {
+    if (!E[fqn].layers.fsl) return "";
+    const own = ownWords(fqn, "fsl"), d = depth(fqn);
+    return `<button class="fold mechbtn" data-mech="${esc(fqn)}" ${d > own ? `title="The other ${fmt(d - own)} words are in FSL-only parts, which open inside the mechanism."` : ""}><span class="tw">▸</span><span class="t">Open the mechanism</span> ${SD.label("fsl")}<span class="m">${d > own ? `${fmt(own)} of ${fmt(d)} words` : `${fmt(own)} words`}</span></button><div class="mech" hidden></div>`;
+  };
+
+  // Every FSL-only unit under a subsystem, behind one quiet line.
+  const addedHtml = (sub) => {
+    const list = fslUnits.filter((e) => !e.layers.hl && e.fqn.startsWith(sub + ".")).map((e) => e.fqn);
+    if (!list.length) return "";
+    return `<div class="added col"><button class="fold addbtn" data-added><span class="tw">▸</span>The FSL adds ${list.length} unit${list.length > 1 ? "s" : ""} here · ${fmt(list.reduce((a, f) => a + ownWords(f, "fsl"), 0))} words</button>
+      <div class="addlist" hidden><div class="why">No HL unit has these names; they exist only in the FSL. Each also opens inside its parent's mechanism. ${SD.label("computed")}</div>
+      ${list.map((f) => fslRow(f, f.slice(sub.length + 1), false)).join("")}</div></div>`;
+  };
+
+  const unitHtml = (fqn, level) => {
+    const r = E[fqn].layers.hl, color = SD.color(fqn);
+    const kids = (r.components || []).filter((c) => E[c].layers.hl);
+    const nMech = level === "sub" ? [fqn, ...kids].filter((f) => E[f].layers.fsl).length : 0;
+    const head = level === "sub" ? `<h2>${esc(E[fqn].name)}</h2>` : `<h3><span class="dot"></span>${esc(E[fqn].name)}</h3>`;
+    return `<section class="unit ${level}" id="${esc("u-" + fqn)}" ${level === "sub" ? `data-sec="${esc(fqn)}"` : ""} style="--sub:${color}">${meter(fqn, level)}
+      <div class="col">${head}
+      <div class="path">${esc(fqn)}${r.external ? '<span class="kind">external</span>' : ""}</div>
+      ${SD.prose(r.description || "")}${connList(r.connects_to)}${hlEntries(r)}${mechFold(fqn)}
+      ${nMech > 1 ? `<div class="subbar"><button class="mini" data-all="open">open all ${nMech} mechanisms in ${esc(E[fqn].name)}</button><button class="mini" data-all="close">close all</button></div>` : ""}</div>
+      ${kids.map((c) => unitHtml(c, "kid")).join("")}${level === "sub" ? addedHtml(fqn) : ""}</section>`;
+  };
+
+  // ---- the document ---------------------------------------------------------
+  const minutes = Math.round(hlWords / 200);
+  let doc = `<section class="unit sys" id="u-${esc(SD.root)}" data-sec="${esc(SD.root)}">${meter(SD.root, "sys")}
+    <div class="col lede"><h1>${esc(SD.root)}</h1>
+      <div class="facts" style="margin-bottom:22px">The HL in full, in the sysdef's own words: <b>${fmt(hlWords)} words</b>, about <b>${minutes} minutes</b>, ${hlUnits.length} units. Behind it, the FSL: ${fslUnits.length} units, <b>${fmt(fslWords)} words</b>; ${shared} share a name with an HL unit and open beneath it. ${SD.label("computed")}</div>
+      ${SD.prose(root.description || "")}${connList(root.connects_to)}${hlEntries(root)}</div></section>`;
+  doc += subs.map((f) => unitHtml(f, "sub")).join("");
+  doc += `<section class="unit grp" id="u-external" data-sec="external"><div class="col"><h2 style="color:#5c5a52">External systems</h2><div class="path">${exts.length} units the model names but does not describe inside ${SD.label("computed")}</div></div>${exts.map((f) => unitHtml(f, "kid")).join("")}</section>`;
+  doc += `<div class="how col"><p><b>How to read this.</b> Straight down with everything closed is the whole HL (${minutes} minutes at 200 words a minute). <i>Open the mechanism</i> unfolds the FSL unit of the same name in place; FSL-only parts unfold inside it. <i>in the FSL</i>, under a requirement, unfolds the same-named FSL entry if there is one and the links an LLM read.</p>
+    <p><b>The bar in the margin.</b> ${esc(DEF)} Of the ${fslUnits.length} FSL units, ${fslUnits.length - shared} have no HL unit of the same name. ${SD.label("computed")}</p>
+    ${reqs ? "" : "<p><b>derived/requirements.json is missing, so the requirement folds show no LLM-read links.</b></p>"}</div>`;
+  document.getElementById("doc").innerHTML = doc;
+
+  // ---- contents -------------------------------------------------------------
+  const tocRow = (sec, label, color, w) => `<a data-go="${esc(sec)}"><span class="dot" style="--sub:${color};margin:0"></span><span>${esc(label)}</span><span class="w">${w}</span></a>`;
+  document.getElementById("toc").innerHTML = `<div class="cap">Contents</div>${tocRow(SD.root, "The system", "#1d1d1f", "")}<div class="sep"></div>${subs.map((f) => tocRow(f, E[f].name, SD.color(f), fmt(subTotal(f)))).join("")}<div class="sep"></div>${tocRow("external", "External systems", "#8a8a8f", "")}<div class="note">Numbers: FSL words in each subsystem ${SD.label("computed")}</div>`;
+
+  // ---- interaction ----------------------------------------------------------
+  SD.wire();
+  const TOP = 43;
+  // Toggle a mechanism. Its box always sits below its toggle, so opening never moves the reader's place.
+  const setMech = (btn, open) => {
+    const box = btn.parentElement.querySelector(":scope > .mech");
+    if (open === undefined) open = box.hidden;
+    if (open && !box.dataset.done) { box.innerHTML = mechHtml(btn.dataset.mech); box.dataset.done = "1"; }
+    box.hidden = !open;
+    btn.querySelector(".tw").textContent = open ? "▾" : "▸";
+    const t = btn.querySelector(".t"); if (t) t.textContent = open ? "Close the mechanism" : "Open the mechanism";
+  };
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref, .nm[data-fqn]")) return;
+    const closer = ev.target.closest("[data-closemech]");
+    if (closer) {
+      // Closing from the sticky header: fold it away and bring its toggle back into view.
+      const btn = closer.closest(".mech").parentElement.querySelector(":scope > [data-mech]");
+      setMech(btn, false);
+      const top = btn.getBoundingClientRect().top;
+      if (top < TOP + 10) window.scrollBy(0, top - TOP - 120);
+      return;
+    }
+    const m = ev.target.closest("[data-mech]");
+    if (m) { setMech(m); return; }
+    const rq = ev.target.closest("[data-req]");
+    if (rq) {
+      const box = rq.nextElementSibling;
+      if (!box.dataset.done) { fillReqFold(box, rq.dataset.req); box.dataset.done = "1"; }
+      box.hidden = !box.hidden; rq.querySelector(".tw").textContent = box.hidden ? "▸" : "▾"; return;
+    }
+    const ad = ev.target.closest("[data-added]");
+    if (ad) { const box = ad.nextElementSibling; box.hidden = !box.hidden; ad.querySelector(".tw").textContent = box.hidden ? "▸" : "▾"; return; }
+    const all = ev.target.closest("[data-all]");
+    if (all) {
+      // Mechanisms above the control change height, so pin the control where it was on screen.
+      const before = all.getBoundingClientRect().top, sec = all.closest("section.sub");
+      if (all.dataset.all === "open") sec.querySelectorAll("button.mechbtn").forEach((b) => setMech(b, true));
+      else sec.querySelectorAll("[data-mech]").forEach((b) => { if (!b.parentElement.querySelector(":scope > .mech").hidden) setMech(b, false); });
+      window.scrollBy(0, all.getBoundingClientRect().top - before); return;
+    }
+    const go = ev.target.closest("[data-go]");
+    if (go) { const t = document.querySelector(`[data-sec="${CSS.escape(go.dataset.go)}"]`); window.scrollTo({ top: t.getBoundingClientRect().top + window.scrollY - TOP - 8 }); }
+  });
+
+  // "You are here" in the contents, and a reading-progress line.
+  const secs = [...document.querySelectorAll("[data-sec]")], links = [...document.querySelectorAll("nav.toc a")];
+  const onScroll = () => {
+    let cur = secs[0];
+    for (const s of secs) if (s.getBoundingClientRect().top <= TOP + 120) cur = s;
+    links.forEach((a) => a.classList.toggle("here", a.dataset.go === cur.dataset.sec));
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    document.getElementById("progress").style.width = (max > 0 ? 100 * window.scrollY / max : 0) + "%";
+  };
+  window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+})();
+</script>
+</body>
+</html>

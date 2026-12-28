@@ -1,0 +1,22 @@
+component: Codex.Sdk
+description: >
+  TypeScript and Python libraries for building Codex into other
+  programs. Neither contains the agent: each runs the `codex` binary its
+  package pins. The TypeScript SDK runs one headless execution per turn
+  and reads its event stream; the Python SDK keeps an app-server running
+  and speaks the full protocol, so it can also steer, interrupt and list
+  threads.
+
+must:
+  pinned-binary: >
+    An SDK runs the Codex version it was released with, not whatever
+    happens to be on the PATH.
+
+must_not:
+  untrusted-input-as-user: >
+    Content an integrator marks as coming from outside is never given
+    the authority of the User.
+
+connects_to:
+  Codex.Exec: The TypeScript SDK runs it once per turn.
+  Codex.AppServer: The Python SDK speaks its protocol over stdio.

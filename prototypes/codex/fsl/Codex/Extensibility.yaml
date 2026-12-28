@@ -1,0 +1,56 @@
+component: Codex.Extensibility
+description: >
+  Everything a user, an organization or a package author can add to Codex
+  without changing it. There are five mechanisms, and they compose: MCP servers
+  add tools, skills add instructions that are loaded on demand, connectors
+  (ChatGPT "apps") add tools from accounts the user has linked, hooks run
+  user code at fixed lifecycle points, and plugins are packages that bundle
+  any of the other four. All five are configured through config.toml layers
+  ([Codex.Config.Layers]) and can be narrowed by managed requirements
+  ([Codex.Config.Requirements]).
+
+  Each mechanism reaches a turn in one of three ways: as tools registered
+  with [Codex.Tools.Router], as text fragments injected into the model's
+  context by [Codex.Core.Context], or as code run around turn and tool events.
+  None of them can widen sandbox or approval policy on its own. Their tool
+  calls go through the same approval path as built-in tools
+  ([Codex.Safety.Approvals]), and the code they run is either sandboxed or
+  must be trusted first.
+
+  Level of detail: mechanism and contract. Config keys, file locations,
+  wire names, defaults, limits and decision order are recorded. Cache
+  internals, telemetry, enterprise token exchange (EMA) and the "selected
+  capability root" plugin path are left out.
+
+must:
+  extensions-go-through-approval: >
+    A tool added by an extension is approved and sandboxed exactly like a
+    built-in tool. Being installed or configured grants it no extra
+    authority.
+  managed-policy-wins: >
+    When an administrator's requirements disable or restrict a server, hook,
+    plugin or app, user configuration cannot turn it back on.
+  failures-are-isolated: >
+    A broken extension (a server that will not start, a malformed SKILL.md, a
+    crashing hook) is warned about and skipped. Only an MCP server marked
+    `required` can fail the session.
+
+must_not:
+  run-unreviewed-hook-code: >
+    Hook commands from user, project or plugin sources do not run until the
+    user has trusted the exact current definition. See
+    [Codex.Extensibility.Hooks.untrusted-hooks-run].
+
+components:
+  Mcp:
+  Skills:
+  Plugins:
+  Hooks:
+  Connectors:
+
+connects_to:
+  Codex.Config.Layers: Reads every extension setting from the merged config layer stack.
+  Codex.Config.Requirements: Applies managed allowlists and disables to servers, hooks and apps.
+  Codex.Config.Features: >
+    Feature flags gate whole mechanisms: `plugins`, `apps` and `hooks`, all
+    stable and on by default.

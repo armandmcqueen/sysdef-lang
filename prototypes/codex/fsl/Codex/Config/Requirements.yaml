@@ -1,0 +1,100 @@
+component: Codex.Config.Requirements
+description: >
+  Admin policy, written in `requirements.toml` syntax and kept entirely separate
+  from config. A requirement never supplies an ordinary default: it either pins
+  an exact value, restricts a value to an allowed set, or adds managed-only
+  content (hooks, rules, MCP allowlist). Composed into one `ConfigRequirements`
+  in which every field carries the `RequirementSource` that set it. Written by
+  [Codex.Administrator] as a file, an MDM profile or in the ChatGPT workspace
+  admin console. Parsing and
+  composition in `codex-config` (`config_requirements.rs`,
+  `requirements_layers/`); application in `codex-core/src/config`.
+
+must:
+  only-admin-sources: >
+    Requirements come only from places a normal user cannot write: system files,
+    MDM and the cloud bundle. `allow_managed_hooks_only` and similar policy keys
+    take effect only from requirements; putting them in `config.toml` does
+    nothing.
+  fail-closed-on-bad-policy: >
+    A requirement that cannot be parsed, or a cloud bundle an eligible account
+    cannot obtain, is a startup error, not a silent no-op.
+
+data:
+  requirements-sources:
+    description: >
+      Collected lowest to highest priority, then composed.
+    fields:
+      system: >
+        `/etc/codex/requirements.toml`, or
+        `%ProgramData%\OpenAI\Codex\requirements.toml` on Windows.
+      cloud: >
+        Requirements fragments from [Codex.Config.CloudBundle], one layer per
+        fragment, identified by admin-facing name and id.
+      legacy: >
+        `/etc/codex/managed_config.toml` on Unix, reinterpreted as requirements.
+      mdm: macOS managed preferences key `requirements_toml_base64`. Highest.
+  requirement-kinds:
+    description: The three shapes a field can take, with representative keys.
+    fields:
+      exact: >
+        Replaces the configured value outright: `model_provider`,
+        `chatgpt_base_url`, `cli_auth_credentials_store`, `log_dir`,
+        `sqlite_home`, `check_for_update_on_startup`, `feedback`, `otel`.
+      allowed-set: >
+        A list; the configured value must be a member, and the first member is
+        the fallback: `allowed_approval_policies`, `allowed_approvals_reviewers`,
+        `allowed_sandbox_modes`, `allowed_permission_profiles`,
+        `allowed_web_search_modes`, `allowed_model_providers`,
+        `allowed_login_methods`, `allowed_chatgpt_workspaces`.
+      pinned-and-additive: >
+        `features` entries pin flags on or off (see
+        [Codex.Config.Features.pinning]); `mcp_servers` is an allowlist that
+        filters configured servers; `hooks` adds managed hooks;
+        `rules` adds exec-policy rules; `permissions.filesystem.deny_read`,
+        `network` domain policy and `additional_developer_instructions` add
+        constraints; `allow_local` / `allow_remote_control` gate whole modes.
+  constrained-value: >
+    `Constrained<T>`: a current value plus a validator (and optional normalizer)
+    built from the requirement. Every later `set`, including user actions at run
+    time such as choosing a sandbox mode in the TUI, goes through `can_set`, so
+    the constraint lives as long as the value, not just at load time. Violations
+    produce `ConstraintError::InvalidValue` naming the field, the allowed set and
+    the source.
+
+behavior:
+  compose-requirements: |
+    1. Load each source as a requirements layer; expand the `gateway`
+       shorthand into config-server and model-provider requirements.
+    2. Merge ordinary fields low to high with the same TOML merge as config,
+       so the highest-priority source wins a scalar. A `config_server` endpoint
+       and its credentials must come from one layer.
+    3. Merge `otel` field by field (exporters atomic) and record a composite
+       source.
+    4. Fold append-style fields high to low so priority order is visible:
+       rules and hooks accumulate, `deny_read` patterns union, auto-review
+       model sets union. Incompatible values raise a composition conflict
+       naming both sources.
+    5. Convert to `ConfigRequirements`, building one `Constrained` per
+       allowed-set field.
+  violations-fall-back: |
+    How [Codex.Config.user-overrides-admin] is met when a config value breaks
+    a requirement.
+    1. Exact fields: the requirement value overwrites the configured one;
+       a differing configured value adds a startup warning.
+    2. Allowed-set fields: try to set the configured value; on failure log,
+       add the warning "Configured value for `X` is disallowed by requirements;
+       falling back to required value ...", and use the first allowed value.
+       Only if that also fails does loading error out.
+    3. MCP servers not on the allowlist are dropped; managed-only hooks mode
+       ignores user, project and session hook configs.
+
+connects_to:
+  Codex.Safety.Permissions: >
+    Constrains approval policy, sandbox mode and permission profiles; adds
+    deny-read patterns.
+  Codex.Safety.ExecPolicy: Supplies managed `rules`.
+  Codex.Safety.NetworkProxy: Supplies managed network domain policy.
+  Codex.Extensibility.Hooks: Supplies managed hooks and `allow_managed_hooks_only`.
+  Codex.Extensibility.Mcp: Filters configured MCP servers through the allowlist.
+  Codex.Auth: Restricts login methods and ChatGPT workspaces.

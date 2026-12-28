@@ -1,0 +1,147 @@
+component: Codex.Core.ExtensionHost
+description: >
+  The seam through which features outside the engine plug into it. The
+  contract is crate `codex-extension-api` (`codex-rs/ext/extension-api`): a set
+  of contributor traits, a typed registry, typed per-scope state, and
+  host-supplied policies. Core never names a feature: it calls every
+  registered contributor of a kind at the matching point of the thread, turn,
+  step or tool lifecycle. Many user-visible features (goals, memories, web
+  search, image generation, skills, MCP, guardian review) are implemented as
+  extensions this way.
+
+  The embedding host builds one immutable `ExtensionRegistry<Config>` at
+  startup and hands it to [Codex.Core.ThreadManager], which shares it with
+  every thread. The app-server's `app-server/src/extensions.rs` is the
+  canonical installer; see
+  [Codex.Core.ExtensionHost.InstalledExtensions] for what it installs.
+
+must:
+  extensions-cannot-widen-authority: >
+    Nothing an extension contributes can grant access the host or config
+    denied. Tool restrictions only intersect; an isolated session uses only
+    its explicit registry. Met by
+    [Codex.Core.ExtensionHost.tool-policy] and
+    [Codex.Core.ExtensionHost.session-isolation].
+  host-owns-turn-start: >
+    Whether input starts a turn, steers one or waits is decided by Core and
+    the host gate, never by a contributor submitting input. Met by
+    [Codex.Core.ExtensionHost.turn-admission].
+must_not:
+  background-work-outlives-thread: >
+    Contributors must cancel and join their background work in their
+    thread-stop callback, before Core closes persistent history.
+
+data:
+  extension-data:
+    description: >
+      A typed attachment map (one value per Rust type) bound to one host
+      scope, created from an optional `ExtensionDataInit` of host-supplied
+      initial values. Extensions keep their private state here rather than in
+      Core types. Not persisted: hosts must resupply initial data on cold
+      resume, and thread-lifecycle contributors rehydrate from history.
+    fields:
+      level_id: Host identity of the scope.
+      scopes: session store, thread store, turn store; each callback receives the ones in scope.
+  turn-extension-data: >
+    `WithTurnExtensionData`: a request that also replaces the host data
+    inherited by future turns. Core accepts or rejects both together;
+    steering leaves the running turn's data unchanged; an empty initializer
+    clears it.
+  tool-policy-ceiling:
+    description: >
+      The `ToolPolicy` host restriction captured once at thread start through
+      `ExtensionDataInit`; later extension state cannot relax it and it must
+      be resupplied on resume.
+    fields:
+      allowed_tools: Optional list of namespaced tool names; empty permits none. Generated tools such as Code Mode `exec`/`wait` must be listed.
+      dynamic_tools_only: Only dispatch client-supplied functions on a fresh ephemeral thread.
+      require_managed_sandbox: Omit core tools unless the thread and every ready environment are sandboxed.
+      require_unified_exec: Omit shell tools rather than falling back to one-shot exec.
+  session-isolation:
+    type: inherit | isolated
+    description: >
+      `Isolated` starts a session without inherited instruction providers or
+      extensions, keeps only managed execution rules, omits implicit Apps and
+      executor-discovered MCP servers, and uses only the explicitly supplied
+      `IsolatedSessionExtensions` registry. Used for internal helper sessions.
+
+behavior:
+  tool-policy: |
+    Before each model step:
+    1. Core asks the host's `HostToolPolicy` callback (config, session
+       source, session store) for an optional step restriction.
+    2. It intersects that with the
+       [Codex.Core.ExtensionHost.tool-policy-ceiling]; intersection
+       never grants what either side denies.
+    3. The only restriction kind, `Remove`, hides and disables every tool
+       outside the result, including tools that contributors return from
+       `tools_for_step`.
+  turn-admission: |
+    1. When a turn-input submission would start a new turn, Core asks the
+       registered `TurnStartAdmission` for a permit; none registered means
+       always admitted.
+    2. No permit: the start is skipped without consuming pending input; the
+       host's reopen signal lets pending work retry.
+    3. Steering an existing turn needs no permit. Explicitly triggered
+       mailbox work and a parent's input to a sub-agent bypass the gate so
+       delegated work can finish before shutdown; automatic mailbox wakes do
+       not.
+  lifecycle-dispatch: |
+    1. Thread: after store init, after registration, after resume from
+       history, on prewarm, when idle after draining pending work (may submit
+       follow-up input), and on stop.
+    2. Turn: on start (in one of two phases, before or after task
+       registration), per-step catalog refresh (contributors run concurrently
+       and must not depend on each other's order; Core serializes refreshes per
+       thread), on each completed item, and on stop, abort or error.
+    3. Tool: dispatch, start, command start, MCP request metadata and result,
+       finish, timing.
+    4. Messages: a message-lifecycle hook runs once when an inter-agent message
+       is published and at most once per delivery when it is committed to
+       history, synchronously.
+
+components:
+  Contributors:
+    description: >
+      The kinds of contribution, each registered by name on
+      `ExtensionRegistryBuilder`. Context: adds prompt fragments to thread
+      context (rebuilt after compaction), turn context, and world state.
+      Tool: owns native tools (`tools`, `tools_for_step`). ToolLifecycle:
+      observes tool execution without rewriting it. TurnInput: transforms
+      or annotates submitted input. TurnItem: ordered, may mutate an item
+      before emission. ModelRequest: intercepts a request's response stream.
+      ApprovalReview: owns an approval decision or returns none to pass it
+      on (used by guardian). Config: sees before/after snapshots of effective
+      thread config. TokenUsage: observes usage updates. SkillInvocation:
+      observes skill loads and commands. McpServer: resolves runtime MCP
+      servers and declares executor plugins; later contributions for the same
+      server name replace earlier ones. ThreadLifecycle, TurnLifecycle and
+      MessageLifecycle: the gates in
+      [Codex.Core.ExtensionHost.lifecycle-dispatch]. Capabilities handed to
+      extensions include an event sink, a response-item injector, a
+      conversation-history snapshot and metrics.
+    connects_to:
+      Codex.Core.Context: Context contributions become prompt fragments.
+      Codex.Tools.Router: Tool contributions are registered as tools for the step.
+  InstalledExtensions:
+    description: |
+      In-repo extensions under `codex-rs/ext/` and what each contributes, in
+      the app-server's install order:
+      - queue: durable, storage-neutral user-message queue with idle dispatch (installed only when the host supplies a queue service).
+      - history-notes: `history` and `notes` tool namespaces backed by an HTTP service, so a model can recover prior conversation and keep private notes across context-window resets.
+      - agent-message-board: board tools for [Codex.Core.MultiAgent.MessageBoard].
+      - goal: the `/goal` feature; `goals` tools `get_goal`, `create_goal`, `update_goal`, token-budget accounting and steering (feature `goals`, needs the state DB).
+      - git-attribution: model instructions for attributing agent-made commits and pull requests.
+      - guardian-v3 / guardian-v2 / guardian-reviewer: approval-review contributors; specified in [Codex.Safety.Guardian].
+      - memories: the memory read path and optional `memories` tools; see [Codex.Core.Memories].
+      - mcp: MCP server and plugin contributors; specified in [Codex.Extensibility.Mcp] and [Codex.Extensibility.Plugins].
+      - web-search: the `web.run` tool with model-specific instructions.
+      - image-generation: the `imagegen` tool, saving artifacts under CODEX_HOME.
+      - skills: skill catalogs from executor, host and cloud providers; specified in [Codex.Extensibility.Skills].
+      - connectors: plugin app declaration loading; specified in [Codex.Extensibility.Connectors].
+      - multi-env-copy-file: copies one file between selected environments (feature `multi_env_copy_file`).
+      - items: typed display items for extension-owned turn items (image generation, web search, sleep); a schema crate, not installed.
+
+connects_to:
+  Codex.Core.Session: Core calls contributors at thread, turn, step and tool boundaries and holds their scoped stores.
+  Codex.AppServer: The app-server builds the registry and supplies admission, queue and tool-policy hooks.

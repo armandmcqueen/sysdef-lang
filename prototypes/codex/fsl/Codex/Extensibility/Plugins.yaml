@@ -1,0 +1,133 @@
+component: Codex.Extensibility.Plugins
+description: >
+  A plugin is an installable package that bundles any combination of skills,
+  MCP servers, connector (app) declarations and hooks. Plugins add no runtime
+  mechanism of their own. Installing one adds roots and registrations to
+  [Codex.Extensibility.Skills], [Codex.Extensibility.Mcp],
+  [Codex.Extensibility.Connectors] and [Codex.Extensibility.Hooks], and
+  attributes them to the plugin. The package format accepts Claude Code and
+  Cursor plugin layouts, so existing plugins can be installed.
+
+  Plugins come from marketplaces: the built-in `openai-curated` (synced
+  from github.com/openai/plugins), local or Git marketplaces the user adds,
+  and the ChatGPT Plugin Service ([Codex.ChatGptBackend]) for hosted
+  plugins.
+
+  The main crates are `codex-core-plugins` and
+  `codex-plugin-materialization`. Users manage plugins with
+  `codex plugin add|list|remove` and `codex plugin marketplace
+  add|list|upgrade|remove` ([Codex.Cli]), and hosts use the `plugin/*`
+  methods of [Codex.AppServer]. Crate `codex-plugin-host`, despite its
+  name, belongs to [Codex.Tools.CodeMode].
+
+must:
+  installed-copy-is-immutable: >
+    A plugin runs from its versioned cache copy, never from the marketplace
+    source. Upgrades add a new version directory. Writable state lives in a
+    separate data directory.
+  verify-before-extract: >
+    A remote archive whose release has signing metadata is checked against
+    the Plugin Service's signing keys before any file is extracted. Malformed
+    signing metadata fails the download. A release without signing metadata
+    keeps the older, unverified behaviour.
+
+must_not:
+  workspace-git-helpers: >
+    A Git operation for a marketplace or plugin never runs a `git` binary or
+    credential helper found on the workspace PATH. Codex resolves a trusted
+    git executable first.
+
+data:
+  plugin-id:
+    description: >
+      `<plugin>@<marketplace>`. Both parts are validated identifier segments.
+      This key is used in config, in `plugin://` mentions and in the cache
+      path.
+  plugin-manifest:
+    description: >
+      `.codex-plugin/plugin.json` in the plugin root. A Claude or Cursor
+      manifest is accepted in its place, and a manifest is synthesized for a
+      bare skills directory.
+    fields:
+      name / version / description / keywords: Identity. `version` names the cache directory.
+      skills: Skill directories. Defaults to `skills/`.
+      mcpServers: Inline servers, or a path. Defaults to `.mcp.json`.
+      apps: Connector declarations. Defaults to `.app.json`.
+      hooks: Inline hooks, or a path. Defaults to `hooks/hooks.json`.
+      interface: Display name, descriptions, developer, category, capabilities, URLs, default_prompt, brand color, logos and screenshots. For UI and for model hints.
+  marketplace:
+    description: >
+      A `marketplace.json` found at `.agents/plugins/marketplace.json` (or the
+      equivalent `.claude-plugin/` or `.cursor-plugin/` location) under a
+      marketplace root.
+    fields:
+      name: The marketplace name, which becomes the second half of every plugin id it lists.
+      plugins: >
+        A list of entries, each with a name, a source (a relative path, or an
+        object of kind local, url, git-subdir or npm, with ref and sha), and a
+        policy. The policy's installation is NOT_AVAILABLE, AVAILABLE or
+        INSTALLED_BY_DEFAULT. Its authentication is ON_INSTALL or ON_USE. It
+        can also restrict the plugin to some products.
+  cache-layout:
+    description: >
+      Installed bundles live in
+      `$CODEX_HOME/plugins/cache/<marketplace>/<plugin>/<version>/` and
+      plugin data in `$CODEX_HOME/plugins/data/`. Git marketplaces are
+      checked out under `$CODEX_HOME/.tmp/marketplaces/`, and the curated
+      snapshot under `$CODEX_HOME/.tmp/plugins`.
+
+config:
+  plugins:
+    description: >
+      The `plugins."<plugin>@<marketplace>"` tables, written on install. Each
+      has `enabled`, and optionally `remote_plugin_id` and `release_id` for
+      hosted plugins. `plugins._default.enabled` sets the default for
+      installed plugins with no explicit setting. Config can disable a plugin
+      that its source enabled, but it cannot enable one that its source
+      disabled.
+  marketplaces:
+    description: >
+      The `marketplaces.<name>` tables, written by `codex plugin marketplace
+      add`. Fields are source_type (local or git), source, ref,
+      sparse_paths, auto_update (default false; checks installed Git plugins
+      for updates when plugins are listed), and last_updated and
+      last_revision.
+
+behavior:
+  install: |
+    Started by `codex plugin add <plugin>@<marketplace>` or `plugin/install`.
+    1. Resolve the marketplace entry and check its install policy.
+    2. Stage the source (local copy, Git checkout, npm package, or a verified
+       Plugin Service archive), validate the manifest, and move the bundle
+       atomically into the versioned cache directory.
+    3. Write `plugins."<id>".enabled = true` to the user's config.toml and
+       notify open threads, which refresh their MCP servers, skills and hooks
+       ([Codex.Extensibility.Mcp.refresh]).
+    4. Return the plugin's apps that still need the user to link an
+       account (`appsNeedingAuth`). The auth policy decides whether the
+       client asks for that now (ON_INSTALL) or on first use (ON_USE).
+  load: |
+    Runs when a thread builds its capabilities.
+    1. List the installed plugins that are enabled in the effective config.
+    2. From each manifest, contribute skill roots (skills named
+       `<plugin>:<skill>`), MCP servers (attributed to the plugin and subject
+       to per-plugin requirements), app connector ids and hooks.
+    3. A plugin that fails to load is logged and skipped.
+  mention: |
+    When the user names a plugin (a `plugin://<id>` link or an `@name`
+    mention), Codex injects a developer hint for that turn naming the
+    plugin's skill namespace, apps and MCP servers and telling the model to
+    use them ([Codex.Core.Context]).
+  sync: |
+    Runs at startup on a background thread.
+    1. Refresh the curated snapshot by fetching `refs/codex/curated-sync`
+       (30-second timeout). The ChatGPT export archive only bootstraps a
+       missing snapshot.
+    2. Reconcile hosted plugins with the Plugin Service, and update
+       marketplaces that have `auto_update` set.
+    3. Publish any change in the effective plugin set to open threads.
+
+connects_to:
+  Codex.ChatGptBackend: Fetches the hosted plugin catalog, release archives, signing keys and the curated backup archive.
+  Codex.Config.Layers: Writes the `plugins` and `marketplaces` tables on install, uninstall and marketplace changes.
+  Codex.Config.Requirements: Applies managed per-plugin MCP server requirements.

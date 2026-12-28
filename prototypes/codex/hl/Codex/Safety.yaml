@@ -1,0 +1,75 @@
+component: Codex.Safety
+description: >
+  Decides whether each action the model asks for may happen, and inside
+  what walls. Two independent settings drive it: what a running command
+  is allowed to touch (the permission profile, enforced by the operating
+  system's sandbox), and when someone must approve an action first (the
+  approval policy). Between those sit command rules, a network proxy
+  that controls which hosts can be reached, and an optional automatic
+  reviewer that can approve on the User's behalf.
+
+must:
+  deny-wins: >
+    When rules disagree, the stricter answer wins.
+  admin-floor: >
+    Administrator policy is a floor that the User, the project and the
+    model cannot loosen.
+  fail-closed: >
+    If a check cannot be done, because a sandbox is missing or a
+    reviewer fails, the action is refused or handed to the User. It is
+    never allowed by default.
+
+components:
+  Permissions:
+    description: >
+      The permission profile: which paths a command may read or write,
+      and whether it may use the network. The usual choices are read-only,
+      write inside the workspace, and full access; named custom profiles
+      are possible.
+    must:
+      protect-control-files: >
+        Inside a writable workspace, `.git`, `.codex`, `.agents` and
+        similar control directories stay read-only unless deliberately
+        opened.
+  Approvals:
+    description: >
+      The approval policy (ask for anything untrusted, ask when the agent
+      requests it, never ask, or a per-category mix) and who answers: the
+      User or the automatic reviewer. A command first runs inside the
+      sandbox; if the sandbox blocks it, Codex may ask once to run it
+      without.
+    must:
+      human-checkpoint: >
+        Actions an Administrator marks as needing a person always get a
+        fresh human decision, whatever else is configured.
+  ExecPolicy:
+    description: >
+      Rules, written in a small Starlark language, that allow, prompt for
+      or forbid commands by their leading words. They come from users,
+      projects and administrators; "always allow this" answers are saved
+      as new rules.
+  Sandbox:
+    description: >
+      The operating-system enforcement: Seatbelt on macOS, bubblewrap and
+      seccomp on Linux, restricted tokens and firewall rules on Windows.
+    must_not:
+      silent-fallback: >
+        When a required sandbox is unavailable, the command does not run
+        unsandboxed.
+  NetworkProxy:
+    description: >
+      A local HTTP and SOCKS proxy that sandboxed commands must use. It
+      allows or blocks hosts by rule and can turn an unknown host into an
+      approval request.
+  Guardian:
+    description: >
+      An automatic reviewer: a separate, read-only agent that judges an
+      approval request against a risk policy (exfiltration, credential
+      probing, weakening security, destruction) and allows or denies it.
+    must:
+      verdict-is-narrow: >
+        A verdict covers only the action that was reviewed.
+
+connects_to:
+  Codex.Config.Requirements: Reads the Administrator's limits.
+  Codex.Host: Uses the operating system's sandboxing facilities.

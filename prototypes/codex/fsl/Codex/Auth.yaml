@@ -1,0 +1,161 @@
+component: Codex.Auth
+description: >
+  Who Codex is acting as when it calls OpenAI services. Crate `codex-login`
+  (with `codex-keyring-store`, `codex-secrets`, `codex-workload-identity`,
+  `codex-agent-identity`). One `AuthManager` per process loads credentials,
+  caches them, refreshes them, and publishes change notifications that
+  [Codex.Models.ModelClient] uses to drop per-account state.
+
+  There are two families. ChatGPT-family logins (a ChatGPT subscription, or
+  programmatic credentials tied to a ChatGPT workspace) send model traffic to
+  the Codex backend at `chatgpt.com/backend-api/codex` and are billed against
+  the plan. An API key sends traffic to `api.openai.com/v1` and is billed per
+  token. Third-party provider credentials (command tokens, AWS, GCP) are owned
+  by [Codex.Models.Providers], except Bedrock keys which are stored here.
+
+actors:
+  Codex.User: >
+    Runs `codex login` (browser, `--device-auth`, `--with-api-key`,
+    `--with-access-token` reading stdin), `codex login status` and
+    `codex logout`, or signs in from the TUI or a client app.
+
+must:
+  tokens-never-cross-accounts: >
+    Refreshed or reloaded tokens are persisted only if the stored login is
+    still the same account and login (`login_owner_id`); a refresh racing a
+    logout or a different login never overwrites it.
+  admin-can-restrict-login: >
+    `forced_login_method` (`chatgpt` or `api`) and
+    `forced_chatgpt_workspace_id` (one id or a list) reject other credentials
+    at load time and at login, including in the OAuth authorize request.
+
+must_not:
+  api-key-in-argv: >
+    An API key or access token is never accepted as a command-line argument
+    (the old `--api-key VALUE` only prints guidance); it is read from stdin
+    or the environment.
+
+data:
+  auth-mode:
+    description: The credential kinds (`AuthMode`).
+    type: >
+      apiKey | chatgpt | chatgptAuthTokens | headers | agentIdentity |
+      personalAccessToken | bedrockApiKey | bedrockAccessKeys
+    fields:
+      chatgpt: OAuth tokens obtained and refreshed by Codex itself.
+      chatgptAuthTokens / headers: >
+        Tokens or ready-made request headers supplied by a host application
+        over [Codex.AppServer]; the host refreshes them when asked.
+      agentIdentity: >
+        A registered agent identity (Ed25519 key in a JWT/record); each run
+        registers a task and signs an `AgentAssertion` authorization header
+        per request.
+      personalAccessToken: A `CODEX_ACCESS_TOKEN` starting with `at-`.
+  auth-dot-json:
+    description: >
+      The stored credential record. In file mode it is
+      `CODEX_HOME/auth.json` (default `~/.codex/auth.json`), written 0600.
+    fields:
+      auth_mode: Explicit mode; inferred from the fields present when absent.
+      OPENAI_API_KEY: The API key, for API-key login or one minted at ChatGPT login.
+      tokens: >
+        `id_token` (JWT; parsed for email, plan type, ChatGPT account id),
+        `access_token` (JWT), `refresh_token`, `account_id`, and
+        `login_owner_id` (stable across rotation, identifies one login).
+      last_refresh: timestamp
+      agent_identity / personal_access_token / bedrock_api_key / bedrock_access_keys: Mode-specific payloads.
+
+config:
+  cli-auth-credentials-store:
+    description: >
+      Config key `cli_auth_credentials_store`. `file` writes auth.json;
+      `keyring` uses the OS keyring and fails if unavailable; `auto` prefers
+      the keyring and falls back to the file; `ephemeral` keeps credentials
+      in memory for the process only. Keyring storage is either direct (the
+      JSON in a keyring entry, service `Codex Auth`, account
+      `cli|<first 16 hex of sha256(CODEX_HOME)>`) or, the default on
+      Windows, an age-encrypted `CODEX_HOME/secrets/codex_auth.age` whose
+      passphrase lives in the keyring (crate `codex-secrets`, which keeps
+      separate files for MCP OAuth and gateway OAuth credentials).
+    type: file | keyring | auto | ephemeral
+    default: file
+
+behavior:
+  load-auth: |
+    At startup and whenever a reload is requested; first match wins.
+    1. `CODEX_API_KEY` from the environment, if the caller enabled it
+       (used by `codex exec`).
+    2. Credentials in ephemeral (in-memory) storage, e.g. tokens a host
+       pushed in.
+    3. `CODEX_ACCESS_TOKEN`: a personal access token if it starts with
+       `at-`, otherwise an agent-identity JWT.
+    4. The configured store, [Codex.Auth.cli-auth-credentials-store].
+    Each candidate is checked against [Codex.Auth.admin-can-restrict-login].
+    Workload identity is the exception: when the environment selects it
+    (`OPENAI_FEDERATION_RULE_ID` plus an identity-token file or SPIFFE
+    socket) it is pinned at startup as the process's external auth and
+    cannot be replaced; its assertion is exchanged for a short-lived OpenAI
+    access token, cached in memory and reacquired on expiry.
+  proactive-refresh: |
+    Before using `chatgpt` auth.
+    1. If the access token's JWT `exp` is within 5 minutes, or
+       `last_refresh` is more than 8 days old, refresh.
+    2. Refresh is `POST https://auth.openai.com/oauth/token` with
+       `grant_type=refresh_token` and client id
+       `app_EMoamEEZ73f0CkXaXp7hrann` (overridable via
+       `CODEX_APP_SERVER_LOGIN_CLIENT_ID`).
+    3. Persist the new tokens under a cross-process file lock, honoring
+       [Codex.Auth.tokens-never-cross-accounts].
+    4. `refresh_token_expired`, `refresh_token_reused`,
+       `refresh_token_invalidated` or `invalid_grant` are permanent: the user
+       must log in again. Other failures are transient.
+  unauthorized-recovery: |
+    A state machine driven by [Codex.Models.ModelClient.unauthorized-recovery],
+    one step per 401. API keys have no steps.
+    1. Reload: re-read storage, accepted only if it is still the same
+       account; another process may have refreshed already.
+    2. Refresh the token from the OAuth authority.
+    For host-supplied tokens there is a single step: ask the host to refresh.
+  logout: >
+    Best-effort revoke at `https://auth.openai.com/oauth/revoke`, then delete
+    the credentials from every store even if the revoke failed.
+
+components:
+  ChatgptLogin:
+    description: >
+      Interactive ChatGPT sign-in, issuer `https://auth.openai.com`. Both
+      flows end by persisting tokens and, best-effort, an API key minted by
+      a token exchange of the `id_token`.
+    behavior:
+      browser-flow: |
+        1. Start a local server on 127.0.0.1:1455 (a port collision first
+           sends `/cancel` to a stale Codex login server).
+        2. Open `/oauth/authorize` with PKCE (S256), a random `state`, scope
+           `openid profile email offline_access api.connectors.read
+           api.connectors.invoke`, `originator`, and
+           `allowed_workspace_id` when workspaces are forced.
+        3. On `/auth/callback`, verify `state`, exchange the code at
+           `/oauth/token` (never resent after a response timeout, since the
+           code may be consumed), check the workspace restriction, persist,
+           and redirect the browser to `/success`.
+      device-code-flow: |
+        For headless machines (`codex login --device-auth`).
+        1. `POST {issuer}/api/accounts/deviceauth/usercode` returns a user
+           code and polling interval; the user enters the code at
+           `{issuer}/codex/device`.
+        2. Poll `/api/accounts/deviceauth/token` at that interval for up to
+           15 minutes.
+        3. Exchange the returned authorization code and PKCE verifier at
+           `/oauth/token` as in the browser flow.
+    connects_to:
+      Codex.ChatGptBackend: Runs the OAuth authorize, token and device endpoints.
+  GitCredentialHelper:
+    description: >
+      Hidden `codex git-credential`, a Git credential helper that returns the
+      ChatGPT bearer as an ephemeral `authtype=Bearer` credential, only for
+      HTTPS `chatgpt.com` URLs under `/backend-api/codex/sites/git/`.
+
+connects_to:
+  Codex.ChatGptBackend: Refreshes and revokes tokens; registers agent-identity tasks.
+  Codex.Config: Reads the credential store mode and login restrictions.
+  Codex.AppServer: Requests token refresh from a host that supplied chatgptAuthTokens.

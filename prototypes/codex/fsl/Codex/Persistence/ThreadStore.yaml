@@ -1,0 +1,135 @@
+component: Codex.Persistence.ThreadStore
+description: >
+  The storage boundary for threads (crate `codex-thread-store`): the
+  `ThreadStore` trait plus `LocalThreadStore` and `InMemoryThreadStore`.
+  Session code holds a `LiveThread` handle and never learns whether persistence
+  is files, SQLite or something outside this repository. The store is built
+  once per process by `ThreadStoreBuilder` from
+  [Codex.Persistence.experimental-thread-store]. Optional capabilities (thread
+  sections, projects, attachments, paginated history lists, realtime frames)
+  are advertised by `supports_*` methods; the local store backs them with
+  [Codex.Persistence.StateDb].
+
+must:
+  appends-are-history-only: >
+    `append_items` stores canonical history and never infers metadata from it.
+    `update_thread_metadata` is the only metadata write path, taking a literal
+    patch; deciding what to derive from history belongs above the store, in
+    [Codex.Persistence.ThreadStore.LiveThread].
+  delete-respects-references: >
+    A thread whose rollout is the history base of another paginated thread
+    cannot be deleted; the deletion is rejected rather than breaking the
+    dependent thread.
+  migration-is-recoverable: >
+    Migrating a rollout always leaves either the original legacy file or a
+    recoverable paginated one, never neither.
+
+data:
+  stored-thread:
+    description: What list and read operations return.
+    fields:
+      thread_id: UUIDv7
+      rollout_path: Path to the selected rollout, absent for non-file stores.
+      lineage: forked_from_id, attached_to_thread_id, parent_thread_id.
+      display: preview (from the first real user message), name, title.
+      model: model_provider, model, reasoning_effort.
+      times: created_at, updated_at, recency_at (drives sort order), archived_at.
+  metadata-patch:
+    description: >
+      `ThreadMetadataPatch`: optional fields (name, rollout_path, preview,
+      title, model, reasoning effort, timestamps, source, creator ids) where
+      omitted means unchanged and clearable fields can be set to null.
+
+behavior:
+  create-and-resume: |
+    1. `create_thread` registers a new thread; the rollout file stays deferred
+       until materialized, see [Codex.Persistence.Rollout.record].
+    2. `resume_thread` loads history and reopens the writer. A caller may have
+       read the history earlier; the store reuses that read only if the file's
+       revision (captured before and after reading, under writer ownership) is
+       unchanged, otherwise it reads again.
+    3. `load_history`, `load_latest_model_context` and `read_original_history`
+       serve resume, fork and export without starting a session.
+  live-append: |
+    `LiveThread::append`, called by [Codex.Core.Session] for every item.
+    1. Apply the rollout persistence policy.
+    2. Append canonical items through the store.
+    3. Observe the appended items and derive metadata: the preview and title
+       from the first user message (never a synthetic prompt), updated_at and
+       recency, model and token facts.
+    4. Send the resulting patch through `update_thread_metadata`.
+  list-and-search: |
+    1. `list_threads` pages threads by created_at, updated_at or recency with a
+       cursor, filtered by source, provider, cwd, archive state, section,
+       project and a search term.
+       The local store answers from SQLite; without it, it scans the rollout
+       tree and reads each file's head.
+    2. `search_threads` searches thread content (scoped to the current login
+       for account-scoped history) with progress reporting.
+    3. For paginated threads `read_history_head`, `list_turns`, `list_items`
+       and `list_timeline` page history by ordinal from the projection in
+       [Codex.Persistence.StateDb], so a client can open a huge thread without
+       loading the file.
+  fork: |
+    1. `prepare_fork` reserves the source, materializes it, and locates the
+       cut, see [Codex.Persistence.Rollout.fork-prefix].
+    2. A paginated fork references the source prefix through history_base and
+       starts its own file at the next ordinal; a legacy fork copies the items.
+    3. The fork receives a new thread id; attached forks also record the parent.
+  revert: |
+    For an unloaded paginated thread, `revert_thread` to an earlier turn.
+    1. Create a new immutable rollout file for the same thread id with a new
+       rollout id, whose history_base references the retained prefix of the old
+       file; old files are untouched.
+    2. Switch the thread's rollout-path pointer in SQLite. That pointer is the
+       only mutable step.
+  archive: |
+    1. Take lifecycle locks for the thread (and any threads whose writers must
+       stop), in a stable order.
+    2. Move every rollout file of the thread from `sessions/...` to
+       `archived_sessions/`, keeping file names.
+    3. Mark the thread archived in SQLite. If that fails, move the files back.
+    4. `unarchive_thread` reverses it.
+  delete: |
+    Permanent deletion.
+    1. Under lifecycle and writer locks, reject if the thread is still being
+       written or its rollout is referenced as another thread's history base.
+    2. Run host-owned cleanup (idempotent, so failures can be retried).
+    3. Delete every rollout file; a file that already vanished counts as deleted.
+    4. Delete the thread's SQLite rows last.
+  migrate-to-paginated: |
+    Background at startup when feature `background_paginated_rollout_migration`
+    is on and SQLite is available, or explicitly with
+    `codex migrate-rollouts [--apply] [--thread ID] [--max-mib-per-second N]`
+    (without --apply it only reports eligible threads).
+    1. Find legacy rollouts and take the maintenance lock and the thread's
+       writer lock; busy threads are skipped.
+    2. Canonicalize the file into a staged paginated JSONL file with ordinals.
+    3. Project the staged file into SQLite and verify the projection.
+    4. Atomically publish the staged file over the original, guarded by a
+       durable `.pending` journal so a later run can finish SQLite recovery.
+
+components:
+  LiveThread:
+    description: >
+      The per-thread persistence handle owned by an active session. It owns the
+      metadata-sync helper, applies the persistence policy, appends, flushes,
+      persists (materializes) and shuts the writer down. Core creates or resumes
+      a LiveThread and otherwise stays storage-agnostic. Loaded threads route
+      metadata mutations through their LiveThread; cold threads go directly to
+      the store, both through one entrypoint in [Codex.Core.ThreadManager].
+  LocalThreadStore:
+    description: >
+      History in rollout JSONL files through `RolloutRecorder`, queryable
+      metadata in SQLite when available. Explicit metadata changes are also
+      mirrored into the JSONL files and `session_index.jsonl` so older or
+      SQLite-less readers keep working, which is how
+      [Codex.Persistence.works-without-sqlite] is met. Defaults new threads to
+      paginated history.
+  InMemoryThreadStore:
+    description: >
+      Shared by id within a process; for tests and debugging; legacy history mode.
+
+connects_to:
+  Codex.Persistence.Rollout: Writes and reads thread history through the recorder and rollout readers.
+  Codex.Persistence.StateDb: Upserts and queries thread metadata and the paginated history projection.

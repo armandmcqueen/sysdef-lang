@@ -1,0 +1,103 @@
+component: Codex.Config.Layers
+description: >
+  The ordered stack of config sources (`ConfigLayerStack`). Each layer is a TOML
+  table tagged with a `ConfigLayerSource`; the effective config is a recursive
+  merge of all enabled layers from lowest to highest precedence. Layers that are
+  disabled (an untrusted project) stay in the stack with a `disabled_reason` so
+  UIs can show them, but contribute nothing. Implemented in
+  `codex-config/src/loader`.
+
+must:
+  repo-cannot-redirect-credentials: >
+    Config that comes from repository contents must not choose where the user's
+    credentials are sent or which local commands run. Met by
+    [Codex.Config.Layers.project-denylist] and
+    [Codex.Config.Layers.project-trust].
+
+data:
+  layer-precedence:
+    description: >
+      Fixed precedence per source (`ConfigLayerSource::precedence`); higher wins.
+      Note that the two legacy managed sources sit above session flags, which is
+      how old `managed_config.toml` deployments kept enforcing values before
+      requirements existed.
+    fields:
+      packaged-defaults: -10. Optional defaults file shipped with the package.
+      mdm: >
+        0. macOS managed preferences, domain `com.openai.codex`, key
+        `config_toml_base64`.
+      system: 10. `/etc/codex/config.toml`, or `%ProgramData%\OpenAI\Codex\config.toml`.
+      enterprise-managed: 15. Config fragments from [Codex.Config.CloudBundle].
+      user: 20. `$CODEX_HOME/config.toml`.
+      user-profile: >
+        21. `$CODEX_HOME/<name>.config.toml` when `--profile <name>` selects a
+        profile; holds only overrides on top of the base user file.
+      project: >
+        25. Every `.codex/config.toml` from the project root down to the cwd,
+        nearer directories later (so higher).
+      session-flags: 30. `-c` overrides, feature toggles and per-thread overrides.
+      legacy-managed-file: 40. `/etc/codex/managed_config.toml` (Unix).
+      legacy-managed-mdm: 50. Legacy MDM-delivered managed config.
+  layer-entry:
+    description: One layer in the stack.
+    fields:
+      name: The `ConfigLayerSource`, carrying file path, profile name or bundle id.
+      config: TOML table.
+      version: >
+        SHA-256 fingerprint of the layer's contents; used as the
+        `expectedVersion` token by [Codex.Config.Edits].
+      disabled_reason: Optional. Why the layer is shown but ignored.
+  project-denylist: >
+    Keys stripped from project layers with a warning: `openai_base_url`,
+    `chatgpt_base_url`, `model_provider`, `model_providers`, `notify`,
+    `profile`, `profiles`, `otel`, `responses_api_metadata`,
+    `apps_mcp_product_sku` and the realtime base URLs. A trusted project may
+    still configure its own sandbox, but cannot bind host credentials to a
+    network MITM permission profile or change the inheritance of one.
+  trust-store: >
+    `projects."<path>".trust_level = "trusted" | "untrusted"` in user (or
+    managed) config, keyed by normalized absolute path. Written by
+    [Codex.Config.Edits] when the user answers the TUI trust prompt.
+
+behavior:
+  load-layers: |
+    `load_config_layers_state(fs, codex_home, cwd, cli_overrides, ...)`.
+    1. Read packaged defaults, MDM, system and cloud layers.
+    2. Read the user file. If `--profile` is given, read the profile file as a
+       second user layer; it is an error if the user file still selects or
+       defines the same name in legacy `profile = ...` / `profiles.<name>` form.
+    3. Discover the project root: walk up from cwd until a directory containing
+       one of `project_root_markers` (default `.git`; an empty list disables
+       discovery). Markers come from the non-project layers.
+    4. Collect each `.codex/config.toml` from root to cwd, apply
+       [Codex.Config.Layers.project-trust] and
+       [Codex.Config.Layers.project-denylist], and resolve relative paths
+       against each file's `.codex` folder.
+    5. Build the session-flags layer from `-c` overrides.
+    6. Insert legacy managed layers and any thread-supplied layers by
+       precedence, then validate the enabled layers.
+  project-trust: |
+    1. Look up the project directory (then the git checkout root) in
+       [Codex.Config.Layers.trust-store] using the non-project layers, so a
+       repository cannot vouch for itself.
+    2. Trusted: project layers load normally.
+    3. Untrusted or unknown: project layers load with a `disabled_reason` that
+       tells the user which key to set; project hooks and exec-policy rules are
+       not loaded either.
+  merge: |
+    `merge_toml_values(base, overlay)`: tables merge key by key recursively;
+    any other value (including arrays) replaces wholesale. Special cases keep
+    alternative spellings consistent: key aliases are normalized first; a
+    feature written as `name = true` and as a table `features.name.enabled`
+    merge as one toggle; network domain keys and shell-environment filter keys
+    are normalized before merging; choosing the new or legacy shell-env filter
+    form drops the other.
+  cli-overrides: |
+    `-c key.path=value` (repeatable, also on subcommands).
+    1. Split at the first `=`; parse the right side as TOML, falling back to a
+       literal string.
+    2. Root-level `-c` values are prepended so subcommand-level ones win.
+    3. Dedicated flags (`--model`, `--sandbox`, `--enable`/`--disable`) expand
+       into the same layer. Each override is a dotted-path write into one
+       session-flags table. `-c` is marked deprecated in favor of dedicated flags
+       or `config.toml`.

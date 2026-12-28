@@ -1,0 +1,138 @@
+component: Codex.Safety.Sandbox
+description: >
+  Turns a permission profile into OS-enforced containment for one process
+  launch. The portable part (crate `codex-sandboxing`: `SandboxManager`,
+  selection, command transformation, denial detection) wraps the command for
+  the chosen backend; each backend is a platform mechanism below. The same
+  wrapping is applied wherever the command actually runs, locally or on an
+  exec-server ([Codex.Environments]). Out of scope: deciding whether to
+  sandbox an escalated retry, which is [Codex.Safety.Approvals.attempt-with-escalation].
+
+data:
+  sandbox-type:
+    type: none | macos-seatbelt | linux-seccomp | windows-restricted-token | windows-mxc
+    description: >
+      Metric tags `none`, `seatbelt`, `seccomp`, `windows_sandbox`,
+      `windows_mxc`. Every sandboxed child gets `CODEX_SANDBOX` set (e.g.
+      `seatbelt`), and `CODEX_SANDBOX_NETWORK_DISABLED=1` when network is
+      restricted, so tools and tests can tell they are contained.
+
+behavior:
+  select-sandbox: |
+    1. Each tool states a preference: `forbid`, `require` or `auto`.
+    2. Under `auto`, sandbox only if the profile actually restricts
+       something: a restricted filesystem, restricted network, or managed
+       network requirements. A `disabled` profile with no managed network
+       runs unsandboxed.
+    3. Pick the backend: macOS seatbelt; Linux seccomp (bubblewrap); Windows
+       MXC when selected, else the restricted-token backend if the Windows
+       sandbox is enabled, else none.
+    4. If a sandbox is required but none exists on this host, the escalation
+       paths that depend on one (deny-read retries) are refused rather than
+       run unsandboxed.
+  detect-denial: |
+    Classifies a failed sandboxed run as a sandbox denial, which triggers
+    [Codex.Safety.Approvals.escalate-on-denial]. Heuristic by design: a
+    failure in a shell rc file looks the same as one in the command.
+    1. Exit code 0, or no sandbox: not a denial.
+    2. Output containing "operation not permitted", "permission denied",
+       "read-only file system", "seccomp", "sandbox", "landlock" or "failed
+       to write file": denial.
+    3. Exit codes 2, 126, 127: not a denial (usage or not-found errors).
+    4. On Linux, exit 128+SIGSYS (a seccomp kill): denial.
+    5. A network block reported by [Codex.Safety.NetworkProxy] arrives as a
+       structured policy decision attached to the denial instead.
+
+components:
+  Seatbelt:
+    description: >
+      macOS. Runs `/usr/bin/sandbox-exec -p <policy> -D<KEY>=<path>... --
+      <command>`; only that absolute path is trusted, never `PATH`. The
+      policy is generated per launch: a closed-by-default base derived from
+      Chrome's renderer profile (`deny default`, process fork/exec within
+      the same sandbox, a fixed sysctl and mach-lookup allowlist), plus one
+      `file-read*` / `file-write*` subpath rule per readable and writable
+      root passed as `READABLE_ROOT_n` / `WRITABLE_ROOT_n` parameters, with
+      explicit denials for protected metadata and deny entries. When network
+      is allowed a network policy file is appended; under a managed proxy
+      only outbound to `localhost:<proxy port>` is allowed. Writable roots at
+      or under `CODEX_HOME` do not follow symlinks unless
+      `allow_symlinked_codex_home` is set.
+  Bubblewrap:
+    description: >
+      Linux. Codex re-executes itself as the `codex-linux-sandbox` helper
+      (arg0 dispatch, see [Codex.Cli]), which builds a bubblewrap namespace
+      then installs seccomp in-process. bwrap is the first one on `PATH`
+      outside the cwd, falling back to a bundled `codex-resources/bwrap`
+      with a startup warning; one too old for `--argv0` uses a compatibility
+      re-exec. WSL1 cannot create user namespaces and is rejected. The legacy
+      Landlock path (feature `use_legacy_landlock`, deprecated) is refused
+      for filesystem-restricted profiles.
+    behavior:
+      build-namespace: |
+        1. `--new-session --die-with-parent --unshare-user --unshare-ipc`,
+           `--unshare-pid` with a fresh `/proc`, a minimal `/dev`, and
+           `--unshare-net` unless network is fully enabled.
+        2. `--ro-bind / /` makes everything read-only; each writable root is
+           layered with `--bind root root`; protected metadata under writable
+           roots (`.git`, the resolved `gitdir:` target, `.codex`, ...) is
+           re-bound read-only.
+        3. Overlapping entries are applied in path-specificity order so
+           narrower entries win. Deny-read globs are expanded before launch
+           (`rg --files --hidden --no-ignore --glob`, else an internal walker,
+           bounded by `glob_scan_max_depth`) and each match is masked.
+        4. Inside, set `PR_SET_NO_NEW_PRIVS` and a seccomp filter: restricted
+           network blocks network socket syscalls (the proxy bridge enters
+           through sockets inherited before the filter); filesystem-only restriction still blocks `AF_VSOCK`; every
+           mode blocks `io_uring`, which could bypass socket-family checks.
+        5. Under a managed proxy the namespace has no network; a bridge relays
+           loopback proxy ports in over inherited socketpairs. Optional
+           transparent TCP runs a userspace TCP stack and DNS stub in the
+           namespace (`/dev/net/tun`, synthetic addresses in
+           `198.18.0.0/15`) that forwards each connection to the proxy by
+           original name and port.
+  WindowsSandbox:
+    description: >
+      Windows legacy backends, crate `windows-sandbox-rs`, selected by
+      `windows.sandbox`. `unelevated` launches the command with a
+      write-restricted token whose restricting SIDs are random per-workspace
+      capability SIDs (stored in `CODEX_HOME/cap_sid`) granted write access
+      by ACLs on the writable roots; reads cannot be restricted this way, so
+      deny-read cannot be enforced. `elevated` runs commands as dedicated
+      local users `CodexSandboxOffline` / `CodexSandboxOnline`, with ACLs on
+      roots and persistent WFP firewall filters scoped to the offline
+      account blocking its network; it needs a one-time elevated setup,
+      performed by a helper or the `CodexSandboxService` provisioning
+      service over the named pipe `OpenAI.CodexSandbox`. With the Windows
+      sandbox disabled, workspace-write degrades to read-only and unmatched
+      commands under managed restrictions always prompt.
+  Mxc:
+    description: >
+      Windows ProcessContainer backend (crate `codex-mxc-sandbox`), using the
+      public SDK. Canonical permissions become MXC path grants, with denies
+      and read-only carve-outs kept as separate kernel policy lists; it never
+      falls back to MXC's ACL mode. Selected by `windows.sandbox = "mxc"` or
+      a rollout preference when available; `windows.allow_mxc = false`
+      forbids it; managed `windows.require_mxc = true` makes startup fail if
+      it is not selected. Uses the normal app-server `command/exec` streaming
+      path, including ConPTY.
+  ProcessHardening:
+    description: >
+      Not a sandbox for children: protects the Codex process itself (crate
+      `codex-process-hardening`, run before `main`). Linux and BSD mark the
+      process non-dumpable (no same-user ptrace) and drop `LD_*`
+      variables; macOS denies debugger attach (`PT_DENY_ATTACH`) and drops
+      `DYLD_*`; all set the core-file limit to 0. Windows is a no-op today.
+
+config:
+  windows-sandbox:
+    description: Key `windows.sandbox`; legacy backends also limited by the managed `allowedWindowsSandboxImplementations` requirement.
+    type: elevated | unelevated | mxc
+  allow-symlinked-codex-home:
+    description: macOS only; read from user config at startup.
+    type: boolean
+    default: false
+
+connects_to:
+  Codex.Safety.NetworkProxy: Restricts sandboxed network to the proxy's loopback listeners.
+  Codex.Host: Uses `sandbox-exec`, bubblewrap, seccomp, Windows tokens, ACLs, WFP and ProcessContainer.

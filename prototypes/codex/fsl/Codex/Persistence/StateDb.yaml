@@ -1,0 +1,77 @@
+component: Codex.Persistence.StateDb
+description: >
+  Local SQLite state (crate `codex-state`, entry point `StateRuntime`, opened
+  through `codex_rollout::state_db::init`). It mirrors rollout metadata into
+  queryable tables and also owns a few small stores that have no rollout
+  equivalent. Thread rows and the history projection are derived from rollout
+  files and rebuilt from them when missing, which keeps
+  [Codex.Persistence.rollout-is-canonical] true. Startup failure is a warning,
+  not an error: the handle is simply absent and callers fall back to files.
+  Bundled SQLite must be at least 3.54.0, for its WAL fixes.
+
+data:
+  databases:
+    description: >
+      Separate files, each with its own migration set, so corruption or
+      recovery of one does not affect the others.
+    fields:
+      state_5.sqlite: >
+        The main database. `threads` (id, rollout_path, created, updated and
+        recency timestamps in ms, source, originator, model provider and model,
+        reasoning effort, cwd, title, preview, first user message, name,
+        sandbox and approval mode, tokens used, archived flag and time, git sha,
+        branch and origin, history_mode, section, pinned flag, creator ids,
+        attached parent) with indexes for each listing order; plus
+        thread_dynamic_tools, thread_spawn_edges (sub-agent tree),
+        thread_sections and projects, thread_attachments (at most 100 per
+        thread, 64 KiB payload each), thread_read_state, session_model_ids,
+        remote_control_enrollments, external_agent_config_imports,
+        guardian_review_feedback, backfill_state and rollout_migration_state.
+      thread_history_1.sqlite: >
+        The paginated history projection: thread_turns (turn id, rollout
+        ordinal, status, error, timing, first user and final agent item),
+        thread_items (item id, turn id, ordinal, created_at_ms, item_json),
+        realtime items, and thread_history_projection_state (next byte offset
+        and next ordinal already projected per thread).
+      logs_2.sqlite: >
+        Tracing log entries written in batches by a `tracing` layer through a
+        bounded queue, used for feedback reports. May live in a separate logs
+        directory.
+      queue_1.sqlite: Inputs queued for a thread while a turn runs; at most 100 per thread.
+      goals_1.sqlite: Thread goals and continuation deferrals.
+      memories_1.sqlite and memories_v2_1.sqlite: Stores for [Codex.Core.Memories].
+
+config:
+  sqlite-home:
+    description: >
+      Directory for the databases. Config key `sqlite_home`, overridden by env
+      var `CODEX_SQLITE_HOME` (relative values resolve against the cwd);
+      managed requirements may pin it.
+    default: the Codex home
+
+behavior:
+  open: |
+    At process start.
+    1. Open each database, run its pending migrations.
+    2. If SQLite reports corruption, move that file and its sidecars into
+       `db-backups/` and recreate it; the other databases keep their data. The
+       thread-history database is instead reported unavailable. Users can be
+       notified of the backup.
+    3. Use WAL journaling; on NFS convert to DELETE journal mode under a
+       migration lock, keeping a recoverable WAL backup.
+    4. If the rollout metadata backfill has not completed, one process claims
+       it with a lease and scans `sessions/` and `archived_sessions/`, upserting
+       a threads row per rollout and saving progress so an interrupted backfill
+       resumes. Startup waits up to 30 s for it.
+  reconcile: |
+    When a store reads a thread.
+    1. Apply newly appended rollout items to the thread's row incrementally.
+    2. If the row is missing or stale, scan the rollout file and rebuild it.
+    3. If the file was found by filesystem search instead of the recorded path,
+       repair rollout_path.
+  project-history: |
+    For paginated threads.
+    1. Read the rollout from the recorded next byte offset.
+    2. Turn complete records into turn and item rows keyed by ordinal.
+    3. Record the next byte offset and ordinal in
+       thread_history_projection_state so projection resumes from there.

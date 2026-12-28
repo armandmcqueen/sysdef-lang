@@ -1,0 +1,1906 @@
+{
+ "items": [
+  {
+   "from": {
+    "fqn": "Codex.Cli.Arg0Dispatch.dispatch",
+    "step": "2",
+    "quote": "If argv0's file name is `codex-linux-sandbox`, run the Linux sandbox\n   helper (see [Codex.Safety.Sandbox])"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Sandbox.Bubblewrap.build-namespace",
+    "quote": "`--ro-bind / /` makes everything read-only"
+   },
+   "confidence": "inferred",
+   "why": "The Linux sandbox helper reached through arg0 dispatch is the one that builds the bubblewrap namespace."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Cli.Arg0Dispatch.dispatch",
+    "step": "6",
+    "quote": "call the real main with the helper paths"
+   },
+   "to": {
+    "fqn": "Codex.Cli.Subcommands.run",
+    "quote": "Parse argv. Reject combinations early"
+   },
+   "confidence": "inferred",
+   "why": "Once the process is prepared, the real main parses the command line and dispatches the subcommand."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Cli.Subcommands.run",
+    "step": "3",
+    "quote": "fold root options into an `ExecCli` (`review` is\n   `exec review`) and call the exec entry point"
+   },
+   "to": {
+    "fqn": "Codex.Exec.run-turn",
+    "quote": "Load config with CLI overrides."
+   },
+   "confidence": "inferred",
+   "why": "The exec entry point is the headless run that loads config and drives one turn."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Cli.Subcommands.run",
+    "step": "3",
+    "quote": "(`review` is\n   `exec review`)"
+   },
+   "to": {
+    "fqn": "Codex.Exec.review",
+    "quote": "`codex exec review` or `codex review`, with exactly one target"
+   },
+   "confidence": "inferred",
+   "why": "The review subcommand is handled by exec's review behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Cli.NpmLauncher.launch",
+    "step": "3",
+    "quote": "replace the Node process with\n   the native binary"
+   },
+   "to": {
+    "fqn": "Codex.Cli.Arg0Dispatch.dispatch",
+    "quote": "Strip the resume-token variables"
+   },
+   "confidence": "inferred",
+   "why": "The launched native binary's main is wrapped by arg0 dispatch, which runs first."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Cli.NpmLauncher.launch",
+    "step": "2",
+    "quote": "so `codex update` and the update banner\n   know which command upgrades this install"
+   },
+   "to": {
+    "fqn": "Codex.Cli.Subcommands.update",
+    "quote": "`codex update` maps the detected install method (npm, bun, pnpm, Vite+,\nHomebrew, standalone) to its upgrade command and runs it"
+   },
+   "confidence": "inferred",
+   "why": "The launcher marks which package manager owns the install, and `codex update` uses that to run the matching upgrade command."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.ServerConnection.select-target",
+    "step": "4",
+    "quote": "Embedded mode opens [Codex.Persistence.StateDb] itself"
+   },
+   "to": {
+    "fqn": "Codex.Persistence.StateDb.open",
+    "quote": "Open each database, run its pending migrations."
+   },
+   "confidence": "stated",
+   "why": "Embedded mode opens the state database, which is the StateDb open behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.AppLoop.route-server-event",
+    "step": "2",
+    "quote": "its approval is queued for display"
+   },
+   "to": {
+    "fqn": "Codex.Tui.BottomPane.approval-modal",
+    "quote": "The approval overlay shows the command (highlighted), patch diff"
+   },
+   "confidence": "inferred",
+   "why": "The queued approval is later shown and answered by the approval modal."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.AppLoop.backtrack",
+    "step": "2",
+    "quote": "Enter on a prompt sends `thread/revert` to cut the thread before that turn"
+   },
+   "to": {
+    "fqn": "Codex.Persistence.ThreadStore.revert",
+    "quote": "`revert_thread` to an earlier turn"
+   },
+   "confidence": "inferred",
+   "why": "The thread/revert request is carried out by the thread store's revert."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.ChatWidget.submit",
+    "step": "1",
+    "quote": "Enter on an idle, configured thread sends `turn/start`"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "quote": "`turn/start` validates input"
+   },
+   "confidence": "inferred",
+   "why": "The app-server's turn submission handles the turn/start request."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.ChatWidget.submit",
+    "step": "2",
+    "quote": "Enter while a turn runs sends `turn/steer`"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "quote": "`turn/steer` requires `expectedTurnId` to match the running turn."
+   },
+   "confidence": "inferred",
+   "why": "The app-server's turn submission handles turn/steer."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.ChatWidget.submit",
+    "step": "4",
+    "quote": "A leading `!` makes a shell command run directly via"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.user-shell-command",
+    "quote": "`RunUserShellCommand` (the `!cmd` prefix in the UI)"
+   },
+   "confidence": "inferred",
+   "why": "The session's user-shell-command behavior runs the user's `!` command."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.ChatWidget.submit",
+    "step": "5",
+    "quote": "Esc or Ctrl+C while a turn runs sends `turn/interrupt`"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "quote": "`turn/interrupt` records a pending interrupt and replies only when the target turn reaches a terminal state"
+   },
+   "confidence": "inferred",
+   "why": "The app-server's turn submission processes turn/interrupt."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tui.BottomPane.approval-modal",
+    "step": "3",
+    "quote": "and replied to the server request"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.server-request-routing",
+    "quote": "The first response wins; it is converted to a Core decision"
+   },
+   "confidence": "inferred",
+   "why": "The reply is taken up by the server's request routing and turned into a Core decision."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Exec.run-turn",
+    "step": "3",
+    "quote": "For `exec review` send `review/start` instead (see [Codex.Exec.review])."
+   },
+   "to": {
+    "fqn": "Codex.Exec.review",
+    "quote": "`codex exec review` or `codex review`, with exactly one target"
+   },
+   "confidence": "stated",
+   "why": "A review run is handed to the exec review behavior instead of an ordinary turn."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Exec.run-turn",
+    "step": "4",
+    "quote": "server requests go to [Codex.Exec.server-requests]"
+   },
+   "to": {
+    "fqn": "Codex.Exec.server-requests",
+    "quote": "`mcpServer/elicitation/request` is answered Cancel."
+   },
+   "confidence": "stated",
+   "why": "Server requests arriving during the loop are answered by the server-requests behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Exec.run-turn",
+    "step": "4",
+    "quote": "Notifications for this thread and turn go through the event processor (human or JSONL)"
+   },
+   "to": {
+    "fqn": "Codex.Exec.human-output",
+    "quote": "Without `--json`, a config summary (model, provider, approval, sandbox, reasoning effort) and each item as it completes are printed to stderr"
+   },
+   "confidence": "inferred",
+   "why": "In human mode the event processor's printing is the human-output behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Exec.run-turn",
+    "step": "3",
+    "quote": "Send `turn/start` with the input items, the output schema and any model or effort overrides."
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "quote": "`turn/start` validates input (1 MiB character cap, image URLs, toolOutput exclusive with input)"
+   },
+   "confidence": "inferred",
+   "why": "The app-server's turn-submission behavior handles the turn/start request that exec sends."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Exec.run-turn",
+    "step": "4",
+    "quote": "Ctrl+C sends `turn/interrupt`"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "quote": "`turn/interrupt` records a pending interrupt and replies only when the target turn reaches a terminal state"
+   },
+   "confidence": "inferred",
+   "why": "The interrupt request is handled by the app-server's turn-submission behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Exec.review",
+    "step": "2",
+    "quote": "the review runs as in [Codex.Core.Review] and its findings are the final message."
+   },
+   "to": {
+    "fqn": "Codex.Core.Review.review",
+    "quote": "Resolve the target into a prompt and a user-facing hint"
+   },
+   "confidence": "stated",
+   "why": "The review itself is carried out by Core's review behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Sdk.TypeScript.run",
+    "quote": "Consumes `runStreamed` and returns `{items, finalResponse, usage}`"
+   },
+   "to": {
+    "fqn": "Codex.Sdk.TypeScript.run-streamed",
+    "quote": "Parse each stdout line as JSON and yield it."
+   },
+   "confidence": "stated",
+   "why": "run collects the events that runStreamed produces."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Sdk.TypeScript.run-streamed",
+    "step": "2",
+    "quote": "Build argv: `exec --experimental-json`, the overrides, then"
+   },
+   "to": {
+    "fqn": "Codex.Exec.run-turn",
+    "quote": "Start the app-server client, then send `thread/start`, or `thread/resume`"
+   },
+   "confidence": "inferred",
+   "why": "The spawned `codex exec` process starts or resumes the thread and runs the turn."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Sdk.TypeScript.run-streamed",
+    "step": "2",
+    "quote": "Build argv: `exec --experimental-json`, the overrides, then"
+   },
+   "to": {
+    "fqn": "Codex.Cli.Subcommands.run",
+    "quote": "fold root options into an `ExecCli`"
+   },
+   "confidence": "inferred",
+   "why": "The `exec` argv is parsed and dispatched by the CLI's run behavior to the exec entry point."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Daemon.launch",
+    "step": "5",
+    "quote": "Ensure one updater loop when auto-update is on, the install tracks the stable `latest` channel, and the binary supports it."
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Daemon.update-loop",
+    "quote": "Run the platform installer (`chatgpt.com/codex/install.sh` or\n   `install.ps1`) on the configured cadence while holding the install lock"
+   },
+   "confidence": "inferred",
+   "why": "Launch starts the updater loop, and update-loop describes what that loop does."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Daemon.thread-recovery",
+    "step": "2",
+    "quote": "resumes those threads in the background through the normal cold\n   resume path"
+   },
+   "to": {
+    "fqn": "Codex.Core.ThreadManager.resume-thread",
+    "quote": "Otherwise load the rollout and start a thread with\n   `InitialHistory::Resumed`"
+   },
+   "confidence": "inferred",
+   "why": "The recovered threads are restored by ThreadManager's cold resume."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.thread-listener",
+    "step": "3",
+    "quote": "Approval and input events become server requests\n   ([Codex.AppServer.Processor.server-request-routing])."
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.server-request-routing",
+    "quote": "The request is sent to every connection subscribed to the thread"
+   },
+   "confidence": "stated",
+   "why": "The listener hands approval and input events to server-request routing."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.server-request-routing",
+    "step": "2",
+    "quote": "it is converted to a Core decision (for\n   example `Op::ExecApproval` with a review decision) and submitted."
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.submission-loop",
+    "quote": "approvals resolve the\n    matching pending approval on the active turn"
+   },
+   "confidence": "inferred",
+   "why": "The submitted approval op is handled by the session's submission loop."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.server-request-routing",
+    "step": "4",
+    "quote": "A connection that resumes the thread later is replayed the still\n   pending requests"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.resume-replay",
+    "quote": "then pending server requests, before new live events"
+   },
+   "confidence": "inferred",
+   "why": "Replaying pending requests to a resuming connection is part of resume-replay."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "step": "2",
+    "quote": "It calls Core's start-or-steer: if the thread is idle a new turn starts"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.admit-input",
+    "quote": "The one place that decides start versus steer"
+   },
+   "confidence": "inferred",
+   "why": "Core's start-or-steer decision is made in Session admit-input."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.turn-submission",
+    "step": "5",
+    "quote": "Every new turn first passes turn admission; during a drain it fails\n   with the serverShuttingDown error."
+   },
+   "to": {
+    "fqn": "Codex.Core.ExtensionHost.turn-admission",
+    "quote": "When a turn-input submission would start a new turn, Core asks the\n   registered `TurnStartAdmission` for a permit"
+   },
+   "confidence": "inferred",
+   "why": "Turn admission for new turns is the host gate that Core consults."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.shutdown-drain",
+    "step": "2",
+    "quote": "for a managed daemon, also save the loaded-thread\n       snapshot ([Codex.AppServer.Daemon.thread-recovery])"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Daemon.thread-recovery",
+    "quote": "the server snapshots its loaded root thread ids and\n       interrupted turns to `loaded-threads.json`"
+   },
+   "confidence": "stated",
+   "why": "The drain saves the snapshot as described in thread-recovery."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.shutdown-drain",
+    "step": "3",
+    "quote": "Disconnect all clients, stop acceptors, drain background tasks, shut\n       down threads, flush telemetry."
+   },
+   "to": {
+    "fqn": "Codex.Core.ThreadManager.shutdown-all",
+    "quote": "submit `Shutdown` to every thread\n    in parallel, wait for each to finish up to the timeout"
+   },
+   "confidence": "inferred",
+   "why": "Shutting down all threads is ThreadManager's bounded shutdown."
+  },
+  {
+   "from": {
+    "fqn": "Codex.AppServer.Processor.shutdown-drain",
+    "step": "3",
+    "quote": "Disconnect all clients, stop acceptors"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.connection-close",
+    "quote": "Cancel the session's disconnect token and stop replays to it."
+   },
+   "confidence": "inferred",
+   "why": "Disconnecting clients runs each connection through the connection-close sequence."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Memories.startup",
+    "step": "5",
+    "quote": "Run [Codex.Core.Memories.phase-1], then [Codex.Core.Memories.phase-2]."
+   },
+   "to": {
+    "fqn": "Codex.Core.Memories.phase-1",
+    "quote": "Claim up to max-rollouts-per-startup rollout jobs"
+   },
+   "confidence": "stated",
+   "why": "Startup runs the Phase 1 extraction behavior first."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Memories.startup",
+    "step": "5",
+    "quote": "Run [Codex.Core.Memories.phase-1], then [Codex.Core.Memories.phase-2]."
+   },
+   "to": {
+    "fqn": "Codex.Core.Memories.phase-2",
+    "quote": "Claim the single global Phase 2 job"
+   },
+   "confidence": "stated",
+   "why": "Startup then runs the Phase 2 consolidation behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Memories.phase-2",
+    "step": "5",
+    "quote": "Spawn an internal consolidation agent"
+   },
+   "to": {
+    "fqn": "Codex.Core.ThreadManager.start-thread",
+    "quote": "Spawn a [Codex.Core.Session] with the options and shared services"
+   },
+   "confidence": "inferred",
+   "why": "The consolidation agent is started as an internal thread by the thread manager."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.MultiAgent.spawn",
+    "step": "5",
+    "quote": "Start the thread through [Codex.Core.ThreadManager] with the sub-agent"
+   },
+   "to": {
+    "fqn": "Codex.Core.ThreadManager.start-thread",
+    "quote": "Reserve a `ThreadId` (or use the caller's reserved one)."
+   },
+   "confidence": "stated",
+   "why": "The child thread is created by the thread manager's start-thread behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Realtime.handoff",
+    "step": "2",
+    "quote": "submitted as user input with turn trigger `realtime`"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.admit-input",
+    "quote": "The one place that decides start versus steer"
+   },
+   "confidence": "inferred",
+   "why": "A handoff becomes start-or-steer input, which the session's input admission decides."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Review.review",
+    "step": "4",
+    "quote": "Start a `Review` task on the parent. It spawns the reviewer as a"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.TaskRunner.run-task",
+    "quote": "`spawn_task` first aborts any active task with reason `Replaced`"
+   },
+   "confidence": "inferred",
+   "why": "The review runs as a task started by the task runner."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Review.review",
+    "step": "7",
+    "quote": "Run [Codex.Core.Review.exit-review]."
+   },
+   "to": {
+    "fqn": "Codex.Core.Review.exit-review",
+    "quote": "Record in parent history a user message from the exit template"
+   },
+   "confidence": "stated",
+   "why": "The review finishes by running exit-review."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.initialize",
+    "step": "2",
+    "quote": "Open or create the rollout through [Codex.Persistence.ThreadStore]."
+   },
+   "to": {
+    "fqn": "Codex.Persistence.ThreadStore.create-and-resume",
+    "quote": "`create_thread` registers a new thread"
+   },
+   "confidence": "stated",
+   "why": "Opening or creating the rollout is handled by the thread store."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.initialize",
+    "step": "2",
+    "quote": "resume or fork, rebuild history by"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.reconstruct-history",
+    "quote": "Rebuild model history from rollout items on resume or fork."
+   },
+   "confidence": "stated",
+   "why": "History rebuild on resume or fork is done by reconstruct-history."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.initialize",
+    "step": "4",
+    "quote": "and spawn [Codex.Core.Session.submission-loop]"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.submission-loop",
+    "quote": "A biased `select!` over, in priority order:"
+   },
+   "confidence": "stated",
+   "why": "Initialization ends by starting the submission loop."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.submission-loop",
+    "step": "4",
+    "quote": "`TurnInput` goes to [Codex.Core.Session.admit-input];"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.admit-input",
+    "quote": "The one place that decides start versus steer"
+   },
+   "confidence": "stated",
+   "why": "Turn input submissions are dispatched to admit-input."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.submission-loop",
+    "step": "4",
+    "quote": "`Interrupt` to [Codex.Core.Session.interrupt]"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.interrupt",
+    "quote": "Take the active turn out of the session."
+   },
+   "confidence": "stated",
+   "why": "Interrupt submissions are dispatched to the interrupt behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.submission-loop",
+    "step": "4",
+    "quote": "[Codex.Core.Session.shutdown] and ends the loop"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.shutdown",
+    "quote": "Abort any active turn, stop MCP servers and background processes."
+   },
+   "confidence": "stated",
+   "why": "Shutdown submissions run the session shutdown behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.submission-loop",
+    "step": "4",
+    "quote": "replace any active turn with a new task"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.TaskRunner.run-task",
+    "quote": "`spawn_task` first aborts any active task with reason `Replaced`"
+   },
+   "confidence": "inferred",
+   "why": "Compact and Review replace the active turn through the task runner."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.admit-input",
+    "step": "3",
+    "quote": "regular task with the input, and reply `Started{turn_id}`"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.TaskRunner.run-task",
+    "quote": "then registers the new one as the active turn and emits `TurnStarted`"
+   },
+   "confidence": "inferred",
+   "why": "Registering the regular task is what the task runner does."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Session.TaskRunner.run-task",
+    "step": "4",
+    "quote": "An error that ends the turn as interrupted goes through"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.interrupt",
+    "quote": "Cancel its token"
+   },
+   "confidence": "stated",
+   "why": "Interrupted endings are handled by the interrupt behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.ThreadManager.start-thread",
+    "step": "2",
+    "quote": "session creates or opens its rollout through [Codex.Persistence.ThreadStore]."
+   },
+   "to": {
+    "fqn": "Codex.Persistence.ThreadStore.create-and-resume",
+    "quote": "`create_thread` registers a new thread"
+   },
+   "confidence": "stated",
+   "why": "The rollout is created or opened by the thread store."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.ThreadManager.start-thread",
+    "step": "3",
+    "quote": "The session builds its initial state (see"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.initialize",
+    "quote": "Runs once when the thread is spawned."
+   },
+   "confidence": "stated",
+   "why": "Initial session state is built by Session.initialize."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.ThreadManager.resume-thread",
+    "step": "2",
+    "quote": "the session rebuilds model history by"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.reconstruct-history",
+    "quote": "Rebuild model history from rollout items on resume or fork."
+   },
+   "confidence": "stated",
+   "why": "Cold resume rebuilds history through reconstruct-history."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.ThreadManager.resume-thread",
+    "step": "2",
+    "quote": "Otherwise load the rollout and start a thread with"
+   },
+   "to": {
+    "fqn": "Codex.Core.ThreadManager.start-thread",
+    "quote": "Reserve a `ThreadId` (or use the caller's reserved one)."
+   },
+   "confidence": "inferred",
+   "why": "A cold resume starts a thread through the start-thread path."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.ThreadManager.fork-thread",
+    "step": "3",
+    "quote": "Start a new thread with `InitialHistory::Forked` and record"
+   },
+   "to": {
+    "fqn": "Codex.Core.ThreadManager.start-thread",
+    "quote": "Reserve a `ThreadId` (or use the caller's reserved one)."
+   },
+   "confidence": "inferred",
+   "why": "A fork is started as a new thread through start-thread."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "2",
+    "quote": "If auto-compaction is allowed, run pre-turn compaction (see"
+   },
+   "to": {
+    "fqn": "Codex.Core.Compaction.pre-turn",
+    "quote": "Before a regular turn records its input."
+   },
+   "confidence": "stated",
+   "why": "Pre-turn compaction is carried out by Compaction.pre-turn."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "3",
+    "quote": "Run user-prompt-submit hooks; a hook can block the input."
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Hooks.dispatch",
+    "quote": "Runs whenever one of the events happens."
+   },
+   "confidence": "inferred",
+   "why": "Running hooks for an event is the hooks dispatch behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "4b",
+    "quote": "(see [Codex.Core.Context.prompt-assembly]), and run"
+   },
+   "to": {
+    "fqn": "Codex.Core.Context.prompt-assembly",
+    "quote": "Build the world state for the step"
+   },
+   "confidence": "stated",
+   "why": "The per-step context diff is computed by prompt-assembly."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "4b",
+    "quote": "[Codex.Core.Turn.sample]."
+   },
+   "to": {
+    "fqn": "Codex.Core.Turn.sample",
+    "quote": "One step (`run_sampling_request` / `try_run_sampling_request`)."
+   },
+   "confidence": "stated",
+   "why": "Each loop step runs the sample behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "4d",
+    "quote": "auto-compact limit is reached, run mid-turn compaction and"
+   },
+   "to": {
+    "fqn": "Codex.Core.Compaction.mid-turn",
+    "quote": "After a step that needs a follow-up"
+   },
+   "confidence": "stated",
+   "why": "Mid-turn compaction is done by Compaction.mid-turn."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "4e",
+    "quote": "Otherwise optionally run post-turn compaction and finish."
+   },
+   "to": {
+    "fqn": "Codex.Core.Compaction.post-turn",
+    "quote": "When the turn would otherwise end and post-turn-reached is true and no"
+   },
+   "confidence": "inferred",
+   "why": "Post-turn compaction is the post-turn compaction behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "step": "4e",
+    "quote": "If no follow-up is needed, run Stop hooks."
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Hooks.dispatch",
+    "quote": "Runs whenever one of the events happens."
+   },
+   "confidence": "inferred",
+   "why": "Stop hooks are run by the hooks dispatch behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.sample",
+    "step": "2",
+    "quote": "Stream it through [Codex.Models] on the turn's one client session"
+   },
+   "to": {
+    "fqn": "Codex.Models.ModelClient.stream",
+    "quote": "Called by [Codex.Core.Turn] once per sampling request."
+   },
+   "confidence": "stated",
+   "why": "Streaming the request is done by the model client's stream behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.sample",
+    "step": "3",
+    "quote": "start the tool future immediately"
+   },
+   "to": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "quote": "Runs per call, inside a spawned task owned by the turn."
+   },
+   "confidence": "inferred",
+   "why": "Tool calls are executed by the router's dispatch pipeline."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Turn.sample",
+    "step": "5",
+    "quote": "On a retryable stream error, emit `StreamError`"
+   },
+   "to": {
+    "fqn": "Codex.Models.ModelClient.retry-decision",
+    "quote": "Run by [Codex.Core.Turn] when a stream fails"
+   },
+   "confidence": "inferred",
+   "why": "Stream failure retries are decided by the model client's retry-decision."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Compaction.local-summary",
+    "step": "2",
+    "quote": "retry stream errors"
+   },
+   "to": {
+    "fqn": "Codex.Models.ModelClient.retry-decision",
+    "quote": "Run by [Codex.Core.Turn] when a stream fails"
+   },
+   "confidence": "inferred",
+   "why": "Stream errors during summarization are retried like a normal step's."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Core.Compaction.remote-v2",
+    "step": "2",
+    "quote": "Send it as a normal Responses request"
+   },
+   "to": {
+    "fqn": "Codex.Models.ModelClient.stream",
+    "quote": "Called by [Codex.Core.Turn] once per sampling request."
+   },
+   "confidence": "inferred",
+   "why": "The compaction request goes out through the model client's streaming path."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Models.ModelClient.stream",
+    "step": "1",
+    "quote": "try [Codex.Models.ModelClient.websocket-stream]"
+   },
+   "to": {
+    "fqn": "Codex.Models.ModelClient.websocket-stream",
+    "quote": "The Responses-over-WebSocket transport (`wss://.../responses`)."
+   },
+   "confidence": "stated",
+   "why": "When the provider supports WebSockets, the stream behavior first tries the WebSocket transport behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Models.ModelClient.stream",
+    "step": "3",
+    "quote": "run [Codex.Models.ModelClient.unauthorized-recovery]"
+   },
+   "to": {
+    "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+    "quote": "On HTTP 401 (or a provider-specific auth failure shape)."
+   },
+   "confidence": "stated",
+   "why": "A 401 during streaming is handled by the unauthorized-recovery behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+    "step": "2",
+    "quote": "step through [Codex.Auth.unauthorized-recovery]"
+   },
+   "to": {
+    "fqn": "Codex.Auth.unauthorized-recovery",
+    "quote": "A state machine driven by [Codex.Models.ModelClient.unauthorized-recovery]"
+   },
+   "confidence": "stated",
+   "why": "For non-provider-owned auth, recovery steps through the Auth unit's recovery state machine."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+    "step": "1",
+    "quote": "ask it to recover once"
+   },
+   "to": {
+    "fqn": "Codex.Models.Providers.command-token-refresh",
+    "quote": "On a 401, rerun once and resend before surfacing the error."
+   },
+   "confidence": "inferred",
+   "why": "For command-auth providers, the single recovery attempt is the command rerun on 401."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Auth.ChatgptLogin.device-code-flow",
+    "step": "3",
+    "quote": "Exchange the returned authorization code and PKCE verifier at"
+   },
+   "to": {
+    "fqn": "Codex.Auth.ChatgptLogin.browser-flow",
+    "quote": "verify `state`, exchange the code at"
+   },
+   "confidence": "stated",
+   "why": "The device-code flow finishes its token exchange the same way the browser flow does, and it says so by naming the browser flow."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Auth.unauthorized-recovery",
+    "step": "2",
+    "quote": "Refresh the token from the OAuth authority."
+   },
+   "to": {
+    "fqn": "Codex.Auth.proactive-refresh",
+    "quote": "Refresh is `POST https://auth.openai.com/oauth/token` with"
+   },
+   "confidence": "inferred",
+   "why": "The recovery step refreshes the token, and proactive-refresh is the behavior that describes how that OAuth token refresh is done."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.ApplyPatch.apply",
+    "step": "3",
+    "quote": "ask\n       [Codex.Safety.Approvals] through the patch safety check"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.patch-safety",
+    "quote": "`apply_patch` admission (`assess_patch_safety`)."
+   },
+   "confidence": "stated",
+   "why": "The patch approval decision is made by the Approvals unit's patch safety check."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.ApplyPatch.apply",
+    "step": "5",
+    "quote": "Run the orchestrator."
+   },
+   "to": {
+    "fqn": "Codex.Tools.Orchestrator.run",
+    "quote": "Forbidden returns a rejection. Skip proceeds silently."
+   },
+   "confidence": "stated",
+   "why": "Applying the patch runs through the orchestrator's attempt sequence."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.ApplyPatch.apply",
+    "step": "2",
+    "quote": "read every file\n       an update touches and compute the resulting contents and diffs"
+   },
+   "to": {
+    "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+    "quote": "Each update chunk's context and removed lines are searched for in the\n    current file"
+   },
+   "confidence": "inferred",
+   "why": "Computing updated contents depends on locating each chunk in the file."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.CodeMode.exec",
+    "step": "4",
+    "quote": "dispatches it through [Codex.Tools.Router] and returns the result"
+   },
+   "to": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "quote": "Runs per call, inside a spawned task owned by the turn."
+   },
+   "confidence": "stated",
+   "why": "Nested script tool calls are dispatched by the Router."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Orchestrator.run",
+    "step": "1",
+    "quote": "request approval from the session, which routes to the user, a hook or\n       [Codex.Safety.Guardian]"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "quote": "Runs for every approval request, whatever the tool."
+   },
+   "confidence": "inferred",
+   "why": "Routing approval to a hook, Guardian or the user is the route-request behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Orchestrator.run",
+    "step": "2",
+    "quote": "Otherwise the platform\n       sandbox is used when the permission profile requires one."
+   },
+   "to": {
+    "fqn": "Codex.Safety.Sandbox.select-sandbox",
+    "quote": "Under `auto`, sandbox only if the profile actually restricts\n       something"
+   },
+   "confidence": "inferred",
+   "why": "Choosing a platform sandbox based on the profile is done by select-sandbox."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "step": "4",
+    "quote": "Resolve which environment the call targets"
+   },
+   "to": {
+    "fqn": "Codex.Environments.Selection.target-environment",
+    "quote": "When a tool call names an environment, or not."
+   },
+   "confidence": "inferred",
+   "why": "Resolving a call's target environment is the target-environment behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "step": "5",
+    "quote": "Run PreToolUse hooks ([Codex.Extensibility.Hooks])."
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Hooks.dispatch",
+    "quote": "Runs whenever one of the events happens."
+   },
+   "confidence": "stated",
+   "why": "PreToolUse hooks are selected and run by the Hooks dispatch behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "step": "6",
+    "quote": "have [Codex.Safety.Guardian] review the\n       native call before execution"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Guardian.review",
+    "quote": "Build the review request: the planned action as JSON"
+   },
+   "confidence": "stated",
+   "why": "The native call review is performed by Guardian's review behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "step": "8",
+    "quote": "Shell and patch handlers go through\n       [Codex.Tools.Orchestrator]"
+   },
+   "to": {
+    "fqn": "Codex.Tools.Orchestrator.run",
+    "quote": "Compute the [Codex.Tools.Orchestrator.approval-requirement]"
+   },
+   "confidence": "stated",
+   "why": "Shell and patch handlers run through the orchestrator sequence."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "step": "9",
+    "quote": "then run PostToolUse hooks"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Hooks.dispatch",
+    "quote": "Runs whenever one of the events happens."
+   },
+   "confidence": "inferred",
+   "why": "PostToolUse hooks are run by the Hooks dispatch behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Shell.exec-command",
+    "step": "2",
+    "quote": "hand it to\n       [Codex.Tools.ApplyPatch] and return that result"
+   },
+   "to": {
+    "fqn": "Codex.Tools.ApplyPatch.apply",
+    "quote": "Parse the input; a parse error returns \"apply_patch verification\n       failed: ...\" to the model."
+   },
+   "confidence": "stated",
+   "why": "Intercepted apply_patch commands are applied by ApplyPatch."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Shell.exec-command",
+    "step": "4",
+    "quote": "Run [Codex.Tools.Orchestrator.run] with a runtime"
+   },
+   "to": {
+    "fqn": "Codex.Tools.Orchestrator.run",
+    "quote": "Choose the first attempt's sandbox."
+   },
+   "confidence": "stated",
+   "why": "Each command attempt is run through the orchestrator."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.Shell.exec-command",
+    "step": "1",
+    "quote": "resolve the environment, cwd and shell"
+   },
+   "to": {
+    "fqn": "Codex.Environments.Selection.target-environment",
+    "quote": "When a tool call names an environment, or not."
+   },
+   "confidence": "inferred",
+   "why": "Resolving which environment the command targets is target-environment's job."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.assemble-tools",
+    "step": "1",
+    "quote": "Start from the session's tool policy, intersected with any extension\n       restriction."
+   },
+   "to": {
+    "fqn": "Codex.Core.ExtensionHost.tool-policy",
+    "quote": "It intersects that with the\n       [Codex.Core.ExtensionHost.tool-policy-ceiling]"
+   },
+   "confidence": "inferred",
+   "why": "The intersection of host and extension tool restrictions is done by the ExtensionHost tool-policy behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Tools.assemble-tools",
+    "step": "3",
+    "quote": "with search, MCP tools default to Deferred"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Mcp.exposure",
+    "quote": "Register MCP tools as deferred (found through tool search, absent\n       from the initial list) if the model supports tool search"
+   },
+   "confidence": "inferred",
+   "why": "Deciding MCP tool exposure per turn is the Mcp exposure behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Connectors.tool-policy",
+    "step": "5",
+    "quote": "The approval mode then goes through the MCP approval decision"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Mcp.tool-call",
+    "quote": "Decide whether approval is needed."
+   },
+   "confidence": "stated",
+   "why": "The connector's approval mode is resolved by the MCP tool-call approval decision, which the step references."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Connectors.tool-policy",
+    "step": "5",
+    "quote": "A reviewer set on the app can send prompts to [Codex.Safety.Guardian]."
+   },
+   "to": {
+    "fqn": "Codex.Safety.Guardian.review",
+    "quote": "Applies when the approval policy is `on-request` or `granular` and `approvals_reviewer = auto_review`"
+   },
+   "confidence": "stated",
+   "why": "An app-level reviewer sends approval prompts to Guardian's review behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Hooks.effects",
+    "step": "5",
+    "quote": "The reason becomes a continuation prompt and the turn goes on"
+   },
+   "to": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "quote": "A Stop hook may block the stop with a continuation prompt: record it and loop again"
+   },
+   "confidence": "stated",
+   "why": "A blocking Stop hook's reason is carried on by the turn loop as a continuation prompt."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Mcp.startup",
+    "step": "2",
+    "quote": "When requirements list `mcp_servers`, every server whose identity does not match is disabled"
+   },
+   "to": {
+    "fqn": "Codex.Config.Requirements.violations-fall-back",
+    "quote": "MCP servers not on the allowlist are dropped"
+   },
+   "confidence": "stated",
+   "why": "The requirements step names the requirements unit, whose fall-back behavior drops non-allowlisted servers."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Mcp.exposure",
+    "step": "2",
+    "quote": "Register `codex_apps` tools only if the connector policy enables them"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Connectors.tool-policy",
+    "quote": "Runs for each `codex_apps` tool when the turn's tools are built"
+   },
+   "confidence": "stated",
+   "why": "Whether codex_apps tools are exposed is decided by the connector tool policy."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Mcp.tool-call",
+    "step": "3",
+    "quote": "Otherwise send the request through [Codex.Safety.Approvals], which may route it to [Codex.Safety.Guardian]."
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "quote": "Runs for every approval request, whatever the tool."
+   },
+   "confidence": "stated",
+   "why": "Approval requests for MCP calls are routed by the Approvals route-request behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Mcp.tool-call",
+    "step": "4",
+    "quote": "Add the `_meta` entries described in [Codex.Extensibility.Mcp.sandbox-state]"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Mcp.sandbox-state",
+    "quote": "On every tool call, Codex puts the issuing turn's sandbox policy in `_meta[\"codex/sandbox-state\"]`"
+   },
+   "confidence": "stated",
+   "why": "The sandbox-state behavior defines the _meta entries added to the call."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Plugins.install",
+    "step": "3",
+    "quote": "notify open threads, which refresh their MCP servers, skills and hooks"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Mcp.refresh",
+    "quote": "by a change in effective plugins"
+   },
+   "confidence": "stated",
+   "why": "After install, open threads refresh their MCP servers through the referenced MCP refresh behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Extensibility.Plugins.sync",
+    "step": "3",
+    "quote": "Publish any change in the effective plugin set to open threads."
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Mcp.refresh",
+    "quote": "by a change in effective plugins"
+   },
+   "confidence": "inferred",
+   "why": "A published change in effective plugins triggers MCP refresh in open threads."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.human-checkpoint",
+    "step": "2",
+    "quote": "App-server only sends it to clients that initialised with"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.server-request-routing",
+    "quote": "human-approval requests only to connections that declared"
+   },
+   "confidence": "inferred",
+   "why": "The app-server's server-request routing is what delivers human checkpoints only to capable clients."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "4",
+    "quote": "needs-approval with the proposal from"
+   },
+   "to": {
+    "fqn": "Codex.Safety.ExecPolicy.propose-amendment",
+    "quote": "Decides whether an approval prompt offers"
+   },
+   "confidence": "stated",
+   "why": "The amendment proposal attached to needs-approval comes from propose-amendment."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "2",
+    "quote": "Run `PermissionRequest` hooks ([Codex.Extensibility.Hooks])"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Hooks.dispatch",
+    "quote": "Runs whenever one of the events happens."
+   },
+   "confidence": "stated",
+   "why": "Hook dispatch is what runs the PermissionRequest hooks."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "3",
+    "quote": "offer to [Codex.Safety.Guardian.review] when the policy is on-request"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Guardian.review",
+    "quote": "Entered from [Codex.Safety.Approvals.route-request]."
+   },
+   "confidence": "stated",
+   "why": "Automatic review of the request is done by Guardian's review behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "4",
+    "quote": "app-server maps it"
+   },
+   "to": {
+    "fqn": "Codex.AppServer.Processor.thread-listener",
+    "quote": "Approval and input events become server requests"
+   },
+   "confidence": "inferred",
+   "why": "The thread listener turns the approval event into a client server request."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "7",
+    "quote": "`approved_execpolicy_amendment` and network amendments are persisted by"
+   },
+   "to": {
+    "fqn": "Codex.Safety.ExecPolicy.persist-amendment",
+    "quote": "On a `ReviewDecision::ApprovedExecpolicyAmendment`:"
+   },
+   "confidence": "stated",
+   "why": "Approved amendments are written by persist-amendment."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "1",
+    "quote": "anything else runs"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "quote": "Runs for every approval request, whatever the tool."
+   },
+   "confidence": "stated",
+   "why": "A requirement that needs approval is routed by route-request."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "3",
+    "quote": "Run the attempt via [Codex.Safety.Sandbox.select-sandbox]"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Sandbox.select-sandbox",
+    "quote": "Pick the backend: macOS seatbelt"
+   },
+   "confidence": "stated",
+   "why": "The attempt runs under the sandbox chosen by select-sandbox."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "3",
+    "quote": "network approval scope from [Codex.Safety.NetworkProxy.network-approval]"
+   },
+   "to": {
+    "fqn": "Codex.Safety.NetworkProxy.network-approval",
+    "quote": "How an allowlist miss becomes a question instead of a failure."
+   },
+   "confidence": "stated",
+   "why": "Network approvals during the attempt are handled by network-approval."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "4",
+    "quote": "A sandbox denial continues"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "quote": "Retry once, unsandboxed"
+   },
+   "confidence": "stated",
+   "why": "After a sandbox denial, escalate-on-denial decides whether and how to retry."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "step": "3",
+    "quote": "Ask again with a retry reason"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "quote": "Runs for every approval request, whatever the tool."
+   },
+   "confidence": "inferred",
+   "why": "Asking again for the escalated retry is an approval request routed by route-request."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.ExecPolicy.evaluate",
+    "step": "3",
+    "quote": "match from [Codex.Safety.ExecPolicy.unmatched-fallback]"
+   },
+   "to": {
+    "fqn": "Codex.Safety.ExecPolicy.unmatched-fallback",
+    "quote": "Verdict for a command no rule matched."
+   },
+   "confidence": "stated",
+   "why": "Unmatched commands get their verdict from unmatched-fallback."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Guardian.circuit-breaker",
+    "step": "2",
+    "quote": "On reaching a limit, warn and interrupt the turn"
+   },
+   "to": {
+    "fqn": "Codex.Core.Session.interrupt",
+    "quote": "Take the active turn out of the session."
+   },
+   "confidence": "inferred",
+   "why": "Interrupting the turn is carried out by the session's interrupt behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+    "step": "4",
+    "quote": "the only outcome the policy decider"
+   },
+   "to": {
+    "fqn": "Codex.Safety.NetworkProxy.network-approval",
+    "quote": "How an allowlist miss becomes a question instead of a failure."
+   },
+   "confidence": "stated",
+   "why": "An allowlist miss is handed to network-approval to become a question."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.NetworkProxy.network-approval",
+    "step": "5",
+    "quote": "send it through [Codex.Safety.Approvals.route-request]"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "quote": "Runs for every approval request, whatever the tool."
+   },
+   "confidence": "stated",
+   "why": "The network_access approval is routed by route-request."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.NetworkProxy.network-approval",
+    "step": "6",
+    "quote": "persists a `network_rule` via"
+   },
+   "to": {
+    "fqn": "Codex.Safety.ExecPolicy.persist-amendment",
+    "quote": "On a `ReviewDecision::ApprovedExecpolicyAmendment`:"
+   },
+   "confidence": "stated",
+   "why": "Network policy amendments are written by persist-amendment."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.NetworkProxy.network-approval",
+    "step": "7",
+    "quote": "the orchestrator offers a network"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "quote": "Retry once, unsandboxed"
+   },
+   "confidence": "stated",
+   "why": "The network retry after a block is performed by escalate-on-denial."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Permissions.request-permissions",
+    "step": "2",
+    "quote": "Otherwise offer the request to [Codex.Safety.Guardian]"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Guardian.review",
+    "quote": "Otherwise return \"no decision\" and the person is asked."
+   },
+   "confidence": "stated",
+   "why": "Guardian's review judges the request or declines so the person is asked."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.Sandbox.select-sandbox",
+    "step": "3",
+    "quote": "Linux seccomp (bubblewrap)"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Sandbox.Bubblewrap.build-namespace",
+    "quote": "Inside, set `PR_SET_NO_NEW_PRIVS` and a seccomp filter"
+   },
+   "confidence": "inferred",
+   "why": "On Linux the chosen backend's containment is built by Bubblewrap's build-namespace."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "2",
+    "quote": "Evaluate the commands against the merged rule set of"
+   },
+   "to": {
+    "fqn": "Codex.Safety.ExecPolicy.evaluate",
+    "quote": "Collect every matching rule"
+   },
+   "confidence": "stated",
+   "why": "Rule evaluation is done by ExecPolicy's evaluate behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "2",
+    "quote": "Unmatched commands get a heuristic verdict"
+   },
+   "to": {
+    "fqn": "Codex.Safety.ExecPolicy.unmatched-fallback",
+    "quote": "Verdict for a command no rule matched."
+   },
+   "confidence": "stated",
+   "why": "Heuristic verdicts come from unmatched-fallback."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "3",
+    "quote": "Map the verdict to an approval requirement under the approval policy"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "quote": "Turns an execpolicy decision into an"
+   },
+   "confidence": "stated",
+   "why": "requirement-mapping converts the verdict into an approval requirement."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "4",
+    "quote": "If approval is needed, route it ([Codex.Safety.Approvals.route-request])"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "quote": "Runs for every approval request, whatever the tool."
+   },
+   "confidence": "stated",
+   "why": "Approval requests are routed by route-request."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "5",
+    "quote": "Run the first attempt under the sandbox chosen by"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Sandbox.select-sandbox",
+    "quote": "Pick the backend: macOS seatbelt"
+   },
+   "confidence": "stated",
+   "why": "select-sandbox chooses the sandbox for the first attempt."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "5",
+    "quote": "with network routed through [Codex.Safety.NetworkProxy] when"
+   },
+   "to": {
+    "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+    "quote": "For each HTTP request, HTTPS `CONNECT`, or SOCKS5 TCP/UDP target."
+   },
+   "confidence": "stated",
+   "why": "The proxy's per-request evaluation polices the routed network traffic."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Safety.decide-command",
+    "step": "6",
+    "quote": "If the attempt fails and looks like a sandbox denial, run"
+   },
+   "to": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "quote": "Retry once, unsandboxed"
+   },
+   "confidence": "stated",
+   "why": "Handling a sandbox denial is done by escalate-on-denial."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Persistence.ThreadStore.create-and-resume",
+    "step": "1",
+    "quote": "the rollout file stays deferred\n       until materialized, see [Codex.Persistence.Rollout.record]"
+   },
+   "to": {
+    "fqn": "Codex.Persistence.Rollout.record",
+    "quote": "For a new thread, buffer in memory and do not create the file until the\n       thread is materialized"
+   },
+   "confidence": "stated",
+   "why": "Deferring the rollout file until materialization is handled by the recorder's record behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Persistence.ThreadStore.fork",
+    "step": "1",
+    "quote": "`prepare_fork` reserves the source, materializes it, and locates the\n       cut, see [Codex.Persistence.Rollout.fork-prefix]"
+   },
+   "to": {
+    "fqn": "Codex.Persistence.Rollout.fork-prefix",
+    "quote": "Cut before boundary n, or, if n is out of range, drop only the unfinished\n       last turn."
+   },
+   "confidence": "stated",
+   "why": "Locating the fork cut is done by the rollout fork-prefix behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Persistence.ThreadStore.live-append",
+    "step": "1",
+    "quote": "Apply the rollout persistence policy."
+   },
+   "to": {
+    "fqn": "Codex.Persistence.Rollout.record",
+    "quote": "Filter it through the persistence policy"
+   },
+   "confidence": "inferred",
+   "why": "The rollout persistence policy is applied by the rollout record behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Persistence.ThreadStore.migrate-to-paginated",
+    "step": "3",
+    "quote": "Project the staged file into SQLite and verify the projection."
+   },
+   "to": {
+    "fqn": "Codex.Persistence.StateDb.project-history",
+    "quote": "Turn complete records into turn and item rows keyed by ordinal."
+   },
+   "confidence": "inferred",
+   "why": "Projecting a paginated rollout into SQLite is the work of the StateDb history projection."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.Features.resolve-features",
+    "step": "5",
+    "quote": "Wrap in `ManagedFeatures`: [Codex.Config.Features.pinning]."
+   },
+   "to": {
+    "fqn": "Codex.Config.Features.pinning",
+    "quote": "How feature requirements are enforced."
+   },
+   "confidence": "stated",
+   "why": "The last step of feature resolution applies the requirement pins, which the pinning behavior defines."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.Layers.load-layers",
+    "step": "4",
+    "quote": "apply [Codex.Config.Layers.project-trust] and [Codex.Config.Layers.project-denylist]"
+   },
+   "to": {
+    "fqn": "Codex.Config.Layers.project-trust",
+    "quote": "Untrusted or unknown: project layers load with a `disabled_reason`"
+   },
+   "confidence": "stated",
+   "why": "Loading project layers relies on the project-trust behavior to decide whether they are enabled."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.Layers.load-layers",
+    "step": "5",
+    "quote": "Build the session-flags layer from `-c` overrides."
+   },
+   "to": {
+    "fqn": "Codex.Config.Layers.cli-overrides",
+    "quote": "Each override is a dotted-path write into one session-flags table."
+   },
+   "confidence": "inferred",
+   "why": "The cli-overrides behavior describes how `-c` overrides become the session-flags layer."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.Requirements.compose-requirements",
+    "step": "2",
+    "quote": "Merge ordinary fields low to high with the same TOML merge as config"
+   },
+   "to": {
+    "fqn": "Codex.Config.Layers.merge",
+    "quote": "`merge_toml_values(base, overlay)`: tables merge key by key recursively"
+   },
+   "confidence": "inferred",
+   "why": "Requirements reuse the config TOML merge, which the Layers merge behavior defines."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.Requirements.violations-fall-back",
+    "step": "3",
+    "quote": "MCP servers not on the allowlist are dropped"
+   },
+   "to": {
+    "fqn": "Codex.Extensibility.Mcp.startup",
+    "quote": "When requirements list `mcp_servers`, every server whose identity does not match is disabled"
+   },
+   "confidence": "inferred",
+   "why": "MCP startup is the behavior that disables servers missing from the requirements allowlist."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.build-config",
+    "step": "2",
+    "quote": "Load requirements: [Codex.Config.Requirements.compose-requirements]."
+   },
+   "to": {
+    "fqn": "Codex.Config.Requirements.compose-requirements",
+    "quote": "Load each source as a requirements layer"
+   },
+   "confidence": "stated",
+   "why": "Building config loads requirements through the compose-requirements behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.build-config",
+    "step": "3",
+    "quote": "Load config layers: [Codex.Config.Layers.load-layers]; project layers are"
+   },
+   "to": {
+    "fqn": "Codex.Config.Layers.load-layers",
+    "quote": "`load_config_layers_state(fs, codex_home, cwd, cli_overrides, ...)`."
+   },
+   "confidence": "stated",
+   "why": "Building config loads the config layer stack through load-layers."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.build-config",
+    "step": "4",
+    "quote": "Merge enabled layers low to high into one TOML value."
+   },
+   "to": {
+    "fqn": "Codex.Config.Layers.merge",
+    "quote": "tables merge key by key recursively; any other value (including arrays) replaces wholesale."
+   },
+   "confidence": "inferred",
+   "why": "Merging the layers is the job of the Layers merge behavior."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.build-config",
+    "step": "5",
+    "quote": "apply constrained fields: [Codex.Config.Requirements.violations-fall-back]."
+   },
+   "to": {
+    "fqn": "Codex.Config.Requirements.violations-fall-back",
+    "quote": "Exact fields: the requirement value overwrites the configured one;"
+   },
+   "confidence": "stated",
+   "why": "Applying requirements to the merged config is done by violations-fall-back."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.build-config",
+    "step": "6",
+    "quote": "Resolve features: [Codex.Config.Features.resolve-features]."
+   },
+   "to": {
+    "fqn": "Codex.Config.Features.resolve-features",
+    "quote": "Start from every spec's `default_enabled`."
+   },
+   "confidence": "stated",
+   "why": "Feature resolution during config building is done by resolve-features."
+  },
+  {
+   "from": {
+    "fqn": "Codex.Config.runtime-refresh",
+    "step": "1",
+    "quote": "Rebuild a candidate `Config` from disk."
+   },
+   "to": {
+    "fqn": "Codex.Config.build-config",
+    "quote": "Runs at process start and for each new thread (with that thread's cwd)."
+   },
+   "confidence": "inferred",
+   "why": "Building a Config from disk is the job of the build-config behavior."
+  }
+ ],
+ "route": [
+  {
+   "fqn": "Codex.Tui.ChatWidget.submit",
+   "stage": "Client sends turn start",
+   "quote": "Enter on an idle, configured thread sends `turn/start` with the"
+  },
+  {
+   "fqn": "Codex.AppServer.Processor.turn-submission",
+   "stage": "Server submits turn to Core",
+   "quote": "It calls Core's start-or-steer: if the thread is idle a new turn starts"
+  },
+  {
+   "fqn": "Codex.Core.Session.admit-input",
+   "stage": "Session admits the input",
+   "quote": "The one place that decides start versus steer"
+  },
+  {
+   "fqn": "Codex.Core.Session.TaskRunner.run-task",
+   "stage": "Turn task starts",
+   "quote": "registers the new one as the active turn and emits `TurnStarted`"
+  },
+  {
+   "fqn": "Codex.Core.Turn.turn-loop",
+   "stage": "Agent turn loop runs",
+   "quote": "Decide `needs_follow_up` = model needs follow-up OR input is queued."
+  },
+  {
+   "fqn": "Codex.Core.Context.prompt-assembly",
+   "stage": "Prompt context is assembled",
+   "quote": "append only the changed fragments"
+  },
+  {
+   "fqn": "Codex.Core.Turn.sample",
+   "stage": "One model sampling step",
+   "quote": "Stream it through [Codex.Models] on the turn's one client session"
+  },
+  {
+   "fqn": "Codex.Models.ModelClient.stream",
+   "stage": "Responses request is streamed",
+   "quote": "Called by [Codex.Core.Turn] once per sampling request."
+  },
+  {
+   "fqn": "Codex.Tools.Router.dispatch",
+   "stage": "Tool call is dispatched",
+   "quote": "Runs per call, inside a spawned task owned by the turn."
+  },
+  {
+   "fqn": "Codex.Tools.Shell.exec-command",
+   "stage": "Shell command tool runs",
+   "quote": "Collect output until the process exits or yield_time_ms passes."
+  },
+  {
+   "fqn": "Codex.Safety.ExecPolicy.evaluate",
+   "stage": "Command rules are evaluated",
+   "quote": "Effective decision is the maximum."
+  },
+  {
+   "fqn": "Codex.Tools.Orchestrator.run",
+   "stage": "Approve then attempt sequence",
+   "quote": "Choose the first attempt's sandbox."
+  },
+  {
+   "fqn": "Codex.Safety.Approvals.route-request",
+   "stage": "Approval request is routed",
+   "quote": "Runs for every approval request, whatever the tool."
+  },
+  {
+   "fqn": "Codex.AppServer.Processor.server-request-routing",
+   "stage": "Client answers approval",
+   "quote": "The first response wins"
+  },
+  {
+   "fqn": "Codex.Safety.Sandbox.select-sandbox",
+   "stage": "Sandbox backend is chosen",
+   "quote": "Pick the backend: macOS seatbelt"
+  },
+  {
+   "fqn": "Codex.Persistence.ThreadStore.live-append",
+   "stage": "Items appended to store",
+   "quote": "Append canonical items through the store."
+  },
+  {
+   "fqn": "Codex.Persistence.Rollout.record",
+   "stage": "Rollout file is written",
+   "quote": "Queue it to the recorder's background writer task."
+  },
+  {
+   "fqn": "Codex.AppServer.Processor.thread-listener",
+   "stage": "Items stream to client",
+   "quote": "item started/completed to `item/started` and `item/completed`"
+  }
+ ],
+ "meta": {
+  "task": "continuations",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "built_at": "2026-12-12T07:42:12Z",
+  "source_hash": "1f63c74bb5741265",
+  "kept": 138,
+  "dropped": 0,
+  "citations_dropped": 2,
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 2608320,
+   "input_tokens": 11037,
+   "output_tokens": 57303
+  },
+  "seconds": 115
+ }
+}

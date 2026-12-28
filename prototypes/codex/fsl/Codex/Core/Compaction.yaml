@@ -1,0 +1,153 @@
+component: Codex.Core.Compaction
+description: |
+  Keeps a thread inside the model's context window by replacing old history
+  with a shorter equivalent (compact*.rs, tasks/compact.rs,
+  session/context_window.rs, session/async_compaction.rs). The rollout is
+  never rewritten: compaction appends a `Compacted` rollout item carrying the
+  summary and the full replacement history, which is also where replay
+  starts on resume.
+
+  Three implementations, chosen per turn:
+  - remote (V2): used when the model provider advertises
+    `RemoteCompactionSupport::V2` (the OpenAI Responses backend). The server
+    produces an opaque, encrypted `compaction` item.
+  - local: any other provider. The model itself is asked to write a summary
+    with a fixed prompt.
+  - token-budget reset: when feature `token_budget` (under development) is
+    on. No summary at all; a fresh context window is installed.
+  All three emit the same lifecycle: a `ContextCompaction` turn item
+  (started/completed), PreCompact and PostCompact hooks (which may stop the
+  turn), and a recomputed token count.
+
+must:
+  compaction-is-a-checkpoint: >
+    After compaction the model-visible history is exactly the installed
+    replacement history plus fresh initial context; resume reproduces it from
+    the `Compacted` rollout item without re-running compaction.
+  no-compaction-loop: >
+    A failed or ineffective compaction ends the turn with an error rather
+    than compacting again in a loop; mid-turn compaction for an exhausted
+    review budget is tried at most once per step.
+
+data:
+  thresholds:
+    description: >
+      Computed by `context_window_token_status` from
+      [Codex.Core.Context.ContextManager.estimate-usage].
+    fields:
+      usable-window: >
+        context_window x `effective_context_window_percent` / 100 (catalog
+        value, default 95), the hard cap.
+      auto-compact-limit: >
+        min(`model_auto_compact_token_limit` from catalog or config,
+        90 percent of the context window). With scope `total` it is compared
+        to all context tokens; with scope `body_after_prefix` only to tokens
+        added after the window's carried prefix.
+      token-limit-reached: >
+        Scoped tokens are at or above the auto-compact limit (plus the token
+        budget fallback buffer, if configured), or total tokens reached the
+        usable window.
+      post-turn-reached: >
+        Only when `model_post_turn_compact_threshold_percent` is above 0:
+        total tokens at or above that percent of the usable window.
+  replacement-history:
+    description: What a compaction installs as the new history.
+    fields:
+      retained-user-messages: >
+        Local: the most recent real user messages, newest first, up to
+        20000 tokens (`COMPACT_USER_MESSAGE_MAX_TOKENS`), truncating the last
+        one that does not fit. Remote: user, pinned and opted-in client items
+        within a 64000-token budget (`RETAINED_MESSAGE_TOKEN_BUDGET`); pending
+        inter-agent mail is kept, agent messages capped at 10000 tokens.
+      pinned-items: >
+        Items whose metadata marks them always retained, plus client-authored
+        developer messages or tool outputs when features
+        `retain_client_developer_messages` / `retain_client_tool_outputs` are on.
+      summary: >
+        Local: a user message `SUMMARY_PREFIX` + newline + the model's summary
+        (prefix: "Another language model started to solve this problem and
+        produced a summary of its thinking process..."), or "(no summary
+        available)". Remote: the server's `compaction` item.
+      initial-context: >
+        The full initial context re-rendered for the new window (see
+        [Codex.Core.Context.prompt-assembly]); the world-state baseline is reset.
+
+behavior:
+  pre-turn: |
+    Before a regular turn records its input.
+    1. If the previous turn ran on a different model and either the
+       compaction-compatibility hash (`comp_hash`) changed or the new model has
+       a smaller context window, compact using the previous model.
+    2. If token-limit-reached, or a background candidate is ready, compact.
+  mid-turn: |
+    After a step that needs a follow-up (tool outputs or queued input), if
+    token-limit-reached or a background candidate is ready, compact, then
+    continue the turn with the next step. The model continues from the
+    summary plus the retained recent items.
+  post-turn: |
+    When the turn would otherwise end and post-turn-reached is true and no
+    input is queued, compact so the next turn starts small. A failure here is
+    logged and the completed answer is kept.
+  manual: |
+    `Op::Compact` (the `/compact` command). Aborts any active turn (reason
+    `Replaced`), then runs `CompactTask` as its own turn. The turn cannot be
+    steered.
+  local-summary: |
+    1. Clone history and append a user message with `compact_prompt` (config)
+       or the built-in prompt: "You are performing a CONTEXT CHECKPOINT
+       COMPACTION. Create a handoff summary for another LLM that will resume
+       the task." followed by what to include (progress and decisions,
+       constraints and preferences, remaining steps, critical data).
+    2. Sample with the same base instructions and no tools. If the request
+       exceeds the window, drop the oldest history item and retry (trimming
+       from the front keeps the cache-friendly prefix); retry stream errors
+       like a normal step.
+    3. Build the replacement history from the last assistant message, install
+       it, and record a `Compacted` item.
+  remote-v2: |
+    1. Build the prompt from history (with function-call history trimmed to
+       fit the window) and append a `compaction_trigger` input item.
+    2. Send it as a normal Responses request; the stream must contain
+       exactly one `compaction` output item, otherwise it fails.
+    3. Retain items per [Codex.Core.Compaction.replacement-history], insert
+       the compaction item, install, and record. When this was a
+       previous-model compaction (see [Codex.Core.Compaction.pre-turn]) and it
+       failed for a non-terminal reason, retry once with the current model.
+  background: |
+    Feature `async_compaction` (under development, remote V2 only). When
+    total tokens cross `model_async_compact_threshold_percent` (default 65)
+    of the context window, but before the foreground limit is reached, a speculative compaction request starts in the
+    background against a snapshot of history. At the next compaction point
+    the ready result is adopted if history has not diverged incompatibly;
+    otherwise it is discarded (its usage is still charged) and compaction
+    runs in the foreground.
+  token-budget-reset: |
+    Feature `token_budget`. Runs the compact hooks and lifecycle, then
+    installs a new context window (initial context, pinned items) with no
+    summary. The model is expected to have saved what it needs (for example
+    to notes) beforehand.
+
+config:
+  model-auto-compact-token-limit:
+    description: Token count that triggers auto-compaction; overrides the catalog value.
+    type: integer
+  model-auto-compact-token-limit-scope:
+    type: total | body_after_prefix
+    default: total
+  model-post-turn-compact-threshold-percent:
+    description: Percent of the usable window that triggers compaction after a turn; 0 disables.
+    type: integer 0-100
+    default: 0
+  compact-prompt:
+    description: Replaces the built-in local summarization prompt.
+    type: string
+  model-async-compact-threshold-percent:
+    description: Set under `features.async_compaction`.
+    type: integer 1-100
+    default: 65
+
+connects_to:
+  Codex.Models: Sends the summary or compaction-trigger request through the turn's client session.
+  Codex.Core.Context: Replaces the history and resets the world-state baseline.
+  Codex.Persistence.Rollout: Appends the `Compacted` item with the replacement history.
+  Codex.Extensibility.Hooks: Runs PreCompact and PostCompact hooks with trigger manual or auto.

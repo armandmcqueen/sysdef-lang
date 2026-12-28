@@ -1,0 +1,130 @@
+component: Codex.Safety.Permissions
+description: >
+  The model of what a running command may touch. The canonical runtime value
+  is a permission profile (filesystem policy plus network policy), carried on
+  the session, each turn, and each command. Profiles are compiled from config
+  (named profiles or the legacy `sandbox_mode`), constrained by
+  [Codex.Config.Requirements], and enforced by [Codex.Safety.Sandbox]. Types
+  live in crate `codex-protocol` (`PermissionProfile`, `permissions.rs`);
+  compilation lives in `codex-config` and `core/src/config/permissions.rs`.
+
+data:
+  permission-profile:
+    description: >
+      Canonical active permissions. Clients also receive an
+      `ActivePermissionProfile { id, extends }` sidecar purely for display; the
+      runtime honours only the compiled value.
+    type: managed | disabled | external
+    fields:
+      managed: >
+        Codex builds the sandbox. Carries a filesystem policy
+        ([Codex.Safety.Permissions.filesystem-policy]) and a network policy
+        (`restricted` default, or `enabled`).
+      disabled: No outer sandbox at all (`danger-full-access`).
+      external: >
+        Filesystem isolation is someone else's job (the caller already runs
+        Codex inside a container); only the network policy is carried.
+  filesystem-policy:
+    description: >
+      An ordered set of entries over paths. Resolution for a path: the most
+      specific matching entry wins; among equally specific entries the
+      conflict order is deny > write > read. Narrower entries may reopen a
+      broader parent (e.g. `/repo` write, `/repo/a` deny, `/repo/a/b` write).
+    fields:
+      kind: restricted | unrestricted | external-sandbox
+      entries:
+        description: List of entries.
+        fields:
+          path: >
+            An absolute path, a glob pattern, or a special path:
+            `:root`, `:minimal` (a small platform read set), `:project_roots`
+            (alias `current_working_directory`, optional `subpath`; resolved to
+            the turn's workspace roots at admission), `:tmpdir` (`$TMPDIR`),
+            `:slash_tmp` (`/tmp`). Unknown special tokens are kept and ignored
+            with a warning so config from a newer Codex still loads.
+          access: read | write | deny (`none` is a legacy alias of deny)
+          missing_path_behavior: Optional `skip`, to drop the entry when the path is absent.
+      glob_scan_max_depth: >
+        Depth cap for expanding deny-read globs on platforms that must
+        snapshot glob matches before sandbox start (Linux, Windows).
+  built-in-profiles: |
+    Three ids, always present in the catalog:
+    - `:read-only`: `:root` read, network restricted.
+    - `:workspace`: `:root` read; `:project_roots`, `:slash_tmp`, `:tmpdir`
+      and any extra writable roots write; `.git`, `.agents`, `.codex` and
+      `.aws` under each writable root forced read-only unless an explicit
+      entry covers them (see [Codex.Safety.write-agent-metadata]); network
+      restricted.
+    - `:danger-full-access`: the `disabled` profile.
+  sandbox-permissions:
+    description: >
+      Per-command request carried on shell tool calls, chosen by the model.
+    type: use_default | require_escalated | with_additional_permissions
+    fields:
+      use_default: Run under the turn's profile.
+      require_escalated: >
+        Ask to run outside the sandbox; the model supplies a `justification`
+        and may suggest a `prefix_rule` for a reusable allow rule.
+      with_additional_permissions: >
+        Stay sandboxed but widen this command only, by an
+        `AdditionalPermissionProfile { network?, file_system? }`. Gated by
+        feature `exec_permission_approvals` (under development).
+
+config:
+  sandbox-mode:
+    description: >
+      Legacy selector, still the common path. `sandbox_workspace_write`
+      tunes workspace-write: `writable_roots`, `network_access` (false),
+      `exclude_tmpdir_env_var` (false), `exclude_slash_tmp` (false).
+    type: read-only | workspace-write | danger-full-access
+    default: >
+      read-only; workspace-write when the active project has a trust
+      decision (trusted or untrusted). On Windows with the Windows sandbox
+      disabled, workspace-write silently degrades to read-only.
+  default-permissions:
+    description: >
+      Key `default_permissions`. Selects a named profile instead of
+      `sandbox_mode`. Ids starting with `:` are built-ins; others resolve
+      from the `permissions.<id>` tables.
+  named-profiles:
+    description: >
+      `permissions.<id>` tables: `description`, `extends` (parent merged
+      first, child keys override), `workspace_roots`, `filesystem` (path or
+      special token mapped to an access mode, or to a map of subpath to
+      mode; plus `glob_scan_max_depth`), `network` (see
+      [Codex.Safety.NetworkProxy.network-settings]) and `credentials`.
+
+behavior:
+  resolve-profile: |
+    Run at config load and whenever a client changes the profile.
+    1. If `default_permissions` (or an override) names a profile, compile it
+       through the `extends` chain; otherwise translate `sandbox_mode` and
+       `sandbox_workspace_write` into the equivalent built-in shape.
+    2. Check the result against [Codex.Config.Requirements]:
+       `allowed_permission_profiles` (by id), `allowed_sandbox_modes`, and a
+       managed `filesystem.deny_read` list, which only read-only or
+       workspace-write shapes can enforce. If the default derived from
+       `sandbox_mode` is disallowed, fall back to `:read-only` with a warning;
+       an explicit disallowed choice is an error.
+    3. Keep `:project_roots` symbolic until a turn's environment is known, then
+       materialise it against that environment's workspace roots. Executors
+       that apply their own sandbox receive the symbolic form.
+    4. Publish the effective catalog (each id with an `allowed` flag) to
+       clients.
+  request-permissions: |
+    The `request_permissions` tool (feature `request_permissions_tool`, under
+    development) lets the model ask for extra network or filesystem access
+    ahead of a command.
+    1. Under approval policy `never`, or granular `request_permissions =
+       false`, return an empty grant without asking anyone.
+    2. Otherwise offer the request to [Codex.Safety.Guardian]; if no automatic
+       reviewer handles it, ask the person.
+    3. Approved gives scope `turn`; approved-for-session gives `session`; any
+       other decision gives an empty grant. The grant is normalised against
+       the environment's paths and merged into later commands in that scope.
+
+connects_to:
+  Codex.Config.Layers: Reads `sandbox_mode`, `default_permissions` and `permissions.*` from the merged layers.
+  Codex.Environments: >
+    Receives each environment's workspace roots, cwd, home and temp
+    directories to materialise symbolic paths.

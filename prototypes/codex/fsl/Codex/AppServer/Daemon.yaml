@@ -1,0 +1,91 @@
+component: Codex.AppServer.Daemon
+description: >
+  A managed, detached, per-user app-server that outlives the terminal that
+  started it (crate `codex-app-server-daemon`, experimental). It exists for
+  machines reached over SSH and driven from the desktop or mobile apps: one
+  `codex app-server daemon bootstrap --remote-control` installs a dedicated
+  package and leaves a server running with remote control
+  ([Codex.AppServer.RemoteControl]). Local clients such as [Codex.Tui] attach
+  to its control socket ([Codex.AppServer.Transport.UnixSocket]) when it is
+  verified, so terminal sessions and remote apps share threads.
+
+  Commands (each prints exactly one JSON object on success): `start`
+  (idempotent; returns once the server answers `initialize` on the socket,
+  or fails after 30 s on Linux and macOS, 10 s elsewhere), `restart`, `stop`,
+  `update`, `enable-remote-control`, `disable-remote-control`, `version`,
+  `bootstrap`. Top-level `codex remote-control start|stop` wraps these.
+
+must:
+  serialized-lifecycle: >
+    Mutating lifecycle commands never race each other for one CODEX_HOME.
+    Met by an exclusive `daemon.lock`, held for at most the longest graceful
+    stop plus 75 s.
+  updates-respect-policy: >
+    Managed requirement `features.daemon_updates = false`
+    ([Codex.Config.Requirements], local or MDM only) prohibits both automatic
+    and explicit daemon updates.
+
+config:
+  settings-file:
+    description: >
+      `CODEX_HOME/app-server-daemon/settings.json`, read on start and restart.
+    fields:
+      remoteControlEnabled:
+        description: Launch with `--remote-control`. Toggled by enable/disable-remote-control, which restart a running daemon.
+        type: bool
+        default: false
+      shutdownGraceSeconds:
+        description: Wait between graceful termination and force kill on stop, restart and update. 0 to 300.
+        type: integer
+        default: 60
+      updater.autoUpdateEnabled:
+        type: bool
+        default: true
+      updater.updateIntervalMinutes:
+        description: First check 5 minutes after start, then every interval.
+        type: integer
+        default: 60
+
+data:
+  daemon-state:
+    description: Files under `CODEX_HOME/app-server-daemon/`.
+    fields:
+      daemon.pid: The app-server process record, with identity checks against pid reuse (legacy `app-server.pid`).
+      daemon-updater.pid: The detached updater loop.
+      daemon.lock: Lifecycle serialization.
+      loaded-threads.json: Thread recovery snapshot.
+  managed-package: >
+    `CODEX_HOME/packages/app-server-daemon/current/bin/codex`, copied from the
+    invoking CLI on first bootstrap; lifecycle commands always run this
+    selected package, whatever the invoking CLI's version.
+
+behavior:
+  launch: |
+    1. Take `daemon.lock`.
+    2. If a recorded pid is alive and is our app-server, return it.
+    3. Spawn `codex app-server --listen unix:// [--remote-control]
+       --analytics-default-enabled` detached, plus `-c features.X=...` for
+       confirmed feature overrides; write the pid record.
+    4. Poll the socket every 50 ms until `initialize` succeeds.
+    5. Ensure one updater loop when auto-update is on, the install tracks the
+       stable `latest` channel, and the binary supports it.
+  thread-recovery: |
+    1. On a graceful managed shutdown, once no admitted request is still
+       submitting work, the server snapshots its loaded root thread ids and
+       interrupted turns to `loaded-threads.json` (best effort; skipped when
+       forced).
+    2. The next managed start consumes the snapshot before serving requests
+       and resumes those threads in the background through the normal cold
+       resume path, so a restart or update does not silently drop work the
+       user's apps were watching.
+  update-loop: |
+    1. Run the platform installer (`chatgpt.com/codex/install.sh` or
+       `install.ps1`) on the configured cadence while holding the install lock,
+       re-checking that the channel is still `latest`.
+    2. If the managed binary's contents changed and the app-server is
+       running, restart the app-server on the new binary first, then replace
+       the updater's own process image.
+
+connects_to:
+  Codex.AppServer.Transport: Launches the server on the control socket and sends `/daemon/shutdown` for managed stops.
+  Codex.Cli: Exposed as `codex app-server daemon` and `codex remote-control`.

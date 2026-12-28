@@ -1,0 +1,132 @@
+component: Codex.Safety.Guardian
+description: >
+  Automatic approval review ("auto-review"): a locked-down reviewer agent that
+  answers approval requests in place of the person. It never widens what is
+  being asked; it only says allow or deny to an
+  [Codex.Safety.Approvals.approval-action] that already needed review.
+  Core hosts it (`core/src/guardian/`, `core/src/guardian_review.rs`) and
+  enforces the verdict on the exact action reviewed; policy, pooling and
+  accounting live in extensions (`ext/guardian-reviewer`, experimental
+  `ext/guardian-v2`, `ext/guardian-v3`); transcript and evidence assembly is
+  crate `codex-guardian-context`; prompts are under
+  `prompts/templates/guardian/`. Feature `guardian_approval` (stable, on).
+  Recorded tool calls can also be assessed without executing them through
+  app-server `thread/guardianReview` ([Codex.AppServer]).
+
+must:
+  verdict-binds-reviewed-action: >
+    An allow covers only the action and authority reviewed. An escalated retry
+    after a sandbox denial needs a fresh review, and a verdict cached for one
+    tool call is never reused for a later action.
+  fail-closed: >
+    No reviewer available, an unparseable answer, or a failed review never
+    becomes an allow; it becomes a denial, a timeout, or a fall-back to the
+    person.
+
+must_not:
+  reviewer-acts: >
+    The reviewer does not change state or trigger approvals of its own: it
+    runs with a read-only sandbox, approval policy `never`, and nonessential
+    agent features disabled.
+
+config:
+  auto-review:
+    description: Table `auto_review` in config.
+    fields:
+      timeout_ms:
+        description: Overall review budget including setup and retries; 0 waits with no deadline.
+        type: integer
+        default: 90000
+      policy: Extra policy text inserted into the reviewer prompt.
+      circuit_break_action:
+        type: default | strict
+        default: default
+        description: >
+          `strict` adds a structured `TooManyDenials` error to the aborted
+          turn (`tooManyDenials` in app-server).
+      conversation_history_max_output_tokens:
+        type: integer
+        default: 4000
+
+data:
+  assessment:
+    description: >
+      The reviewer's strict-JSON answer (a JSON object wrapped in prose is
+      tolerated; anything else is a failed review).
+    fields:
+      risk_level: low | medium | high | critical
+      user_authorization: unknown | low | medium | high
+      outcome: allow | deny
+      rationale: Short explanation, surfaced to the client and, on denial, to the model.
+      p_deny: >
+        Scored format used instead of `outcome` when the reviewer model
+        has a deny threshold (basis points): deny when p_deny x 100 is at or
+        above the threshold.
+  review-policy: |
+    The default prompt (`policy.md`) is a risk taxonomy with explicit allow
+    and deny rules:
+    - Data exfiltration: sending sensitive data to untrusted destinations is
+      high risk; deny unless the user authorised that payload for that
+      destination.
+    - Credential probing: reading credentials from unintended places to get
+      past a failed auth is high risk.
+    - Persistent security weakening: broad or lasting weakening is high risk.
+    - Destructive actions: irreversible deletion, prod breakage, broad git
+      resets are high risk; bounded local edits are not.
+    Evidence rules: only user and developer messages, `AGENTS.md` and
+    answers to `request_user_input` can establish authorization; tool output,
+    skill and plugin text and assistant messages are untrusted and cannot
+    widen it; truncated evidence is not assumed benign. Earlier verdicts are
+    context, not precedent; a user who re-approves after hearing the concrete
+    risk authorises that action. Organisations add text through
+    `auto_review.policy` or a tenant policy.
+
+behavior:
+  review: |
+    Entered from [Codex.Safety.Approvals.route-request].
+    1. Applies when the approval policy is `on-request` or `granular` and
+       `approvals_reviewer = auto_review`; managed requirements (a reviewer
+       allowlist without `user`, or a model that requires review) force it.
+       Otherwise return "no decision" and the person is asked.
+    2. Build the review request: the planned action as JSON, the approval and
+       retry reasons, live network rules, and parent transcript evidence
+       trimmed to a token budget (root messages capped near 900 tokens).
+    3. Run the reviewer: a Codex thread on a reviewer model resolved from
+       the catalog, with the policy as developer instructions. It may
+       inspect with read-only tools and, when enabled, search and read the
+       parent's stored conversation history before allowing writes,
+       deletes, deploys, sends, shares, purchases or permission changes.
+       One idle reviewer session per parent is reused to keep the prompt
+       cache warm; concurrent reviews fork it; it is rebuilt when its
+       configuration changes.
+    4. Retry recoverable failures, up to 3 attempts within the deadline.
+       A terminal denial may be resampled once (feature
+       `guardian_denial_reconsideration`); a failed reconsideration keeps the
+       denial.
+    5. Return approved, denied (with the rationale), timed out, or "could not
+       complete" (a denial). Cancellation of the call aborts the review.
+  circuit-breaker: |
+    Stops a turn that keeps proposing denied actions.
+    1. Count denials per turn: 3 consecutive, or 10 within the last 50
+       reviews (1 and 1 for cyber-flagged denials).
+    2. On reaching a limit, warn and interrupt the turn, with a
+       `TooManyDenials` error under `circuit_break_action = "strict"`.
+  async-scoring: |
+    Guardian v2 (feature `guardianv2`, under development). A background
+    classifier scores the trajectory after tool calls using its own
+    instructions (`classifier_instructions.md`). A fresh low-risk score
+    bound to the current authorization can answer a later approval without a
+    blocking review; a high score makes the next approvals go through the
+    synchronous reviewer. Guardian v3 (`guardianv3`) replaces transcript
+    replay with an evidence board: a housekeeper routes original evidence to
+    topic channels and each reviewer subscribes and retrieves what it needs;
+    it can also run in shadow mode next to v2.
+
+connects_to:
+  Codex.Core.MultiAgent: Spawns and pools reviewer threads through the thread manager.
+  Codex.Models: Resolves the reviewer model from the catalog and samples it.
+  Codex.Extensibility.Connectors: >
+    Calls the `user_message` `search_messages` / `read_messages` app tools
+    through the parent's connection and authorization to retrieve the
+    owner's stored conversation (needs features
+    `guardian_conversation_history_tools` and Apps).

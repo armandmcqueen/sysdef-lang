@@ -1,0 +1,173 @@
+component: Codex.Core.Session
+description: |
+  The per-thread engine object (`Session`, codex-rs/core/src/session/) and the
+  single async task that serves its submission queue. All of a thread's
+  mutable state lives behind the session: settings, model history
+  ([Codex.Core.Context.ContextManager]), the active turn, the input queue,
+  pending approvals, MCP connections and the rollout writer.
+
+  Concurrency model: the submission loop handles one submission at a time and
+  never runs a turn inline. A turn runs as its own spawned task (see
+  [Codex.Core.Session.TaskRunner]); the loop stays free to accept steers,
+  approvals and interrupts while it runs. Shared state is reached through
+  short async locks (`state`, `active_turn`, per-turn `turn_state`).
+
+must:
+  loop-never-blocks-on-a-turn: >
+    Handling a submission never waits for a turn to finish, so `Interrupt` and
+    approval answers are always serviced while a turn is running.
+  input-decision-is-synchronous: >
+    A caller submitting input learns whether it started a turn, steered one,
+    or was declined, before any hook, model call or persistence happens; a
+    declined input is neither recorded nor queued.
+
+data:
+  session-io:
+    description: The host-facing ends of the queue pair.
+    fields:
+      tx_sub: >
+        Bounded channel of submissions, capacity 512
+        (`SUBMISSION_CHANNEL_CAPACITY`); a full queue applies backpressure to
+        the sender.
+      rx_event: Unbounded channel of events.
+      agent_status: Watch receiver of [Codex.Core.agent-status].
+      session_loop_termination: A shared future that resolves when the loop exits.
+  session-configuration: >
+    The thread's persistent settings: model and reasoning effort, collaboration
+    mode (default or plan), cwd and environments, approval policy, permission
+    profile and sandbox, service tier, developer/base instructions, dynamic
+    tools. Changed by `ThreadSettings` ops and by the settings carried on turn
+    input; read when each turn is built.
+  turn-input-mode:
+    type: StartOrSteer | StartIfIdle | ContinueIfIdle(expected_previous_turn_id) | Steer(expected_turn_id)
+  not-submitted-reason: >
+    Why input was declined: `NoActiveTurn`, `NotIdle`, `ExpectedTurnMismatch`,
+    `ActiveTurnNotSteerable` (the active turn is a review or compaction),
+    `EmptyInput`, `ActiveTurnOutputSchemaMismatch` (a steer may not change the
+    turn's final-output JSON schema), `PlanMode`, `PendingTriggerTurn`,
+    `Superseded`, `ServerDraining`.
+  active-turn: >
+    At most one per session. Holds the running task (kind, turn context,
+    cancellation token, join handle), the per-turn `TurnState` (the pending
+    input queue, pending approvals keyed by call id, tool-call count, token
+    usage at turn start), and an optional sampling-interrupt request.
+  pending-input: >
+    The per-turn input queue (`TurnInputQueue`). Entries are user input
+    (content plus metadata such as acceptance order and origin), standalone
+    function-call outputs, injected response items, or inter-agent messages.
+    Each entry may carry `additional_context` (client-supplied, keyed,
+    `Untrusted` or `Application`). The turn drains it between sampling steps
+    (see [Codex.Core.Turn.turn-loop]).
+
+behavior:
+  initialize: |
+    Runs once when the thread is spawned.
+    1. Resolve the startup model and model info, the environments, the
+       permission profile and the feature set (fixed for the session's life).
+    2. Open or create the rollout through [Codex.Persistence.ThreadStore]. On
+       resume or fork, rebuild history by
+       [Codex.Core.Session.reconstruct-history].
+    3. Start MCP server connections (prewarmed in the background; servers
+       marked required are awaited before the first turn samples) and, if
+       configured, the managed network proxy.
+    4. Create the channels in [Codex.Core.Session.session-io], set status
+       `PendingInit`, emit `SessionConfigured` (thread id, model, history
+       metadata), and spawn [Codex.Core.Session.submission-loop].
+  submission-loop: |
+    A biased `select!` over, in priority order:
+    1. Local agent runtime shutdown: let child agents finish, deliver their
+       buffered result mail, then stop.
+    2. Model catalog updates: re-apply model settings.
+    3. The next submission: dispatch it (below).
+    4. Pending-work wakeups (agent mail, hook results, admission changes):
+       start a turn for queued work if the thread is idle.
+    Dispatch: `TurnInput` goes to [Codex.Core.Session.admit-input];
+    `Interrupt` to [Codex.Core.Session.interrupt]; approvals resolve the
+    matching pending approval on the active turn; `Compact` and `Review`
+    replace any active turn with a new task; `ThreadSettings` validates and
+    applies settings then emits `ThreadSettingsApplied`; `Shutdown` runs
+    [Codex.Core.Session.shutdown] and ends the loop.
+  admit-input: |
+    The one place that decides start versus steer (turn_input.rs).
+    1. Unless the mode is a pure steer, check host execution capacity.
+    2. If a turn is active and the mode allows steering: if an interrupt is in
+       progress wait for its terminal event (or decline an exact-turn steer);
+       check the turn id matches, the turn is a regular turn, the input is
+       not empty and the output schema is unchanged; then append the input to
+       the turn's [Codex.Core.Session.pending-input], apply only persistent
+       settings, and reply `Steered`.
+    3. If no turn is active and the mode allows starting: apply persistent
+       settings and turn start options, build a turn context, register a
+       regular task with the input, and reply `Started{turn_id}`.
+    4. Otherwise reply `NotSubmitted{reason}`.
+    This is how [Codex.Core.Session.input-decision-is-synchronous] and
+    [Codex.Core.one-turn-per-thread] are met.
+  interrupt: |
+    1. Take the active turn out of the session.
+    2. Cancel its token; wait up to 100 ms (`GRACEFULL_INTERRUPTION_TIMEOUT_MS`)
+       for the task to stop, then hard-abort it.
+    3. Record the turn's initial input if it was never recorded, record any
+       delivered agent mail, then record an interrupted marker in history
+       (`<turn_aborted>` user fragment: "The user interrupted the previous
+       turn on purpose... commands may have partially executed") so the next
+       turn knows.
+    4. Emit `TurnAborted{reason: Interrupted}` and set status `Interrupted`.
+    5. Clear the turn's pending approvals and undelivered steers; unread agent
+       results go back to the mailbox for the next turn.
+    Background terminals keep running; `CleanBackgroundTerminals` stops them.
+    `InterruptIfNoPendingInput` aborts only if nothing is queued and adds no
+    marker. If the queue held a declined approval followed by `Interrupt`
+    (what a desktop Stop sends), the decline is published before the abort.
+  user-shell-command: |
+    `RunUserShellCommand` (the `!cmd` prefix in the UI), default timeout 1 hour.
+    If a turn is active the command runs alongside it as an auxiliary action;
+    otherwise it runs as its own `UserShell` task. The command and its output
+    are recorded as a `<user_shell_command>` fragment so the model sees what
+    the user ran.
+  reconstruct-history: |
+    Rebuild model history from rollout items on resume or fork.
+    1. Find the newest `Compacted` item that carries a replacement history;
+       replay starts from it, older items are ignored.
+    2. Replay response items after it, applying legacy rollback markers.
+    3. Restore the newest surviving turn context as the reference baseline
+       and the newest world-state snapshot, so the next turn sends only
+       context diffs (see [Codex.Core.Context.WorldState]).
+    4. Restore token usage from the newest usage record.
+  shutdown: |
+    1. Abort any active turn, stop MCP servers and background processes.
+    2. Flush and close the rollout writer.
+    3. Emit `ShutdownComplete`; the loop exits.
+
+components:
+  TaskRunner:
+    description: |
+      Runs turns as tasks (tasks/mod.rs). A `SessionTask` has a kind
+      (`Regular`, `Review`, `Compact`; user shell runs as a regular-kind task),
+      a `run(session, turn_context, input, cancellation)` and an optional
+      `abort` cleanup. Implementations: `RegularTask` (calls
+      [Codex.Core.Turn.turn-loop]), `CompactTask`
+      ([Codex.Core.Compaction]), `ReviewTask` ([Codex.Core.Review]),
+      `UserShellCommandTask`.
+    behavior:
+      run-task: |
+        1. `spawn_task` first aborts any active task with reason `Replaced`,
+           then registers the new one as the active turn and emits `TurnStarted`
+           (with the model context window and collaboration mode).
+        2. The task runs on its own tokio task.
+        3. On finish: if the regular task returned more work and input arrived
+           while it was finishing, continue sampling in the same turn; otherwise
+           emit `TurnDiff` (if files changed), then `TurnComplete` with the last
+           agent message, set status `Completed`, and start a turn for any
+           queued pending work.
+        4. An error that ends the turn as interrupted goes through
+           [Codex.Core.Session.interrupt] instead.
+    data:
+      abort-reason:
+        type: Interrupted | Replaced | ReviewEnded | BudgetLimited
+
+connects_to:
+  Codex.Core.Turn: Runs the regular turn loop inside a spawned task.
+  Codex.Persistence.Rollout: Writes every recorded item and turn context; flushes before terminal events.
+  Codex.Extensibility.Mcp: Owns the thread's MCP connections and refreshes them on `RefreshMcpServers`.
+  Codex.Core.MultiAgent: Receives inter-agent mail into the input queue and wakes for it.
+  Codex.Safety.Approvals: Parks tool calls on pending approvals until the matching answer op arrives.

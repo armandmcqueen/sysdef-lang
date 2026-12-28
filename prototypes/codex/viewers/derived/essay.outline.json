@@ -1,0 +1,207 @@
+{
+ "source_hash": "1f63c74bb5741265",
+ "chapters": [
+  {
+   "n": 1,
+   "title": "What Codex is and what it promises",
+   "topic": "Introduces Codex as a local-first coding agent: one engine behind many surfaces, acting on the developer's machine through tools under enforced limits, with conversations saved for resume and fork. It sets out the system-wide promises (bounded by default, human in control, administrator policy as a floor, no silent exfiltration), the thread/turn/item vocabulary and the external systems Codex depends on. Mechanisms are only named here and explained in later chapters.",
+   "covers": [
+    "Codex",
+    "Codex.ModelProvider",
+    "Codex.ChatGptBackend",
+    "Codex.McpServer",
+    "Codex.Host",
+    "Codex.ClientApp",
+    "Codex.TelemetryCollector"
+   ]
+  },
+  {
+   "n": 2,
+   "title": "The engine loop",
+   "topic": "Explains the core engine as a submission-queue/event-queue pair per thread. It covers the thread manager's registry with warm and cold resume and fork, the session's single submission loop that decides start, steer or decline, turns run as spawned tasks, and the step loop that samples, runs tools while the answer streams and repeats. Prompt contents, model transport, tool internals and safety decisions are left to later chapters.",
+   "covers": [
+    "Codex.Core",
+    "Codex.Core.ThreadManager",
+    "Codex.Core.Session",
+    "Codex.Core.Session.TaskRunner",
+    "Codex.Core.Turn",
+    "Codex.Core.Turn.TurnDiffTracker",
+    "Codex.Core.Turn.EventMapping"
+   ]
+  },
+  {
+   "n": 3,
+   "title": "What the model sees and how it is kept",
+   "topic": "Covers how each request is assembled: base instructions, AGENTS.md, world-state sections sent as diffs to keep the prompt cache stable, and the in-memory history. It then covers compaction as a recorded checkpoint, and the persistence layer behind replay: append-only rollout files as the source of truth, SQLite as a rebuildable index, the thread store boundary and the prompt-recall history. Network transport to providers and the client-facing protocol are left to other chapters.",
+   "covers": [
+    "Codex.Core.Context",
+    "Codex.Core.Context.WorldState",
+    "Codex.Core.Context.ContextManager",
+    "Codex.Core.Compaction",
+    "Codex.Persistence",
+    "Codex.Persistence.Rollout",
+    "Codex.Persistence.ThreadStore",
+    "Codex.Persistence.ThreadStore.LiveThread",
+    "Codex.Persistence.ThreadStore.LocalThreadStore",
+    "Codex.Persistence.ThreadStore.InMemoryThreadStore",
+    "Codex.Persistence.StateDb",
+    "Codex.Persistence.History",
+    "Codex.Persistence.AttachmentStore"
+   ]
+  },
+  {
+   "n": 4,
+   "title": "Talking to models and proving identity",
+   "topic": "Explains the single Responses API wire protocol: stateless requests with encrypted reasoning replayed, WebSocket continuation versus HTTP, retry and fallback rules, the provider registry, local models and the model catalog. It also covers who Codex acts as: ChatGPT and API-key logins, credential storage, refresh that never crosses accounts, and 401 recovery. How hosted non-inference services use these credentials is left to the final chapter.",
+   "covers": [
+    "Codex.Models",
+    "Codex.Models.ModelClient",
+    "Codex.Models.Providers",
+    "Codex.Models.Catalog",
+    "Codex.Models.LocalModels",
+    "Codex.Models.ResponsesApiProxy",
+    "Codex.Auth",
+    "Codex.Auth.ChatgptLogin",
+    "Codex.Auth.GitCredentialHelper"
+   ]
+  },
+  {
+   "n": 5,
+   "title": "Configuration and administrator policy",
+   "topic": "Describes the two separate stacks: configuration layers that set values with fixed precedence and project trust gating, and administrator requirements that pin or restrict values and are rechecked on every runtime change. It covers feature flags and their lifecycle, typed config edits, cloud-delivered bundles and hot reload into running threads. What the safety settings mean is left to the safety chapter.",
+   "covers": [
+    "Codex.Config",
+    "Codex.Config.Layers",
+    "Codex.Config.Requirements",
+    "Codex.Config.Features",
+    "Codex.Config.Edits",
+    "Codex.Config.CloudBundle"
+   ]
+  },
+  {
+   "n": 6,
+   "title": "Tools and where they run",
+   "topic": "Covers how the tool set is rebuilt each step, how the router parses calls, gates parallel versus exclusive execution and guarantees one output per call, and the built-in tools: unified-exec shell with background terminals, the context-anchored patch format, code mode, tool search and the smaller utilities. It then explains environments: the local backend, remote executors reached through the exec-server, per-turn selection, worktrees and file watching. The approval and sandbox sequence each call passes through is deferred to the next chapter.",
+   "covers": [
+    "Codex.Tools",
+    "Codex.Tools.Router",
+    "Codex.Tools.Shell",
+    "Codex.Tools.ApplyPatch",
+    "Codex.Tools.CodeMode",
+    "Codex.Tools.ToolSearch",
+    "Codex.Tools.UpdatePlan",
+    "Codex.Tools.RequestUserInput",
+    "Codex.Tools.ViewImage",
+    "Codex.Tools.WebSearch",
+    "Codex.Tools.ImageGeneration",
+    "Codex.Tools.UtilityTools",
+    "Codex.Tools.FileSearch",
+    "Codex.Tools.UserShellCommand",
+    "Codex.Environments",
+    "Codex.Environments.ExecServer",
+    "Codex.Environments.Selection",
+    "Codex.Environments.LocalBackends",
+    "Codex.Environments.Worktrees",
+    "Codex.Environments.FileWatcher"
+   ]
+  },
+  {
+   "n": 7,
+   "title": "Deciding what may happen",
+   "topic": "Explains the safety subsystem as two orthogonal settings, the permission profile and the approval policy, and the logic between them: Starlark command rules and heuristic fallbacks, routing an approval to hooks, the automatic reviewer or the person, human checkpoints, and the orchestrator's attempt-then-escalate sequence. It covers the per-OS sandboxes, the filtering network proxy and the Guardian reviewer's fail-closed contract. How clients display approval prompts is left to the final chapter.",
+   "covers": [
+    "Codex.Safety",
+    "Codex.Safety.Permissions",
+    "Codex.Safety.Approvals",
+    "Codex.Safety.ExecPolicy",
+    "Codex.Safety.Sandbox",
+    "Codex.Safety.Sandbox.Seatbelt",
+    "Codex.Safety.Sandbox.Bubblewrap",
+    "Codex.Safety.Sandbox.WindowsSandbox",
+    "Codex.Safety.Sandbox.Mxc",
+    "Codex.Safety.Sandbox.ProcessHardening",
+    "Codex.Safety.NetworkProxy",
+    "Codex.Safety.NetworkProxy.Mitm",
+    "Codex.Safety.Guardian",
+    "Codex.Tools.Orchestrator"
+   ]
+  },
+  {
+   "n": 8,
+   "title": "Extensions, sub-agents and other agent features",
+   "topic": "Covers the internal extension contract features plug into, and the user-facing mechanisms built on it: MCP servers, skills with a bounded catalog, plugins, Claude-compatible hooks with trust hashes, and ChatGPT connectors. It then covers features that run as extra threads or turns: multi-agent spawning with bounded fan-out, code review by a restricted reviewer, background memory distillation, and voice mode that hands work to ordinary turns. Only how these reuse the engine, tools and safety from earlier chapters is described, not those mechanisms again.",
+   "covers": [
+    "Codex.Core.ExtensionHost",
+    "Codex.Core.ExtensionHost.Contributors",
+    "Codex.Core.ExtensionHost.InstalledExtensions",
+    "Codex.Extensibility",
+    "Codex.Extensibility.Mcp",
+    "Codex.Extensibility.Skills",
+    "Codex.Extensibility.Plugins",
+    "Codex.Extensibility.Hooks",
+    "Codex.Extensibility.Connectors",
+    "Codex.Core.MultiAgent",
+    "Codex.Core.MultiAgent.ToolSurface",
+    "Codex.Core.MultiAgent.Roles",
+    "Codex.Core.MultiAgent.MessageBoard",
+    "Codex.Core.MultiAgent.Delegate",
+    "Codex.Core.Review",
+    "Codex.Core.Memories",
+    "Codex.Core.Memories.ReadPath",
+    "Codex.Core.Realtime",
+    "Codex.Core.Realtime.VoiceHost"
+   ]
+  },
+  {
+   "n": 9,
+   "title": "The service boundary and its clients",
+   "topic": "Explains the app-server that exposes the engine as JSON-RPC: the protocol and its event contract, transports with one shared semantics, per-thread ordering and approvals that never hang, the managed daemon and remote control through a relay. It then covers the clients and surroundings: the single CLI binary, the terminal UI, headless exec, the SDKs, the cloud clients, and observability with content-off-by-default telemetry, analytics, feedback and local diagnostics.",
+   "covers": [
+    "Codex.AppServer",
+    "Codex.AppServer.Protocol",
+    "Codex.AppServer.Protocol.MethodFamilies",
+    "Codex.AppServer.Protocol.Notifications",
+    "Codex.AppServer.Protocol.ServerRequests",
+    "Codex.AppServer.Protocol.Bindings",
+    "Codex.AppServer.Transport",
+    "Codex.AppServer.Transport.Stdio",
+    "Codex.AppServer.Transport.WebSocket",
+    "Codex.AppServer.Transport.UnixSocket",
+    "Codex.AppServer.Transport.Compression",
+    "Codex.AppServer.Processor",
+    "Codex.AppServer.Daemon",
+    "Codex.AppServer.RemoteControl",
+    "Codex.AppServer.ConfigService",
+    "Codex.AppServer.Clients",
+    "Codex.Cli",
+    "Codex.Cli.NpmLauncher",
+    "Codex.Cli.Arg0Dispatch",
+    "Codex.Cli.Subcommands",
+    "Codex.Tui",
+    "Codex.Tui.ServerConnection",
+    "Codex.Tui.AppLoop",
+    "Codex.Tui.ChatWidget",
+    "Codex.Tui.BottomPane",
+    "Codex.Tui.SlashCommands",
+    "Codex.Tui.Pickers",
+    "Codex.Tui.Onboarding",
+    "Codex.Exec",
+    "Codex.Sdk",
+    "Codex.Sdk.TypeScript",
+    "Codex.Sdk.Python",
+    "Codex.Cloud",
+    "Codex.Cloud.ThreadService",
+    "Codex.Cloud.BackendClient",
+    "Codex.Cloud.ChatgptConnectors",
+    "Codex.Cloud.TcpTunnel",
+    "Codex.Observability",
+    "Codex.Observability.Otel",
+    "Codex.Observability.Analytics",
+    "Codex.Observability.Feedback",
+    "Codex.Observability.LocalLogs",
+    "Codex.Observability.RolloutTrace",
+    "Codex.Observability.Doctor"
+   ]
+  }
+ ]
+}

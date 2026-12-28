@@ -1,0 +1,146 @@
+component: Codex.Core.Realtime
+description: >
+  Voice mode. A thread can attach one realtime conversation: a speech model
+  from the OpenAI Realtime API talks with the user, and when the user asks for
+  work it hands the request to the thread's ordinary Codex agent (the
+  "background agent"), whose progress and final answer are streamed back for
+  the voice model to speak. The voice model never runs tools itself; Codex
+  does all work through normal turns, so approvals, sandboxing and history
+  apply unchanged. Implemented in `core/src/realtime_conversation*.rs`
+  (session manager, per-version event handling, handoff streaming),
+  `realtime_context.rs`, `realtime_history*` and
+  `session/realtime_handoff.rs`; wire protocols in crate `codex-api`
+  (`endpoint/realtime_websocket`, `realtime_call`).
+
+  Exposed to clients as experimental app-server methods
+  `thread/realtime/start`, `appendAudio`, `appendText`, `appendSpeech`,
+  `stop`, `list`, `listVoices`, backed by Core ops
+  `RealtimeConversationStart/Attach/AttachStream/Audio/Text/Speech/End/Detach`
+  and events `RealtimeConversationStarted/Realtime/Closed/Sdp`.
+
+must:
+  work-goes-through-turns: >
+    A handoff becomes ordinary turn input (start a turn when idle, steer the
+    active turn otherwise) and passes the same admission as typed input. Met by
+    [Codex.Core.Realtime.handoff].
+  one-session-per-thread: >
+    A thread has at most one active realtime conversation; starting another
+    while one is active fails with a busy error.
+must_not:
+  log-voice-payloads: >
+    Transcripts, handoffs and items may contain credentials; diagnostics
+    record that an event arrived, never its payload, and SDP is redacted.
+
+data:
+  protocol-version:
+    description: >
+      V1 uses Realtime handoff events (`conversation.handoff.requested`,
+      answered with `conversation.handoff.append` or a function-call output
+      for handoff id `codex`). V2 (default) gives the voice model two
+      function tools, `background_agent` (pass the user's own words; starts a
+      task when idle, steers when busy) and `remain_silent`, and manages
+      response creation and barge-in truncation itself. V3 is "frameless
+      bidi" for `gpt-live` models, with configurable handoff routing and
+      optional delegation acknowledgement filler.
+    type: v1 | v2 | v3
+  transport:
+    description: >
+      `websocket` (Core holds the media socket and relays audio frames to and
+      from the client), `webrtc` (the client's SDP offer is posted to the
+      `realtime/calls` endpoint, the answer returned in a
+      RealtimeConversationSdp event, and Core joins the call through a
+      sideband websocket for control and handoffs), or an existing call a
+      trusted host created, attached by call id.
+    type: websocket | webrtc | existing_call
+  start-params:
+    description: Per-session options on RealtimeConversationStart.
+    fields:
+      version: Overrides configured protocol version.
+      model: Overrides configured realtime model.
+      output_modality: text | audio
+      include_startup_context: Append [Codex.Core.Realtime.startup-context] to the voice prompt.
+      initial_items: Role-bearing text items seeded into the voice session (at most 128 items, 8,192 tokens).
+      realtime_start_instructions: Developer instructions given to Codex when voice starts (8,192-token cap); an end variant applies when it stops.
+      codex_responses_as_items: Send Codex output as conversation items instead of handoff appends.
+      client_managed_handoffs: The client, not Core, appends Codex responses.
+      voice_session_id: Client product-session id, distinct from the Realtime API session id.
+  startup-context: >
+    A `<startup_context>` blob built at start, budget 5,300 tokens: the
+    current thread (1,200), recent work from up to 40 recent threads grouped
+    by cwd (2,200), a two-level workspace map skipping build and VCS
+    directories (1,600), and a note saying it excludes AGENTS.md and memory.
+  voice-history: >
+    With feature `realtime_frames_local`, completed user and assistant voice
+    transcripts are recorded into the thread's history and rollout as
+    realtime input chunks, so a later text turn or resume sees the
+    conversation; handoffs are reserved against those records so a replayed
+    handoff steers the turn that originally received it.
+
+config:
+  realtime:
+    description: "`realtime` table in config.toml."
+    fields:
+      version: {type: v1 | v2 | v3, default: v2}
+      type: {type: conversational | transcription, default: conversational}
+      transport: {type: webrtc | websocket, default: webrtc}
+  realtime-model:
+    description: >
+      `experimental_realtime_ws_model`; otherwise `gpt-realtime-1.5`, or
+      `gpt-live-1.1-codex` for frameless (V3) sessions.
+  endpoints: "`experimental_realtime_ws_base_url`, `experimental_realtime_webrtc_call_base_url`, and `experimental_realtime_ws_backend_prompt` / `_startup_context` override endpoints and prompt parts."
+  realtime-audio: "`realtime_audio` table: microphone, speaker and one-based microphone_channel selection for local devices."
+
+behavior:
+  start: |
+    1. Reject if the thread already has an active realtime conversation.
+    2. Resolve version, model, transport and auth (provider API key, or the
+       ChatGPT account for the ChatGPT backend).
+    3. Build the voice session config: backend prompt, optional startup
+       context, initial items, tools for the version, voice.
+    4. Connect (websocket, or WebRTC offer/answer plus sideband). Emit
+       RealtimeConversationStarted; give Codex the start instructions.
+    5. Run an input task (client audio, text and speech into the socket,
+       bounded queues of 256 audio frames and 64 texts) and a fan-out task
+       (server events out to clients as RealtimeConversationRealtime).
+  handoff: |
+    1. The voice model requests work (handoff event or `background_agent`
+       call). Handoffs for one voice session are serialized by a single-permit
+       gate that also guards the shutdown cutoff.
+    2. The request text is wrapped with the transcript delta since the last
+       handoff and submitted as user input with turn trigger `realtime`:
+       start-or-steer, or for a recorded handoff, steer its original turn.
+    3. While the turn runs, Codex's agent messages are streamed back as
+       handoff updates, flushed every 200 ms; the final message is sent with
+       the prefix `"Agent Final Message":` and the handoff completed. Long
+       output is truncated with a marker.
+    This is how [Codex.Core.Realtime.work-goes-through-turns] is met.
+  stop: |
+    1. Retire the handoff gate so no new handoffs are admitted; drain
+       already-parsed events.
+    2. Optionally route the untranscribed tail through Codex; give Codex the
+       end instructions.
+    3. Close the socket or hang up the call (30 s timeout) and emit
+       RealtimeConversationClosed. Detach instead leaves an existing call
+       running and only stops Core's writes.
+
+components:
+  VoiceHost:
+    description: >
+      Local audio when Codex itself owns the devices: crate
+      `codex-realtime-webrtc` (used by the TUI) is the client of the
+      `codex-voice-host` helper binary, which owns WebRTC negotiation and
+      devices; the helper is a foundation not yet enabled in the TUI. The helper is a child process spoken to over inherited
+      pipes with length-prefixed JSON frames (big-endian u32, at most 128 KiB;
+      SDP at most 64 KiB): `hello` (protocol 1 and exact build commit) to
+      `ready`, then `initializeRuntime` (GStreamer and its plugins),
+      `startTransport` / `applyAnswer` (ready when the ordered `oai-events`
+      data channel opens), `openDevices` (mic and speaker start muted), and
+      `close` to `closed`. Any protocol violation, unknown field or oversized
+      frame exits without echoing input.
+
+connects_to:
+  Codex.ModelProvider: Opens Realtime API sessions or calls and exchanges events.
+  Codex.ChatGptBackend: Uses the ChatGPT backend's `codex/realtime/calls` endpoint when signed in with ChatGPT.
+  Codex.Core.Session: Submits handoffs as turn input and reads agent messages to stream back.
+  Codex.Persistence.Rollout: Records voice transcripts when voice history is enabled.
+  Codex.AppServer: Receives start/append/stop requests and forwards realtime events to clients.

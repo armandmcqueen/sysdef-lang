@@ -1,0 +1,158 @@
+component: Codex.Core.Memories
+description: >
+  Cross-session memory: Codex distils past conversations into a folder of
+  markdown files under CODEX_HOME and tells future sessions to consult it.
+  Two halves that share only the folder layout. The write path
+  (crate `codex-memories-write`, `codex-rs/memories/write`) is a background
+  pipeline started once per eligible root session: Phase 1 extracts one
+  memory per recent idle rollout into the state DB, Phase 2 consolidates the
+  selected extractions into the folder and runs an internal agent to rewrite
+  the consolidated files. The read path (extension `ext/memories` plus crate
+  `codex-memories-read`) injects the folder's summary and usage rules into
+  developer instructions, optionally exposes dedicated memory tools, parses
+  memory citations from model output and counts memory reads.
+
+  Phase 1 parallelises over rollouts; Phase 2 is serialized behind one lease.
+
+must:
+  never-block-the-session: >
+    The pipeline runs in a spawned background task; any failure is logged and
+    the session continues without memory updates.
+  one-consolidator: >
+    At most one Phase 2 inspects or mutates the memory folder at a time,
+    across processes. Met by [Codex.Core.Memories.phase-2] step 1.
+  respect-quota: >
+    Memory generation must not consume the user's rate limit below a floor.
+    Met by [Codex.Core.Memories.startup] step 4.
+must_not:
+  remember-secrets: >
+    Generated memory fields are passed through secret redaction before they
+    are stored.
+  memories-from-subagents: >
+    Sub-agent and ephemeral sessions (including the consolidation agent
+    itself) never start the pipeline, and the consolidation agent gets no
+    collaboration tools, which is how
+    [Codex.Core.MultiAgent.recursive-internal-agents] is met here.
+
+data:
+  memory-root:
+    description: >
+      `CODEX_HOME/memories` for pipeline version V1, `CODEX_HOME/memories_v2`
+      for V2 (sibling roots so each version can be cleaned up or rolled back
+      independently). A git repository (`.git` inside the root) is the
+      baseline for diffing consolidation runs.
+    fields:
+      memory_summary.md: Short summary injected into every prompt. Written by the consolidation agent.
+      MEMORY.md: Searchable registry; the primary file the model greps.
+      skills/: Per-skill folders (SKILL.md, scripts, examples, templates) distilled from past work.
+      rollout_summaries/: One recap file per selected rollout, with its `rollout_path`.
+      raw_memories.md: Merged Phase 1 raw memories in ascending thread-id order. Pipeline-written.
+      extensions/: Per-source folders with `instructions.md` and resource files; resources older than 14 days are pruned.
+      phase2_workspace_diff.md: Git-style diff since the last successful consolidation; removed before the baseline reset.
+  stage-1-output:
+    description: >
+      One row per rollout in the state DB, upserted by Phase 1.
+    fields:
+      raw_memory: Detailed extracted memory.
+      rollout_summary: Compact recap.
+      rollout_slug: Optional short name, used in summary filenames.
+      usage_count: Incremented when model output cites this memory.
+      last_usage: timestamp
+      generated_at: timestamp
+      selected_for_phase2: Whether the last successful Phase 2 consumed this exact snapshot.
+  job:
+    description: >
+      State DB job rows. Phase 1 has one per rollout, Phase 2 one global row.
+      Claimed with a lease of 3,600 s; failures retry after 3,600 s; Phase 2
+      heartbeats its lease every 90 s while its agent runs and records an input
+      watermark that only moves forward.
+    type: succeeded | succeeded_no_output | failed
+  thread-memory-mode:
+    type: enabled | disabled
+    description: >
+      Per-thread flag in the state DB. Threads start enabled when
+      `generate_memories` is on. With `disable_on_external_context`, a
+      completed MCP tool hook marks the thread polluted so it is not mined.
+
+config:
+  memories-feature:
+    description: "Feature `memories`; gates both halves."
+    default: false
+  version: {type: v1 | v2, default: v1}
+  dual-write: {description: While V1 is selected also run the V2 pipeline to warm it., default: false}
+  generate-memories: {default: true}
+  use-memories: {description: Inject the read path., default: true}
+  dedicated-tools: {description: Expose the `memories` tools instead of relying on shell reads., default: false}
+  max-rollouts-per-startup: {default: 2}
+  max-rollout-age-days: {default: 10}
+  min-rollout-idle-hours: {default: 6}
+  min-rate-limit-remaining-percent: {default: 25}
+  max-raw-memories-for-consolidation: {default: 256}
+  max-unused-days: {default: 30}
+  models:
+    description: >
+      `extract_model` and `consolidation_model` override the provider's
+      preferred models (currently `gpt-6-luna` for extraction, at low
+      reasoning effort, and `gpt-6.1-terra` for consolidation, at medium).
+
+behavior:
+  startup: |
+    Called by the app-server when a root thread starts.
+    1. Skip if the session is ephemeral, the feature is off, or the source is
+       a sub-agent. Run once per selected version (two with dual-write).
+    2. In a background task: skip if the state DB is unavailable; ensure the
+       root layout and seed extension instructions.
+    3. Prune old Phase 1 rows (no tokens spent).
+    4. Read the account's rate-limit snapshot; skip if any window has less
+       than min-rate-limit-remaining-percent left.
+    5. Run [Codex.Core.Memories.phase-1], then [Codex.Core.Memories.phase-2].
+  phase-1: |
+    1. Claim up to max-rollouts-per-startup rollout jobs (scanning at most
+       5,000 threads) that are from interactive sources, younger than
+       max-rollout-age-days, idle for min-rollout-idle-hours, memory mode
+       enabled, and not leased by another worker.
+    2. For each, keep only memory-relevant response items and truncate to 70%
+       of the model's input window (150,000 tokens if unknown).
+    3. Run up to 8 extractions in parallel with the `stage_one_system.md`
+       prompt and a structured-output schema.
+    4. Redact secrets, upsert the stage-1 output, and mark the job.
+  phase-2: |
+    1. Claim the single global Phase 2 job; if another holder has it, stop.
+    2. Select up to max-raw-memories-for-consolidation stage-1 outputs whose
+       last use (or generation, if never used) is within max-unused-days,
+       ranked by usage_count then recency.
+    3. Rewrite `raw_memories.md` and sync `rollout_summaries/` to exactly that
+       selection; prune stale extension resources.
+    4. Write `phase2_workspace_diff.md` against the git baseline. If nothing
+       changed, mark success and stop.
+    5. Spawn an internal consolidation agent with the `consolidation.md`
+       prompt pointing at the diff, no approvals, no network, write access
+       only to the memory root, collaboration disabled.
+    6. Heartbeat the lease while it runs. On success delete the diff file,
+       reset the git baseline, mark the consumed snapshots
+       selected_for_phase2, and store the new watermark.
+
+components:
+  ReadPath:
+    description: >
+      A context contributor that, when the feature and `use_memories` are on,
+      appends the `read_path.md` template (or `read_path_v2.md`) to developer
+      instructions with `memory_summary.md` inlined, truncated to 2,500
+      tokens; nothing is added if the summary is missing or empty. The
+      template tells the model when to skip memory, the layout from general to
+      specific, and a quick-pass procedure (search MEMORY.md, then open at
+      most one or two summaries or skills). With dedicated tools on it adds
+      namespace `memories` with `list` (up to 2,000 results), `search` (up to
+      200), `read` (20,000 tokens default) and `add_ad_hoc_note`. Model output
+      may carry `<citation_entries>` blocks, which Core strips from visible
+      text and parses into memory citations that bump usage_count. Shell commands that read the root are
+      classified and counted in metric `codex.memories.usage`.
+    connects_to:
+      Codex.Core.ExtensionHost: Installs as a context and tool contributor.
+
+connects_to:
+  Codex.Persistence.StateDb: Claims jobs, leases and reads/writes stage-1 outputs and thread memory modes.
+  Codex.Persistence.Rollout: Reads candidate rollouts for extraction.
+  Codex.ModelProvider: Runs Phase 1 extraction requests.
+  Codex.Core.ThreadManager: Starts the Phase 2 consolidation agent as an internal thread.
+  Codex.Safety.Sandbox: Confines the consolidation agent to the memory root with no network.

@@ -1,0 +1,27 @@
+component: Codex.Tui
+description: >
+  The interactive terminal interface: a scrolling transcript of the
+  conversation, a composer with slash commands and file mentions,
+  approval prompts, pickers to resume or fork past sessions, and
+  first-run onboarding (sign-in, deciding whether to trust a folder).
+
+  It contains no agent logic. Everything it does goes over the
+  app-server protocol, to a server running inside the same process, to
+  a shared local daemon, or to a remote or cloud server. While a turn is
+  running the User can steer it with new input or queue the next request.
+
+must:
+  input-never-lost: >
+    What the User types is never dropped, whether the agent is starting
+    up, busy, interrupted or reconnecting.
+  every-request-answered: >
+    Every approval or question the server asks gets exactly one answer.
+
+must_not:
+  judges-safety: >
+    The TUI never decides on its own whether an action is safe. It shows
+    the request and relays the User's decision to [Codex.Safety.Approvals].
+
+connects_to:
+  Codex.AppServer: Drives threads and turns, and answers approval requests.
+  Codex.Persistence.History: Recalls earlier prompts in the composer.

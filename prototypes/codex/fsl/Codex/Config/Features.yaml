@@ -1,0 +1,61 @@
+component: Codex.Config.Features
+description: >
+  Named boolean flags that gate code paths, declared in one static registry
+  (`FEATURES` in crate `codex-features`, about 250 entries). Flags are set in the
+  `features` table of any config layer, by `--enable`/`--disable <key>`, or from
+  the TUI `/experimental` menu; managed requirements can pin them. Some flags are
+  structured: `features.<key>` may be a table with an `enabled` toggle plus
+  feature-specific settings (for example `code_mode`, `multi_agent_v2`,
+  `network_proxy`), and `name = true` and `name.enabled = true` merge as the
+  same toggle.
+  Separately, server-side gates read through crate `codex-statsig` (`Gate`,
+  `DynamicConfig`) default to off until evaluations arrive; they are not user
+  configurable and are not part of this registry.
+
+data:
+  feature-spec:
+    description: One registry entry.
+    fields:
+      key: The TOML key, e.g. `unified_exec`, `apps`, `hooks`.
+      stage: >
+        under-development | experimental | stable | deprecated | removed.
+        Experimental entries also carry a menu name, description and optional
+        announcement.
+      default_enabled: boolean
+  stage-lifecycle: >
+    A flag starts under development (off, not advertised; enabling one prints
+    the warning "Under-development features enabled: ..." unless
+    `suppress_unstable_features_warning = true`). It may become experimental,
+    listed in `/experimental` for users to opt in. Stable flags are usually
+    default-on and kept only for ad-hoc disabling. Deprecated flags still work
+    but warn. Removed flags are accepted and ignored so old configs keep
+    loading. At this snapshot roughly 110 are under development, 5
+    experimental, 83 stable, 4 deprecated and 51 removed.
+  legacy-aliases: >
+    Old keys map onto current features with a deprecation notice, e.g.
+    `connectors` to `apps`, `codex_hooks` to `hooks`, `web_search` to
+    `web_search_request`, `experimental_use_unified_exec_tool` to
+    `unified_exec`. Unknown keys log a warning (an error under
+    [Codex.Config.strict-config]).
+
+behavior:
+  resolve-features: |
+    1. Start from every spec's `default_enabled`.
+    2. Apply legacy top-level toggles, then the merged `features` table of the
+       base config and then of a legacy profile, translating aliases.
+    3. Apply CLI and per-thread overrides.
+    4. Normalize dependencies (e.g. `code_mode_only` turns on `code_mode`).
+    5. Wrap in `ManagedFeatures`: [Codex.Config.Features.pinning].
+  pinning: |
+    How feature requirements are enforced.
+    1. The `features` table in requirements pins keys to true or false.
+    2. Each candidate feature set has the pins applied over it, then is
+       normalized; if normalization would contradict a pin, loading fails with
+       `ConstraintError` naming the requirement source.
+    3. Every later mutation (toggle in the UI, runtime refresh) goes through
+       the same check, so a pinned flag cannot be flipped for the life of the
+       session.
+
+connects_to:
+  Codex.Config.Requirements: Reads feature pins from `feature_requirements`.
+  Codex.Config.Edits: The `/experimental` menu persists toggles through it.

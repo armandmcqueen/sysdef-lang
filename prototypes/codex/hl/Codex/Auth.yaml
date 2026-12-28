@@ -1,0 +1,24 @@
+component: Codex.Auth
+description: >
+  Who Codex acts as. The main path is signing in with a ChatGPT account
+  (in a browser, or by device code on a headless machine); an API key,
+  tokens supplied by a host application, and workload or agent
+  identities also work. Credentials are kept in a file, the OS keyring
+  or an encrypted store, and refreshed before they expire.
+
+must:
+  no-cross-account-overwrite: >
+    Refreshing one login's tokens never overwrites a different
+    account's stored credentials.
+  admin-controls-login: >
+    An Administrator can require a login method and restrict which
+    workspaces may be used.
+
+must_not:
+  secrets-on-command-line: >
+    Secrets are never taken as command-line arguments, where other users
+    of the machine could see them.
+
+connects_to:
+  Codex.ChatGptBackend: Signs in, refreshes and revokes tokens.
+  Codex.Host: Stores credentials in files or the OS keyring.

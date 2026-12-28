@@ -1,0 +1,108 @@
+component: Codex.Core
+description: >
+  The agent engine. Each live [Codex.thread] is a session with a queue of
+  submissions going in and a stream of events coming out; whoever drives
+  the thread (normally [Codex.AppServer]) only submits input and reads
+  events. Inside, the engine runs turns: it builds the prompt, calls the
+  model, runs the tools the model asks for, and repeats until the model
+  is done, recording everything as it goes.
+
+must:
+  one-turn-at-a-time: >
+    A thread runs at most one turn at a time. Input that arrives during
+    a turn steers it or waits; it never starts a second turn alongside.
+  every-turn-ends-once: >
+    Every turn ends exactly once, as completed, failed or interrupted,
+    and clients are told which.
+  replayable: >
+    What the model saw can be rebuilt from the thread's record, so a
+    resumed thread continues exactly where it left off.
+  interrupt-always-works: >
+    An interrupt or an approval answer is handled promptly however busy
+    the thread is.
+
+must_not:
+  model-changes-policy: >
+    The model cannot change the thread's sandbox, approval or permission
+    settings. Only the User, through a client, and configuration can.
+
+components:
+  ThreadManager:
+    description: >
+      Owns the live threads in a process and the services they share.
+      Starts, resumes, forks and shuts down threads. Rewinding a
+      conversation is a fork that drops the later part.
+  Session:
+    description: >
+      One thread's state and its single loop over incoming submissions.
+      Decides whether new input starts a turn, steers the running one,
+      or is turned away.
+  Turn:
+    description: >
+      The agent loop for one turn: call the model, start tools while the
+      answer is still streaming, feed results back, repeat until a final
+      answer. New input from the User lands between steps.
+  Context:
+    description: >
+      Assembles what the model sees: base instructions, the project's
+      AGENTS.md files, a description of the environment and permissions,
+      and the conversation so far. Keeps the start of the prompt stable
+      from request to request so the provider's cache keeps working.
+    must:
+      untrusted-instructions-ignored: >
+        AGENTS.md from a project the User has not trusted is not loaded.
+  Compaction:
+    description: >
+      Keeps a long thread inside the model's context window by replacing
+      older history with a summary, automatically near the limit or when
+      the User asks with /compact.
+    must:
+      compaction-is-a-checkpoint: >
+        A compaction is recorded once and replayed on resume, never redone.
+  Review:
+    description: >
+      Code review (/review and `codex review`). A separate, restricted
+      reviewer looks at a diff and returns findings; only the findings
+      return to the conversation.
+  MultiAgent:
+    description: >
+      Lets the agent spawn, message, wait for and stop sub-agents, each a
+      thread of its own, in roles such as explorer or worker.
+    must:
+      children-never-exceed-parent: >
+        A sub-agent never has more permission than the agent that spawned
+        it, and how many may run and how deep they nest is bounded.
+  ExtensionHost:
+    description: >
+      The internal plug-in contract many features are built on (goals,
+      memories, web search, image generation, skills, MCP, the automatic
+      reviewer). Extensions contribute context, tools and lifecycle
+      handling to each thread.
+    must_not:
+      extension-widens-authority: >
+        An extension can restrict what a thread may do but never widen it.
+  Memories:
+    description: >
+      Memory across conversations. In the background, Codex distils
+      finished conversations into notes and consolidates them into a
+      memory folder; new conversations get a short summary of it.
+    must_not:
+      memory-blocks-work: >
+        Memory work never delays or breaks a conversation, and never mines
+        sub-agent or throwaway sessions.
+  Realtime:
+    description: >
+      Voice mode. A speech model talks with the User and hands real work
+      to the thread's agent as ordinary turns, then speaks the results.
+    must:
+      voice-has-no-shortcut: >
+        Work requested by voice goes through ordinary turns, with the same
+        approvals and sandbox.
+
+connects_to:
+  Codex.Models: Sends each model request and receives the streamed answer.
+  Codex.Tools: Runs every tool call the model makes.
+  Codex.Persistence: Appends everything that happens to the thread's record, and reads it back on resume.
+  Codex.Safety.Approvals: Asks for decisions on actions that need one.
+  Codex.Extensibility: Loads servers, skills, plugins and hooks into each thread.
+  Codex.Environments: Learns where each turn's commands and files live.

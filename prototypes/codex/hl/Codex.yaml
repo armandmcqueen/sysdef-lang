@@ -1,0 +1,164 @@
+system: Codex
+description: >
+  A coding agent that runs on the developer's own machine. The developer
+  asks for something in natural language; an OpenAI model plans the work
+  and acts on the developer's code through tools (running commands,
+  editing files, calling external services); Codex enforces what those
+  actions are allowed to touch; and the conversation is saved so it can
+  be resumed, forked or reviewed later.
+
+  One agent engine sits behind many faces. The terminal UI, headless
+  runs, the SDKs, the IDE extension and the desktop and mobile apps are
+  all clients of the same JSON-RPC service, so a capability added to the
+  engine reaches every surface at once.
+
+  This model describes the open-source repository github.com/openai/codex
+  at commit cc02805 (12 December 2026): the Rust workspace in `codex-rs`,
+  the npm launcher and the two SDKs. The hosted Codex Cloud service, the
+  ChatGPT backend and the closed-source client apps appear only as
+  external systems.
+
+actors:
+  User:
+    description: >
+      The developer driving Codex. Asks for work, steers or interrupts it
+      while it runs, approves actions that need a human, and decides what
+      Codex may touch on their machine.
+    connects_to:
+      Codex.Tui: Types prompts, slash commands and approval decisions.
+      Codex.Exec: Starts one-shot runs from scripts and CI.
+      Codex.ClientApp: Works with Codex from an editor, the desktop or a phone.
+  Administrator:
+    description: >
+      Sets policy for everyone in an organization: which sandbox and
+      approval settings are allowed, which tools, servers and logins may
+      be used, and what may leave the machine. Their policy constrains the
+      User's choices; it does not merely suggest defaults.
+    connects_to:
+      Codex.Config.Requirements: Publishes managed requirements by file, MDM or cloud.
+  Integrator:
+    description: >
+      A developer who builds Codex into their own product or automation,
+      through the SDKs or by speaking the app-server protocol directly.
+    connects_to:
+      Codex.Sdk: Drives threads and turns from TypeScript or Python.
+      Codex.AppServer: Speaks the JSON-RPC protocol directly.
+
+must:
+  local-first: >
+    The agent's actions happen on the User's machine, or on an execution
+    environment the User chose. Conversations, configuration and memory
+    are kept as files the User owns under one home directory.
+  bounded-by-default: >
+    Out of the box, commands the model runs are sandboxed: they cannot
+    reach the network, and cannot write anywhere until the User has made
+    a trust decision about the project, after which they may write only
+    inside it. Going beyond that needs the User's approval.
+    The User can widen this; an Administrator can forbid widening it.
+  human-stays-in-control: >
+    The User can see every action the agent takes as it happens, and can
+    stop or redirect a running task at any moment.
+  same-engine-everywhere: >
+    Every surface gets the same agent behavior and the same safety rules,
+    because every surface goes through [Codex.AppServer] to
+    [Codex.Core].
+  resumable: >
+    Any conversation can be resumed or forked after a restart with its
+    full history.
+
+must_not:
+  admin-policy-bypassed: >
+    Nothing a User, a repository or the model does relaxes a requirement
+    an Administrator has set.
+  model-grants-itself-authority: >
+    Nothing the model produces, including tool calls, sub-agents, scripts
+    or text that tools read back, gives the agent more permission than
+    the User and policy have granted.
+  silent-exfiltration: >
+    Prompts, code and conversation history are not sent anywhere except
+    to the configured model provider, unless the User or Administrator
+    has turned on a destination that says so.
+
+data:
+  thread: >
+    A conversation with the agent: its history, its settings and the
+    environment it acts on. Threads persist, and can be resumed, forked,
+    rolled back, archived or deleted. A sub-agent is also a thread.
+  turn: >
+    One unit of work inside a thread: it starts with User input and ends
+    when the agent gives a final answer, fails or is interrupted. A turn
+    may call the model many times.
+  item: >
+    One thing that happened inside a turn and that a client shows: a
+    message, a reasoning summary, a command run, a file change, a tool
+    call, a plan update, an approval. Clients render threads as lists of
+    items.
+
+behavior:
+  request-to-result: |
+    The main path, from a request to changed code.
+    1. The User types a request in a client, which sends it to
+       [Codex.AppServer] as a new turn on a thread.
+    2. [Codex.Core] assembles the prompt from the thread's history, the
+       project's instructions and the available tools, and sends it to
+       the model through [Codex.Models].
+    3. The model answers with text and tool calls. [Codex.Tools] runs
+       each call; commands and edits pass through [Codex.Safety], which
+       allows, sandboxes, asks the User, or refuses.
+    4. Tool results go back to the model and steps 2 and 3 repeat until
+       the model gives a final answer.
+    5. Everything that happens streams to the client as items and is
+       appended to the thread's record in [Codex.Persistence].
+
+components:
+  Cli:              # hl/Codex/Cli.yaml
+  Tui:              # hl/Codex/Tui.yaml
+  Exec:             # hl/Codex/Exec.yaml
+  Sdk:              # hl/Codex/Sdk.yaml
+  AppServer:        # hl/Codex/AppServer.yaml
+  Core:             # hl/Codex/Core.yaml
+  Models:           # hl/Codex/Models.yaml
+  Auth:             # hl/Codex/Auth.yaml
+  Tools:            # hl/Codex/Tools.yaml
+  Extensibility:    # hl/Codex/Extensibility.yaml
+  Safety:           # hl/Codex/Safety.yaml
+  Environments:     # hl/Codex/Environments.yaml
+  Persistence:      # hl/Codex/Persistence.yaml
+  Config:           # hl/Codex/Config.yaml
+  Observability:    # hl/Codex/Observability.yaml
+  Cloud:            # hl/Codex/Cloud.yaml
+
+  ModelProvider:
+    external: true
+    description: >
+      Where inference happens: the OpenAI Responses API by default, or
+      another provider that speaks the same API (Azure, Bedrock, Vertex,
+      a local Ollama or LM Studio).
+  ChatGptBackend:
+    external: true
+    description: >
+      OpenAI's hosted services behind a ChatGPT login: sign-in, usage and
+      rate limits, the model catalog, managed configuration, the plugin
+      and connector catalogs, the remote-control relay and Codex Cloud.
+  McpServer:
+    external: true
+    description: >
+      Any Model Context Protocol server the User or a plugin configures,
+      local or remote, that offers tools and resources to the agent.
+  Host:
+    external: true
+    description: >
+      The machine Codex acts on: its filesystem, shells, processes, git,
+      OS keyring and the operating system's sandboxing facilities.
+  ClientApp:
+    external: true
+    description: >
+      Closed-source clients that speak the app-server protocol: the IDE
+      extension, the desktop app and the mobile app.
+    connects_to:
+      Codex.AppServer: Drives threads and answers approval requests, locally or through remote control.
+  TelemetryCollector:
+    external: true
+    description: >
+      Where operators send OpenTelemetry logs, traces and metrics, when
+      they choose to.

@@ -1,0 +1,21 @@
+component: Codex.Environments
+description: >
+  Where the agent's commands and file operations actually run. The local
+  environment is the machine Codex runs on. Any other environment, such
+  as a remote dev box or container, is reached through `codex
+  exec-server`, a small server that runs processes and file operations
+  on Codex's behalf while the model, configuration and credentials stay
+  with Codex. A thread chooses its environments; a turn can override
+  that choice.
+
+must:
+  same-tools-everywhere: >
+    Tools behave the same whether the environment is local or remote.
+  sandbox-where-it-runs: >
+    The sandbox is enforced on the machine that runs the command.
+  no-environment-no-hands: >
+    A thread with no environment gives the model no shell or file tools.
+
+connects_to:
+  Codex.Host: Runs processes and touches files.
+  Codex.Cloud: Finds registered remote environments.
