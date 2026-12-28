@@ -1,0 +1,87 @@
+component: Codex.Tools.Router
+description: >
+  Turns model output items into tool calls and runs them. Three layers:
+  `ToolRouter` (the per-step registry plus its model-visible specs; parses
+  items into a [Codex.Tools.tool-call]), `ToolCallRuntime` (the per-turn
+  scheduler that admits calls in parallel or exclusively) and
+  `ToolRegistry::dispatch` (the per-call pipeline of hooks, review, lifecycle
+  events and the handler). Implemented in `core/src/tools/router.rs`,
+  `parallel.rs` and `registry.rs`.
+
+must:
+  call-id-runs-once: >
+    A call id is reserved before dispatch and a second call with the same id
+    in the turn is refused, so a replayed or duplicated item never executes a
+    tool twice.
+  results-in-emission-order: >
+    Calls start as soon as their output item is complete in the stream (when
+    `responses.process_mode` is the default `streaming`), but their outputs
+    are recorded in the order the model emitted the calls.
+
+data:
+  parallel-gate: >
+    One read/write lock per turn. A call to a tool whose runtime reports
+    `supports_parallel_tool_calls` takes it shared; any other call takes it
+    exclusively, so it runs alone and waits for in-flight parallel calls.
+    Parallel-safe: exec_command, write_stdin, view_image, tool_search, MCP
+    resource tools, dynamic tools, and MCP tools that declare it or are
+    annotated read-only. Exclusive by default: apply_patch, update_plan,
+    request_user_input and anything that does not opt in.
+  aborted-output: >
+    The output given to a call cancelled by the user: the wall time and
+    "aborted by user". A call refused before its handler starts (stop
+    requested, work budget exhausted) gets "aborted before handler start".
+
+behavior:
+  build-tool-call: |
+    1. `function_call` item: name and optional namespace become the tool name
+       (the default namespace is `functions`); arguments stay a raw JSON
+       string. Older conversations that used a tool before it moved into a
+       namespace are mapped to the namespaced tool when it is trusted.
+    2. `custom_tool_call` item: the raw `input` text is the payload
+       (apply_patch, code mode exec).
+    3. `tool_search_call` item with `execution: "client"`: arguments are parsed
+       as `{query, limit}`; a parse failure goes back to the model.
+    4. Any other item, including hosted `web_search_call`, is not a client
+       tool call.
+  dispatch: |
+    Runs per call, inside a spawned task owned by the turn.
+    1. Reserve the call id; record the call; increment the turn's call count.
+    2. Wait until the tool reports ready (for example an MCP server still
+       starting), then take the [Codex.Tools.Router.parallel-gate].
+    3. Look up the tool. Unknown names return "unsupported call: NAME" to the
+       model; a payload of the wrong kind is a fatal error.
+    4. Resolve which environment the call targets (an optional
+       `environment_id` argument, else the primary one; see
+       [Codex.Environments]).
+    5. Run PreToolUse hooks ([Codex.Extensibility.Hooks]). A hook may block
+       the call (the reason goes to the model) or rewrite its input.
+    6. For tools that require it, have [Codex.Safety.Guardian] review the
+       native call before execution.
+    7. Check the session's start denial (interrupt, budget); emit the
+       tool-start lifecycle event.
+    8. Run the handler. Shell and patch handlers go through
+       [Codex.Tools.Orchestrator]; most others just compute an output.
+    9. Emit the finish event with outcome completed, failed, blocked or
+       aborted, then run PostToolUse hooks, which can replace the output the
+       model sees but cannot undo the execution.
+    10. Convert the result to a `function_call_output` or
+        `custom_tool_call_output` item, or to a value for the calling code
+        mode script.
+  cancel: |
+    1. A turn interrupt cancels each call's token.
+    2. Handlers that observe the token and promise to finish (exec, which must
+       kill its process) are awaited; others are dropped.
+    3. Each cancelled call still produces an
+       [Codex.Tools.Router.aborted-output] so history stays paired.
+
+connects_to:
+  Codex.Core.Turn: >
+    Called by the sampling loop for each tool-call item; returns futures the
+    loop drains in order before the next request.
+  Codex.Extensibility.Hooks: Runs PreToolUse and PostToolUse hooks around every call.
+  Codex.Safety.Guardian: Requests review of calls marked for native review.
+  Codex.Observability: >
+    Emits per-call trace spans and `tool_result` telemetry tagged with tool
+    name, sandbox type and, for shell commands, a parsed command category
+    (read, list_files, search, unknown, mixed).

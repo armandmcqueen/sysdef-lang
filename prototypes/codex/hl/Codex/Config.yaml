@@ -1,0 +1,47 @@
+component: Codex.Config
+description: >
+  Turns many TOML sources into one settled configuration for each
+  thread. There are two separate stacks. Configuration layers set
+  values: built-in defaults, system files, the User's
+  `~/.codex/config.toml`, named profiles, a project's
+  `.codex/config.toml`, and command-line overrides, later ones winning.
+  Requirements, from an Administrator, constrain values: they pin a
+  setting or limit it to a list, and they are checked again whenever a
+  value changes at runtime. Config can be edited by clients and applied
+  to running threads without a restart.
+
+must:
+  traceable: >
+    Every effective setting can be traced to the layer or requirement
+    that produced it.
+  noncompliant-falls-back: >
+    A configured value that requirements forbid is replaced by a
+    permitted one, with a visible warning; broken policy fails closed.
+
+must_not:
+  requirements-widened: >
+    No layer, profile or override widens what requirements allow.
+  repository-redirects-secrets: >
+    A repository's own config cannot decide where credentials are sent,
+    which model provider is used, or which local commands run; and an
+    untrusted project's config is not loaded at all.
+
+components:
+  Layers:
+    description: >
+      The ordered stack of sources that set values, and how they merge.
+  Requirements:
+    description: >
+      Administrator policy from a system file, device management or the
+      ChatGPT backend. It can pin values, allow lists of values, and add
+      managed hooks, rules, server allowlists and paths that may not be
+      read.
+  Features:
+    description: >
+      A registry of named feature flags, each at a stage from under
+      development through experimental and stable to removed. Removed
+      flags are still accepted so old configs keep loading.
+
+connects_to:
+  Codex.ChatGptBackend: Fetches cloud-managed configuration and requirements.
+  Codex.Host: Reads config files and device-management settings.

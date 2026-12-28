@@ -1,0 +1,77 @@
+component: Codex.Extensibility
+description: >
+  Capability that users, organizations and package authors add without
+  changing Codex. MCP servers and connectors add tools; skills add
+  know-how the agent loads when relevant; hooks run the User's own code
+  at points in the agent's lifecycle; plugins bundle all of these into
+  installable packages. Each reaches a turn as tools, as context, or as
+  code run around events. Codex is an MCP client only; it does not serve
+  MCP itself.
+
+  Hooks and plugin layouts deliberately follow the formats Claude Code
+  uses, so existing hooks and plugins carry over.
+
+must:
+  same-checks-as-built-ins: >
+    Tools added this way go through the same approvals and sandbox as
+    built-in tools.
+  broken-extension-is-skipped: >
+    One extension failing to load or start is reported and skipped; it
+    does not stop Codex, unless the User marked it required.
+
+must_not:
+  admin-overridden: >
+    User or project configuration never enables something an
+    Administrator has disallowed.
+
+components:
+  Mcp:
+    description: >
+      Connects to MCP servers (local processes or HTTP endpoints, with
+      OAuth where needed) and offers their tools to the model under
+      namespaced names. Each server and tool can be set to run freely,
+      ask first, or ask only for tools that write.
+    must_not:
+      model-sets-server-authority: >
+        What a server is told about the sandbox and the User comes from
+        Codex, never from the model's arguments.
+  Skills:
+    description: >
+      Folders with a SKILL.md and supporting files. The agent sees a
+      short catalog of skill names and descriptions, and reads a skill in
+      full when the User names it or the task calls for it. Skills come
+      from the repository, the User, the organization, plugins and Codex
+      itself.
+    must:
+      catalog-stays-small: >
+        The catalog takes a bounded share of the context window however
+        many skills are installed.
+  Plugins:
+    description: >
+      Installable packages from marketplaces (a curated OpenAI one, the
+      User's own, or hosted by ChatGPT) that add skills, MCP servers,
+      connectors and hooks in one step.
+    must:
+      runs-from-installed-copy: >
+        A plugin runs from its installed, versioned copy, and a hosted
+        archive's signature is checked before it is unpacked.
+  Hooks:
+    description: >
+      The User's commands run at lifecycle events (session start, before
+      and after a tool call, a permission request, the end of a turn and
+      others). A hook can block or rewrite a tool call, answer a
+      permission request, add context, or make the agent keep going.
+    must_not:
+      untrusted-hooks-run: >
+        A hook from an untrusted source, or one changed since it was
+        trusted, does not run.
+  Connectors:
+    description: >
+      Third-party apps the User has linked to their ChatGPT account,
+      offered to the agent as tools through one OpenAI-hosted MCP server.
+      Available only when signed in with ChatGPT.
+
+connects_to:
+  Codex.McpServer: Starts or connects to servers and calls their tools.
+  Codex.ChatGptBackend: Fetches marketplaces, hosted plugins and connectors.
+  Codex.Config.Layers: Reads which servers, skills, plugins and hooks are enabled.

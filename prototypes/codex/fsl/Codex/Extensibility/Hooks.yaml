@@ -1,0 +1,129 @@
+component: Codex.Extensibility.Hooks
+description: >
+  User handlers that run at fixed points in a session and can observe,
+  block, rewrite or add context. The event names, the JSON stdin/stdout
+  contract, the exit-code-2 convention, the tool-name aliases and
+  `CLAUDE_PLUGIN_ROOT` are deliberately compatible with Claude Code, so
+  existing hook scripts and plugins run unchanged. Crate `codex-hooks`
+  discovers and parses hooks. `core/src/hook_runtime.rs` calls them. The
+  `hooks` feature flag is on by default ([Codex.Config.Features]). The
+  legacy top-level `notify` argv still runs a program after each turn,
+  passing a JSON summary.
+
+must:
+  host-side-execution: >
+    Hooks run on the Codex host, with the local working directory, even when
+    the turn's tools target a remote environment ([Codex.Environments]).
+  bounded-teardown-hooks: >
+    SessionEnd and Interrupt hooks default to a 1-second timeout, and any
+    configured timeout is clamped to 3 seconds, so quitting is never held
+    hostage. Every other hook defaults to 600 seconds.
+
+must_not:
+  untrusted-hooks-run: >
+    A hook that is not managed and not built in does not run until
+    `hooks.state.<key>.trusted_hash` equals the hash of its current
+    normalized definition. Changing the command makes it Modified, and it
+    stops running. This is how [Codex.Extensibility.run-unreviewed-hook-code]
+    is met.
+
+data:
+  event:
+    description: The 14 hook events.
+    type: >
+      PreModelRequest | PostModelRequest | PreToolUse | PermissionRequest |
+      PostToolUse | PreCompact | PostCompact | SessionStart | SessionEnd |
+      UserPromptSubmit | SubagentStart | SubagentStop | Stop | Interrupt
+  handler:
+    description: >
+      One entry in a matcher group. Only `command` and `mcp_tool` run. The
+      `prompt` and `agent` types parse, but are skipped with a warning.
+    fields:
+      type: command | mcp_tool | prompt | agent
+      command / commandWindows: The shell command (command type).
+      server / tool / input: An MCP tool to call, with templated arguments (mcp_tool type).
+      timeout: Seconds.
+      async: Run without waiting. The result cannot block anything.
+      onFailure: continue (the default) | block. Whether a crash or timeout acts as a block.
+      additionalContextLimit: >
+        Token threshold for spilling `additionalContext` to a file and
+        injecting only a preview. Default 2,500. For mcp_tool hooks the
+        ceiling is 10,000.
+  hook-input:
+    description: >
+      The JSON written to a command's stdin. Every event has session_id,
+      turn_id, transcript_path, cwd, hook_event_name, model and
+      permission_mode, plus agent_id and agent_type inside subagents. Each
+      event adds its own fields. Tool events add tool_name, tool_input and
+      tool_use_id.
+  hook-state:
+    description: >
+      Trust status (managed | trusted | untrusted | modified) is computed
+      from `hooks.state.<key>` in the user's config.toml, which holds `enabled`,
+      `trusted_hash` and `trusted_content_hash`. The TUI's hooks review
+      screen and app-server config writes set it. Later layers win field by
+      field.
+
+config:
+  hooks:
+    description: >
+      Hook definitions. A layer can define them as a `hooks` table in its
+      config.toml, or as `hooks.json` in its config folder: for example
+      `~/.codex/hooks.json`, or `.codex/hooks.json` in a project. The shape is
+      event name to a list of matcher groups, each `{ matcher, hooks }` with a list of handlers. A layer that has
+      both forms produces a warning.
+  allow-managed-hooks-only:
+    description: >
+      A requirement in [Codex.Config.Requirements]. When true, only hooks
+      from managed sources are discovered.
+
+behavior:
+  discovery: |
+    Runs at session start, and again when the config or plugins change.
+    1. Add managed hooks from requirements. They are always trusted, and a
+       required managed hook that fails to load is a startup error.
+    2. For each config layer from lowest to highest priority, load its
+       hooks.json and its TOML hooks.
+    3. Add plugin hooks (`hooks/hooks.json`), with `PLUGIN_ROOT`,
+       `PLUGIN_DATA` and their `CLAUDE_*` twins in the environment.
+    4. For each handler, compile the matcher as a regex (`*` or empty means
+       all), hash the normalized definition, and keep it only if it is
+       enabled and managed, built in or trusted.
+  dispatch: |
+    Runs whenever one of the events happens.
+    1. Select the handlers whose matcher matches the event's subject: the
+       tool name for tool events, the trigger for compaction, the source for
+       SessionStart, the reason for SessionEnd, the agent type for subagent
+       events. Tool names are canonical (`Bash` for shell tools,
+       `apply_patch`, `mcp__<server>__<tool>`). `Write` and `Edit` also match
+       apply_patch, and `Agent` also matches spawn_agent.
+    2. Run them concurrently, with the event JSON on stdin.
+    3. Read the outcome. Exit 0 with JSON stdout is parsed as the output
+       below. Exit 2 means block, with stderr as the reason. Any other exit
+       code is an error that is reported and otherwise ignored, unless
+       `onFailure = "block"`.
+  effects: |
+    What a sync hook's output can do, by event. Every event accepts
+    `continue`, `stopReason`, `systemMessage` and `suppressOutput`.
+    1. PreToolUse: deny, through `permissionDecision` or the legacy
+       `decision = "block"` with a reason. The tool does not run, and the
+       model gets "Tool call blocked by PreToolUse hook: <reason>". The hook
+       may also return `updatedInput` together with allow, and
+       `additionalContext`.
+    2. PermissionRequest: runs before an approval prompt reaches the user, and
+       may answer it with allow or deny ([Codex.Safety.Approvals]).
+    3. PostToolUse: block, which turns the result into an error message to the
+       model, or replace the model-visible output with feedback. For MCP
+       tools it can also return `updatedMCPToolOutput`.
+    4. UserPromptSubmit and SessionStart: add `additionalContext` to the
+       turn's context, or set `continue = false` to stop the turn before it
+       samples.
+    5. Stop and SubagentStop: block with a reason. The agent does not stop.
+       The reason becomes a continuation prompt and the turn goes on
+       ([Codex.Core.Turn]).
+    6. PreCompact, PostCompact, SessionEnd and Interrupt: observe only.
+
+connects_to:
+  Codex.Core.Turn: Called at prompt submit, before and after model requests, at stop and at interrupt.
+  Codex.Tools.Router: Wraps every tool call with PreToolUse and PostToolUse.
+  Codex.Extensibility.Mcp: Runs `mcp_tool` handlers as calls on a configured MCP server.

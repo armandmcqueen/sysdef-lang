@@ -1,0 +1,66 @@
+component: Codex.Persistence
+description: >
+  Everything Codex keeps between processes, all under the Codex home
+  (`$CODEX_HOME`, default `~/.codex`). The central split is canonical versus
+  derived: a thread's history is an append-only JSONL rollout file
+  ([Codex.Persistence.Rollout]) and that file is the truth; SQLite databases
+  ([Codex.Persistence.StateDb]) index and project it for listing, search and
+  paging and can be rebuilt from the files. Core never touches either
+  directly; it goes through the storage boundary
+  [Codex.Persistence.ThreadStore]. Separately, the cross-session prompt history
+  used for recall in the composer is [Codex.Persistence.History].
+
+  Abstraction level chosen: on-disk layout, record kinds, which store is
+  authoritative, and lifecycle operations; schemas only where a reader needs them.
+
+must:
+  rollout-is-canonical: >
+    A thread's rollout files are the authoritative record of its history. Any
+    SQLite row about a thread is derived and must be recoverable from the files.
+  append-only-history: >
+    Persisted history is only appended to. Rollback, revert, fork and
+    compaction are recorded by adding records or creating new files, never by
+    rewriting earlier lines.
+  works-without-sqlite: >
+    If the state database cannot be opened, Codex still records, lists and
+    resumes threads from the files alone, with reduced features.
+
+data:
+  codex-home-layout:
+    description: Files and directories in the Codex home relevant to persistence.
+    fields:
+      sessions/YYYY/MM/DD/: Active rollout files, bucketed by creation date (UTC).
+      archived_sessions/: Archived rollout files, flat.
+      session_index.jsonl: Append-only thread name index, guarded by session_index.jsonl.lock.
+      history.jsonl: Cross-session prompt history.
+      thread-writer-locks/: Per-thread cross-process writer lock files.
+      "state_5.sqlite and siblings": >
+        The SQLite databases, in the Codex home unless `sqlite_home` or
+        `CODEX_SQLITE_HOME` moves them.
+      db-backups/: Corrupt databases moved aside by automatic recovery.
+      worktrees/: Managed worktrees, see [Codex.Environments.Worktrees].
+
+config:
+  experimental-thread-store:
+    description: >
+      Which [Codex.Persistence.ThreadStore] implementation to build: `Local`
+      (rollout files plus SQLite) or `InMemory {id}` for tests and debugging.
+    default: Local
+  codex-home:
+    description: Env var `CODEX_HOME`; the root of all persisted state.
+    default: ~/.codex
+
+components:
+  Rollout:
+  ThreadStore:
+  StateDb:
+  History:
+  AttachmentStore:
+    description: >
+      Storage-neutral interface (crate `codex-attachment-store`) for images and
+      tool-produced audio attached to conversations: `upload` returns either
+      inline content or a file reference, `resolve` returns metadata and
+      optionally a fresh URL, and `is_resolvable` lets an authoritative store
+      drop references only when the file is confirmed missing; access errors
+      keep the reference.
+

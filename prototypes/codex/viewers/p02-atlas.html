@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2 · Drill-down atlas</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  #crumbs { display: flex; align-items: center; gap: 8px; padding: 7px 20px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 13.5px; height: 37px; }
+  #crumbs a { cursor: pointer; font-family: var(--mono); font-size: 13px; }
+  #crumbs .cur { font-family: var(--mono); font-size: 13px; font-weight: 650; }
+  #crumbs .sep { color: var(--faint); }
+  #crumbs .lvl { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: calc(100vh - 80px); }
+  #map { overflow: auto; }
+  #canvas { position: relative; padding: 10px 18px 14px; min-width: 900px; }
+  .notice { background: var(--warn-soft); border: 1px solid #f3dcc0; color: var(--warn); border-radius: 6px; padding: 5px 10px; font-size: 13px; margin-bottom: 8px; }
+  svg.edges { position: absolute; left: 0; top: 0; overflow: visible; }
+  /* Line bodies sit under the boxes; only the count badges are drawn on top. */
+  svg.back { z-index: 0; }
+  svg.front { z-index: 3; pointer-events: none; }
+  svg.back .hit { stroke: transparent; fill: none; cursor: pointer; pointer-events: stroke; }
+  svg.back .ln { stroke: #26262b; stroke-opacity: 0.55; stroke-linecap: round; pointer-events: none; }
+  svg.back .sel .ln { stroke: var(--accent); stroke-opacity: 0.95; }
+  svg.front .badge { cursor: pointer; pointer-events: all; }
+  svg.front .badge rect { fill: #fff; stroke: #26262b; stroke-width: 1; }
+  svg.front .sel rect { stroke: var(--accent); fill: var(--accent-soft); }
+  svg.front .badge text { font: 600 11px var(--sans); fill: #26262b; text-anchor: middle; dominant-baseline: central; }
+
+  .cap2 { font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+  .cap2 span { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--faint); }
+  .actors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 20px; margin: 0 200px 14px 0; align-items: start; }
+  .actors .cap2 { grid-column: 1 / -1; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 20px; align-items: start; }
+  .l2 .cols { gap: 44px; }
+  .boundary { border: 2px solid var(--sub, #55555a); border-radius: 12px; padding: 8px 14px 14px; }
+  .bhead { position: relative; z-index: 1; margin-bottom: 12px; padding: 3px 6px 5px; border-radius: 7px; border: 1px solid transparent; }
+  .bhead[data-node] { cursor: pointer; background: var(--bg); }
+  .bhead[data-node]:hover, .bhead.focus, .bhead.near, .bhead.end { border-color: #55555a; background: var(--panel); }
+  .bhead .nm { font-family: var(--mono); font-weight: 700; font-size: 16px; }
+  .bhead .prose { font-size: 14px; line-height: 1.4; color: #333; margin-top: 1px; }
+  .bhead .own { font-size: 12.5px; margin-left: 10px; cursor: pointer; }
+  .bhead .cnt { font-size: 11px; color: var(--faint); margin-left: 8px; }
+  .bhead .tags { margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 18px; }
+  .grid.g2 { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 24px 22px; }
+  .outside { display: grid; gap: 9px; }
+
+  .box { position: relative; z-index: 1; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--sub, #999); border-radius: 7px; padding: 6px 10px 7px; cursor: pointer; transition: opacity 150ms, box-shadow 150ms; }
+  .box:hover, .box.focus { box-shadow: 0 3px 14px rgba(0,0,0,0.13); border-color: var(--sub, #999); }
+  .box.near, .box.end { border-color: var(--sub, #999); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sub, #999) 30%, transparent); }
+  /* Faded boxes stay opaque (only their content fades) so lines never show through their text. */
+  .dim > * { opacity: 0.36; }
+  .box.dim { border-top-color: color-mix(in srgb, var(--sub, #999) 35%, #fff); }
+  .box .bn { font-family: var(--mono); font-weight: 700; font-size: 13.5px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .box .bn .cnt { font-family: var(--sans); font-weight: 500; font-size: 11px; color: var(--faint); margin-left: auto; white-space: nowrap; }
+  .box .bs { font-family: var(--serif); font-size: 13px; line-height: 1.38; color: #333; margin-top: 2px; }
+  .box .bs code { font-size: 0.82em; }
+  .box .bs a.ref, .bhead .prose a.ref { pointer-events: none; }
+  .l1 .box .bs { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .box .foot { font-size: 11px; color: var(--faint); margin-top: 3px; }
+  .box.ext { border-style: dashed; border-top-style: solid; background: #f6f5f1; }
+  .box.actor { border-radius: 16px; border-top-width: 1px; background: #f6f5f1; }
+  .box.self { background: #f8f7f3; border-style: dashed; border-top-style: solid; }
+  .box.fslonly { background: #f7f9ff; }
+  .box.mini { padding: 5px 9px 6px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 3px 4px; margin-top: 6px; }
+  .tg { font-family: var(--mono); font-size: 10.5px; line-height: 1.5; padding: 0 5px; border-radius: 3px; border: 1px solid var(--line); background: #faf9f5; color: #444; cursor: pointer; }
+  .tg:hover { filter: brightness(0.94); }
+  .tg.must { background: var(--ok-soft); border-color: #bfe3cf; color: #14633a; }
+  .tg.must_not { background: var(--no-soft); border-color: #f3c6c2; color: #8f1f18; }
+  .tg.behavior { background: var(--accent-soft); border-color: #c9d7fb; color: #1f3f9c; }
+  .tg i { font: 700 8.5px var(--sans); letter-spacing: 0.04em; margin-left: 5px; padding: 0 3px; border-radius: 2px; background: rgba(255,255,255,0.85); color: var(--warn); vertical-align: 1px; }
+  .key { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .key .tg { cursor: default; }
+  .hlcount { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+
+  #side { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 16px 60px; }
+  #side h3 { font-size: 15px; margin-bottom: 4px; }
+  #side .note { font-size: 12.5px; color: var(--muted); margin: 4px 0 10px; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) max-content 26px; gap: 8px; align-items: center; padding: 3px 5px; border-radius: 5px; cursor: pointer; font-family: var(--mono); font-size: 12px; }
+  .pair:hover { background: var(--line-soft); }
+  .pair .split { font-family: var(--sans); font-size: 11px; color: var(--faint); white-space: nowrap; }
+  .pair .n { text-align: right; font-family: var(--sans); font-weight: 650; }
+  .pair .bar { grid-column: 1 / -1; height: 3px; background: #55555a; border-radius: 2px; margin-top: -2px; opacity: 0.55; }
+  .pair .ar { color: var(--faint); }
+  .dir { font-size: 12.5px; font-weight: 650; margin: 16px 0 4px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .dir .n { color: var(--faint); font-weight: 500; }
+  .rf { padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .rf .who { font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 5px; align-items: center; margin-bottom: 3px; }
+  .rf .who a.ref { white-space: normal; word-break: break-all; }
+  .rf .ar { color: var(--faint); }
+  .back-link { font-size: 12.5px; cursor: pointer; display: inline-block; margin-bottom: 10px; }
+
+  #unit { display: none; height: calc(100vh - 80px); overflow: auto; }
+  #unit .inner { max-width: 820px; margin: 0 auto; padding: 24px 34px 120px; }
+  body.l3 .stage { display: none; }
+  body.l3 #unit { display: block; }
+</style>
+</head>
+<body>
+<div id="crumbs"></div>
+<div class="stage">
+  <div id="map"><div id="canvas"></div></div>
+  <aside id="side"></aside>
+</div>
+<div id="unit"><div class="inner" id="unitBody"></div></div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  const model = await SD.load();
+  SD.header("P2 · Drill-down atlas", "HL and FSL are the same names at two levels of detail: a map with three click-in levels, where each part has a place.", ["source", "computed"]);
+  const esc = SD.esc, E = SD.E, ROOT = SD.root;
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("canvas"), side = $("side");
+
+  const rootHl = SD.rec(ROOT, "hl");
+  const tops = rootHl.components;                               // 16 subsystems + external systems
+  const externals = tops.filter((f) => SD.rec(f, "hl").external);
+  const subsystems = tops.filter((f) => !SD.rec(f, "hl").external);
+  const actors = rootHl.actors || [];
+  const isTop = new Set([...tops, ...actors]);
+  const isActor = (f) => actors.includes(f);
+
+  // ---- which box does a name belong to, at each level ----------------------
+  // Level 1: the subsystem / external system / actor that owns it. Names owned
+  // directly by the root (system-level requirements, data…) belong to the root,
+  // whose box is the boundary header.
+  const topOf = (fqn) => { const t = fqn.split(".").slice(0, 2).join("."); return isTop.has(t) ? t : ROOT; };
+  // Level 2 inside subsystem S: the child unit that owns it, S itself for S's
+  // own entries, or the level-1 box for anything outside S.
+  const placer = (S) => {
+    if (!S) return { place: topOf, inside: () => true };
+    const kids = new Set(SD.children(S));
+    const inside = (fqn) => fqn === S || fqn.startsWith(S + ".");
+    return { inside, place: (fqn) => { if (!inside(fqn)) return topOf(fqn); const c = fqn.split(".").slice(0, 3).join("."); return kids.has(c) ? c : S; } };
+  };
+
+  // Group every reference into box-to-box edges for the current level.
+  const aggregate = (S) => {
+    const { place, inside } = placer(S);
+    const edges = new Map(), internal = {};
+    for (const r of model.refs) {
+      if (S && !inside(r.src) && !inside(r.target)) continue;
+      const a = place(r.src), b = place(r.target);
+      if (a === b) { internal[a] = (internal[a] || 0) + 1; continue; }
+      const key = a < b ? a + "|" + b : b + "|" + a;
+      if (!edges.has(key)) edges.set(key, { key, a: a < b ? a : b, b: a < b ? b : a, refs: [], from: {} });
+      const e = edges.get(key); e.refs.push(r); e.from[a] = (e.from[a] || 0) + 1;
+    }
+    return { edges: [...edges.values()].sort((x, y) => y.refs.length - x.refs.length), internal };
+  };
+
+  // ---- state ---------------------------------------------------------------
+  let view = { level: 1, S: null, fqn: null };
+  let agg = null, focus = null, selKey = null, hoverKey = null, rects = null, notice = "";
+
+  // First sentence of a unit, and the layer it really came from. SD.describe
+  // falls back to the FSL when there is no HL record, so check the layer first.
+  const first = (fqn) => {
+    const hl = E[fqn].layers.hl ? SD.describe(fqn, "hl") : "";
+    return { text: SD.firstSentence(hl || SD.describe(fqn, "fsl")), layer: hl ? "hl" : "fsl" };
+  };
+  const layerMarks = (fqn) => { const L = E[fqn].layers; return L.hl && L.fsl ? SD.label("hl") + SD.label("fsl") : L.fsl ? SD.label("fsl", "FSL only") : SD.label("hl", "HL only"); };
+  const uniq = (fqn, field) => { const e = E[fqn], out = []; for (const l of ["hl", "fsl"]) for (const f of (e.layers[l]?.[field] || [])) if (!out.includes(f)) out.push(f); return out; };
+  // Requirement and behavior names of a unit. A name the HL also states is
+  // marked HL (or HL+FSL); unmarked names exist only in the FSL. A name can be
+  // one kind in the HL and another in the FSL: then it appears once per kind.
+  const tagsHtml = (fqn) => {
+    let h = "";
+    for (const kind of ["must", "must_not", "behavior"]) {
+      const seen = {};
+      for (const l of ["hl", "fsl"]) for (const f of (E[fqn].layers[l]?.[kind] || [])) (seen[f] ||= []).push(l);
+      for (const [f, ls] of Object.entries(seen)) {
+        const mark = ls.length === 2 ? "HL+FSL" : ls[0] === "hl" ? "HL" : (E[f].layers.hl ? "FSL" : "");
+        h += `<span class="tg ${kind}" data-go="${esc(f)}" title="${esc(kind.replace("_", " "))}: ${esc(SD.short(f))} · stated in the ${ls.map((x) => x.toUpperCase()).join(" and the ")}">${esc(E[f].name)}${mark ? `<i>${mark}</i>` : ""}</span>`;
+      }
+    }
+    return h ? `<div class="tags">${h}</div>` : "";
+  };
+  const linkCount = (id) => agg.edges.reduce((n, e) => n + (e.a === id || e.b === id ? e.refs.length : 0), 0);
+  const refsN = (id) => { const n = linkCount(id); return `${n} ref${n === 1 ? "" : "s"}`; };
+  const nodeName = (id) => (id === ROOT || (view.level === 2 && id === view.S) ? E[id].name + " itself" : E[id].name);
+  const inHl = (fqn) => { const kids = SD.children(fqn); return { n: kids.length, hl: kids.filter((k) => E[k].layers.hl).length }; };
+
+  const bigBox = (fqn, cls = "") => {
+    const s = first(fqn), k = inHl(fqn);
+    // The sentence is clamped to two lines so the whole system fits one screen; the full sentence is the tooltip.
+    const foot = cls ? `${refsN(fqn)}` : `${k.n ? `${k.n} parts · ${k.hl} in the HL` : "no parts"} · ${refsN(fqn)}`;
+    return `<div class="box ${cls}" data-node="${esc(fqn)}" style="--sub:${SD.color(fqn)}"><div class="bn">${esc(E[fqn].name)}${cls === "actor" ? `<span class="cnt">${foot}</span>` : ""}</div><div class="bs" title="${esc(s.text)}">${SD.inline(s.text)}</div>${cls === "actor" ? "" : `<div class="foot">${foot}</div>`}</div>`;
+  };
+
+  // ---- level 1: the whole system -------------------------------------------
+  const drawL1 = () => {
+    const s = first(ROOT);
+    canvas.className = "l1";
+    canvas.innerHTML = `<svg class="edges back"></svg>${notice}
+      <div class="actors"><div class="cap2">Actors <span>· outside the system</span></div>${actors.map((a) => bigBox(a, "actor")).join("")}</div>
+      <div class="cols">
+        <div class="boundary"><div class="bhead" data-node="${esc(ROOT)}"><span class="nm">${esc(E[ROOT].name)}</span> <span class="kind">system boundary</span> ${SD.label("hl", "HL only")}<span class="cnt">${linkCount(ROOT)} refs to its own entries</span><a class="own" data-go="${esc(ROOT)}">read them →</a><div class="prose">${SD.inline(s.text)}</div>${tagsHtml(ROOT)}</div>
+          <div class="grid">${subsystems.map((f) => bigBox(f)).join("")}</div></div>
+        <div class="outside"><div class="cap2">External systems <span>· outside</span></div>${externals.map((f) => bigBox(f, "ext")).join("")}</div>
+      </div><svg class="edges front"></svg>`;
+  };
+
+  // ---- level 2: one subsystem ----------------------------------------------
+  const drawL2 = () => {
+    const S = view.S, s = first(S), kids = SD.children(S), k = inHl(S);
+    const child = (f) => {
+      const fs = first(f), deeper = SD.children(f).length, nd = uniq(f, "data").length, nc = uniq(f, "config").length;
+      const foot = [deeper && `${deeper} part${deeper > 1 ? "s" : ""} inside`, nd && `${nd} data`, nc && `${nc} config`].filter(Boolean).join(" · ");
+      return `<div class="box ${E[f].layers.hl ? "" : "fslonly"}" data-node="${esc(f)}" style="--sub:${SD.color(f)}"><div class="bn">${esc(E[f].name)} ${layerMarks(f)}<span class="cnt">${refsN(f)}</span></div><div class="bs">${SD.inline(fs.text)}</div>${tagsHtml(f)}${foot ? `<div class="foot">${foot}</div>` : ""}</div>`;
+    };
+    const self = `<div class="box self" data-node="${esc(S)}" style="--sub:${SD.color(S)}"><div class="bn">${esc(E[S].name)} itself<span class="cnt">${refsN(S)}</span></div><div class="foot" style="margin-top:2px">entries the subsystem owns directly</div>${tagsHtml(S) || '<div class="foot">no requirements or behaviors of its own</div>'}</div>`;
+    // Everything outside S that some reference reaches: one small box each.
+    const out = {}; for (const e of agg.edges) for (const id of [e.a, e.b]) if (!placer(S).inside(id)) out[id] = (out[id] || 0) + e.refs.length;
+    const outIds = Object.keys(out).sort((x, y) => out[y] - out[x]);
+    const mini = (f) => `<div class="box mini ${isActor(f) ? "actor" : externals.includes(f) ? "ext" : ""}" data-node="${esc(f)}" style="--sub:${f === ROOT ? "#55555a" : SD.color(f)}"><div class="bn">${esc(nodeName(f))}<span class="cnt">${out[f]}</span></div></div>`;
+    canvas.className = "l2";
+    canvas.innerHTML = `<svg class="edges back"></svg>
+      <div class="cols">
+        <div class="boundary" style="--sub:${SD.color(S)}"><div class="bhead"><span class="nm">${esc(E[S].name)}</span> <span class="kind">subsystem</span> ${layerMarks(S)}<div class="prose">${SD.inline(s.text)}</div>
+          <div class="hlcount">${SD.label("computed")} ${k.hl} of ${k.n} parts are in the HL${k.n - k.hl ? `; the other ${k.n - k.hl} exist only in the FSL` : ""}. The sentence on each part is from the layer named first beside it.</div>
+          <div class="key">names on each part: <span class="tg must">must</span><span class="tg must_not">must not</span><span class="tg behavior">behavior</span> · <span class="tg">name<i>HL</i></span> = the HL states it too; unmarked = only in the FSL</div></div>
+          <div class="grid g2">${self}${kids.map(child).join("")}</div></div>
+        <div class="outside" style="gap:8px"><div class="cap2">Outside ${esc(E[S].name)} <span>· links that leave</span></div>${outIds.map(mini).join("") || '<div class="empty">No reference crosses this boundary.</div>'}</div>
+      </div><svg class="edges front"></svg>`;
+  };
+
+  // ---- edges ---------------------------------------------------------------
+  const measure = () => {
+    const c = canvas.getBoundingClientRect(); rects = {};
+    for (const el of canvas.querySelectorAll("[data-node]")) { const r = el.getBoundingClientRect(); rects[el.dataset.node] = { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; }
+    for (const svg of canvas.querySelectorAll("svg.edges")) { svg.setAttribute("width", canvas.scrollWidth); svg.setAttribute("height", canvas.scrollHeight); }
+  };
+  // A straight line between two boxes, trimmed to start and end at their borders.
+  const segment = (A, B) => {
+    const ax = A.x + A.w / 2, ay = A.y + A.h / 2, bx = B.x + B.w / 2, by = B.y + B.h / 2, dx = bx - ax, dy = by - ay;
+    const t = (R) => Math.min(dx ? R.w / 2 / Math.abs(dx) : Infinity, dy ? R.h / 2 / Math.abs(dy) : Infinity);
+    const ta = t(A), tb = t(B); if (ta + tb >= 1) return null;
+    return [ax + dx * ta, ay + dy * ta, bx - dx * tb, by - dy * tb];
+  };
+  const width = (n) => Math.min(13, 0.8 + Math.sqrt(n) * 1.35);
+  // Nothing is drawn until a box is hovered or a pair is chosen: then only
+  // those lines appear, under the boxes, each with one count badge beside the
+  // box at its far end (one badge per neighbour, so badges do not pile up).
+  const drawEdges = () => {
+    if (view.level === 3) return;
+    if (!rects) measure();
+    let back = "", front = "";
+    const near = new Set(), ends = new Set();
+    for (const e of agg.edges) {
+      const sel = e.key === selKey, ofFocus = focus && (e.a === focus || e.b === focus);
+      if (!(sel || ofFocus || e.key === hoverKey)) continue;
+      if (ofFocus) near.add(e.a === focus ? e.b : e.a); else { ends.add(e.a); ends.add(e.b); }
+      const s = ofFocus ? focus : e.a, o = s === e.a ? e.b : e.a;
+      const A = rects[s], B = rects[o]; if (!A || !B) continue;
+      const p = segment(A, B); if (!p) continue;
+      const n = e.refs.length, w = width(n), d = `M${p[0].toFixed(1)},${p[1].toFixed(1)}L${p[2].toFixed(1)},${p[3].toFixed(1)}`;
+      back += `<g data-edge="${esc(e.key)}" class="${sel ? "sel" : ""}"><path class="ln" d="${d}" stroke-width="${w.toFixed(1)}"/><path class="hit" d="${d}" stroke-width="${Math.max(10, w + 4).toFixed(1)}"/></g>`;
+      // Badge text: with a hovered box, → counts references from it and ← references to it.
+      const out = e.from[s] || 0, inn = n - out;
+      const txt = ofFocus ? [out && out + "→", inn && inn + "←"].filter(Boolean).join(" ") : String(n);
+      const bw = txt.length * 6.6 + 12, len = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1, ux = (p[2] - p[0]) / len, uy = (p[3] - p[1]) / len;
+      const off = Math.min(len / 2, (bw / 2) * Math.abs(ux) + 9 * Math.abs(uy) + 2);
+      const mx = p[2] - ux * off, my = p[3] - uy * off;
+      front += `<g class="badge ${sel ? "sel" : ""}" data-edge="${esc(e.key)}"><title>${esc(nodeName(s))} → ${esc(nodeName(o))}: ${out} · ${esc(nodeName(o))} → ${esc(nodeName(s))}: ${inn}</title><rect x="${(mx - bw / 2).toFixed(1)}" y="${(my - 9).toFixed(1)}" width="${bw.toFixed(1)}" height="18" rx="9"/><text x="${mx.toFixed(1)}" y="${my.toFixed(1)}">${txt}</text></g>`;
+    }
+    canvas.querySelector("svg.back").innerHTML = back;
+    canvas.querySelector("svg.front").innerHTML = front;
+    // With a hovered box, boxes it has no link to fade so its neighbours stand out.
+    for (const el of canvas.querySelectorAll("[data-node]")) {
+      const id = el.dataset.node;
+      el.classList.toggle("focus", id === focus);
+      el.classList.toggle("near", !!focus && near.has(id));
+      el.classList.toggle("end", ends.has(id) && id !== focus);
+      el.classList.toggle("dim", !!focus && id !== focus && !near.has(id) && !ends.has(id));
+    }
+  };
+
+  // ---- side panel ----------------------------------------------------------
+  const pairLabel = (e) => `${esc(nodeName(e.a))} <span class="ar">↔</span> ${esc(nodeName(e.b))}`;
+  const refRow = (r) => `<div class="rf"><div class="who">${SD.cite({ fqn: r.src, quote: r.sentence, step: r.step })}<span class="ar">→</span>${SD.refChip(r.target)}<span class="kind">${r.via === "connects_to" ? "declared connection" : "prose"}</span>${SD.label(r.layer)}</div><div class="prose small">${SD.inline(r.sentence)}</div></div>`;
+  const drawSide = () => {
+    if (view.level === 3) return;
+    const e = agg.edges.find((x) => x.key === selKey);
+    if (e) {
+      const place = placer(view.S).place;
+      const ab = e.refs.filter((r) => place(r.src) === e.a), ba = e.refs.filter((r) => place(r.src) === e.b);
+      const dot = (f) => `<span class="dot" style="--sub:${f === ROOT ? "#55555a" : SD.color(f)}"></span>`;
+      const grp = (from, to, list) => list.length ? `<div class="dir">${dot(from)}${esc(nodeName(from))} → ${dot(to)}${esc(nodeName(to))} <span class="n">${list.length}</span></div>${list.map(refRow).join("")}` : "";
+      side.innerHTML = `<a class="back-link" data-act="all">← all connections</a><h3>${pairLabel(e)}</h3><div class="note">${SD.label("computed")} ${e.refs.length} reference${e.refs.length > 1 ? "s" : ""} grouped into this line. Each row is one reference in the sysdef, with the sentence it appears in. Click a name to read it in place.</div>${grp(e.a, e.b, ab)}${grp(e.b, e.a, ba)}`;
+      side.scrollTop = 0;
+      return;
+    }
+    const total = agg.edges.reduce((n, x) => n + x.refs.length, 0), inner = Object.values(agg.internal).reduce((a, b) => a + b, 0), max = agg.edges[0]?.refs.length || 1;
+    const title = view.level === 1 ? "Connections between subsystems" : `Connections of the parts of ${esc(E[view.S].name)}, to each other and to the outside`;
+    side.innerHTML = `<h3>${title}</h3>
+      <div class="note">${SD.label("computed")} ${total} references (declared connections and names mentioned in prose) grouped into ${agg.edges.length} pairs, strongest first. Hover a box on the map to draw its lines (thickness = number of references; on a badge, → counts references from the hovered box and ← references to it). Click a line, a badge, or a row here to list the references behind it.</div>
+      <div class="note">Not listed: ${inner} references that stay inside one box.</div>
+      ${agg.edges.map((x) => { const f = x.from[x.a] || 0, b = x.refs.length - f; return `<div class="pair" data-edge="${esc(x.key)}"><span>${pairLabel(x)}</span><span class="split" title="${esc(nodeName(x.a))} → ${esc(nodeName(x.b))}: ${f} · the other way: ${b}">${f}→ ${b}←</span><span class="n">${x.refs.length}</span><span class="bar" style="width:${Math.max(2, (x.refs.length / max) * 100).toFixed(0)}%"></span></div>`; }).join("") || '<div class="empty">No references between these boxes.</div>'}`;
+  };
+
+  // ---- navigation ----------------------------------------------------------
+  const hasLevel2 = (fqn) => subsystems.includes(fqn) && SD.children(fqn).length > 0;
+  // renderEntity gives an actor no anchor, so find its entry by name and mark it.
+  const markActor = (root, fqn) => { const nm = root.querySelector(`.item .nm[data-fqn="${CSS.escape(fqn)}"]`), it = nm && nm.closest(".item"); if (it) { it.style.background = "#fffbe6"; it.scrollIntoView({ block: "center" }); } };
+  const openActor = (fqn) => { SD.panel.open(fqn); markActor(SD.panel.el.querySelector(".body"), fqn); };
+  const go = (fqn) => {
+    if (!E[fqn]) return;
+    if (isActor(fqn)) return openActor(fqn);   // an actor has no page of its own: show it in the source panel
+    location.hash = hasLevel2(fqn) ? "s=" + encodeURIComponent(fqn) : "u=" + encodeURIComponent(fqn);
+  };
+  const crumbs = () => {
+    const parts = [];
+    const link = (label, hash) => `<a data-hash="${esc(hash)}">${esc(label)}</a>`;
+    if (view.level === 1) parts.push(`<span class="cur">${esc(E[ROOT].name)}</span>`);
+    else {
+      parts.push(link(E[ROOT].name, ""));
+      if (view.level === 2) parts.push(`<span class="cur">${esc(E[view.S].name)}</span>`);
+      else {
+        const unit = view.unit, chain = []; for (let f = unit; f && f !== ROOT; f = E[f].owner) chain.unshift(f);
+        chain.forEach((f, i) => {
+          const last = i === chain.length - 1;
+          if (!last) parts.push(link(E[f].name, hasLevel2(f) ? "s=" + encodeURIComponent(f) : "u=" + encodeURIComponent(f)));
+          else { if (hasLevel2(f)) parts.push(link(E[f].name, "s=" + encodeURIComponent(f))); parts.push(`<span class="cur">${esc(hasLevel2(f) ? E[f].name + " itself" : E[f].name)}</span>`); }
+        });
+        if (unit === ROOT) parts.push(`<span class="cur">its own entries</span>`);
+      }
+    }
+    const names = ["the whole system", "one subsystem", "one unit, in full"];
+    $("crumbs").innerHTML = parts.join('<span class="sep">›</span>') + `<span class="lvl">Level ${view.level} of 3 · ${names[view.level - 1]}</span>`;
+  };
+
+  const route = () => {
+    const h = decodeURIComponent(location.hash.slice(1));
+    focus = selKey = hoverKey = null; rects = null; notice = "";
+    if (h.startsWith("s=") && hasLevel2(h.slice(2))) view = { level: 2, S: h.slice(2) };
+    else if (h.startsWith("u=") && E[h.slice(2)]) { const f = h.slice(2); view = { level: 3, fqn: f, unit: SD.unitOf(f) || f }; }
+    else {
+      view = { level: 1, S: null };
+      if (h) notice = `<div class="notice">Nothing to show for “${esc(h)}”: no such name in the sysdef. Showing the whole system instead.</div>`;
+    }
+    document.body.classList.toggle("l3", view.level === 3);
+    crumbs();
+    if (view.level === 3) {
+      $("unitBody").innerHTML = SD.renderEntity(view.unit);
+      $("unit").scrollTop = 0;
+      if (isActor(view.fqn)) markActor($("unitBody"), view.fqn);
+      else if (view.fqn !== view.unit) { const t = document.getElementById("e-" + view.fqn); if (t) { t.scrollIntoView({ block: "center" }); t.style.background = "#fffbe6"; } }
+      document.title = "P2 · " + SD.short(view.unit);
+      return;
+    }
+    agg = aggregate(view.S);
+    view.level === 1 ? drawL1() : drawL2();
+    $("map").scrollTop = 0;
+    drawSide(); drawEdges();
+    document.title = "P2 · " + (view.S ? SD.short(view.S) : "atlas");
+  };
+
+  // ---- events --------------------------------------------------------------
+  // On the map a reference navigates; in the side list it opens the source
+  // panel with the sentence highlighted, so the map stays where it is.
+  SD.onRef = (fqn, a) => { if (a.closest("#side")) SD.panel.open(fqn, { quote: a.dataset.quote, step: a.dataset.step }); else go(fqn); };
+  SD.wire();
+  $("crumbs").addEventListener("click", (ev) => { const a = ev.target.closest("[data-hash]"); if (a) location.hash = a.dataset.hash; });
+  const select = (key) => { selKey = key; drawSide(); drawEdges(); };
+  canvas.addEventListener("click", (ev) => {
+    const edge = ev.target.closest("[data-edge]"); if (edge) return select(edge.dataset.edge);
+    const tg = ev.target.closest("[data-go]"); if (tg) return go(tg.dataset.go);
+    const box = ev.target.closest("[data-node]"); if (box) return go(box.dataset.node);
+    if (selKey || focus) { focus = null; select(null); }
+  });
+  // Hover focus lasts while the pointer is on the map, so it can leave the box
+  // to click one of its lines or badges; leaving the map clears it.
+  let timer;
+  canvas.addEventListener("mouseover", (ev) => {
+    const box = ev.target.closest("[data-node]"); if (!box || box.dataset.node === focus) return;
+    clearTimeout(timer); timer = setTimeout(() => { focus = box.dataset.node; drawEdges(); }, 90);
+  });
+  canvas.addEventListener("mouseout", (ev) => { if (ev.target.closest("[data-node]")) clearTimeout(timer); });
+  canvas.addEventListener("mouseleave", () => { clearTimeout(timer); if (focus) { focus = null; drawEdges(); } });
+  side.addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-act]")) return select(null);
+    const row = ev.target.closest(".pair"); if (row) { hoverKey = null; focus = null; select(row.dataset.edge); }
+  });
+  side.addEventListener("mouseover", (ev) => { const row = ev.target.closest(".pair"); const k = row ? row.dataset.edge : null; if (k !== hoverKey) { hoverKey = k; drawEdges(); } });
+  side.addEventListener("mouseleave", () => { if (hoverKey) { hoverKey = null; drawEdges(); } });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || view.level === 3) return;
+    if (document.querySelector(".sd-panel.open")) return;   // this Escape closes the source panel; keep the selection
+    if (selKey || focus) { focus = null; select(null); }
+  });
+  new ResizeObserver(() => { rects = null; drawEdges(); }).observe(canvas);
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>
+</body>
+</html>

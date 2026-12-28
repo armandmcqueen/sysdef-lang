@@ -1,0 +1,152 @@
+component: Codex.Tools.Shell
+description: >
+  Command execution for the model, built on "unified exec": every command
+  runs as a managed process that may finish within the call or keep running
+  as a background terminal the model talks to later. The model-facing tools
+  are `exec_command` (start a command) and `write_stdin` (send input to, or
+  poll, a running one). The older one-shot `shell`/`local_shell` tools are
+  gone; when unified exec is disabled by managed policy, a one-shot
+  `exec_command` (no session id, no write_stdin, with a `timeout_ms`
+  argument defaulting to 10000 ms) takes their place. A model whose catalog
+  entry has `shell_type = disabled` gets no shell tool.
+
+  Implemented in `core/src/unified_exec/` (process manager, buffering, async
+  exit watcher), `core/src/tools/handlers/unified_exec/` (argument parsing
+  and preparation) and `core/src/tools/runtimes/unified_exec/` (the
+  orchestrator runtime). Processes run locally through a PTY or pipes
+  (crate `codex-utils-pty`) or remotely through an exec-server
+  ([Codex.Environments.ExecServer]).
+
+must:
+  approved-then-sandboxed: >
+    Every command, including each retry, goes through
+    [Codex.Tools.Orchestrator] with an approval requirement computed by
+    [Codex.Safety.ExecPolicy]; the spawned process is wrapped by the selected
+    [Codex.Safety.Sandbox].
+  sandbox-fixed-at-launch: >
+    A running process keeps the sandbox it was launched with. Input sent
+    later with write_stdin is reviewed against the launch permissions and the
+    current policy, but neither an approval nor a policy change alters the
+    process's sandbox.
+  patches-are-not-shell-commands: >
+    A command that is an `apply_patch` invocation (for example
+    `apply_patch <<'EOF' ... EOF`) is intercepted and applied through
+    [Codex.Tools.ApplyPatch], with that tool's approval and events, instead
+    of being executed.
+
+data:
+  exec-command-args:
+    fields:
+      cmd: Required. The command string, run as `SHELL -lc CMD` (or `-c`, or PowerShell `-Command`).
+      workdir: Defaults to the turn cwd.
+      tty: true allocates a PTY (needs feature `unified_exec_tty`); default plain pipes.
+      yield_time_ms: How long to wait for output before returning. Default 10000; clamped to 250..30000 (floor 10000 on Windows).
+      max_output_tokens: Output budget for this response. Default 10000.
+      shell: Optional shell binary; defaults to the user's shell.
+      login: Login-shell startup; refused if `allow_login_shell = false`.
+      environment_id: Target environment when several are attached.
+      sandbox_permissions: use_default | with_additional_permissions | require_escalated
+      justification: User-facing question shown when asking to escalate.
+      prefix_rule: >
+        A suggested reusable approval prefix such as `git pull`; on approval it
+        can become an exec-policy rule.
+      additional_permissions: Extra filesystem or network grants, with `with_additional_permissions`.
+  write-stdin-args:
+    fields:
+      session_id: Required. The id returned by exec_command.
+      chars: >
+        Bytes to write; empty means poll. Only a PTY session has a writable
+        stdin; a pipe session accepts just a lone Ctrl-C (U+0003), which
+        interrupts the process, and rejects other input as "stdin closed".
+      yield_time_ms: Non-empty writes default 250 ms, capped at 30000. Empty polls are clamped to 5000..background_terminal_max_timeout.
+      max_output_tokens: As for exec_command.
+  exec-response: |
+    Text returned to the model (also described by an output schema):
+      Chunk ID: <id>
+      Wall time: <seconds> seconds
+      Process exited with code <n>          (if it finished)
+      Process running with session ID <id>  (if still running)
+      Original token count: <n>             (if truncated)
+      Output:
+      <head …N tokens truncated… tail>
+  background-terminal: >
+    A process still running when its call yields. Keyed by a session id, a
+    random integer in 1000..100000. Survives across turns until it exits and
+    its output is drained, the session shuts down, or the user cleans
+    background terminals. At most 64 are kept; when full, the least recently
+    used is pruned, preferring exited ones and never one of the 8 most
+    recently used.
+  output-buffer: >
+    Per process, a head-and-tail buffer capped at 1 MiB: the beginning and
+    end are kept and the middle dropped. Output not yet returned to the model
+    is pending for the next write_stdin; a full transcript feeds the final
+    command item.
+  exec-env: >
+    Commands get a non-interactive environment on top of the shell
+    environment policy: NO_COLOR=1, TERM=dumb, LANG/LC_CTYPE/LC_ALL=C.UTF-8,
+    PAGER=cat, GIT_PAGER=cat, GH_PAGER=cat, CODEX_CI=1, plus
+    CODEX_THREAD_ID and CODEX_TOOL_CALL_ID.
+  shell-snapshot: >
+    Feature `shell_snapshot` (stable, on). Once per session Codex captures the
+    user's login-shell state (exports, aliases, functions) into
+    `CODEX_HOME/shell_snapshots/`, with a 10 s capture timeout; credentials
+    are policy-filtered. A `SHELL -lc CMD` command is then rewritten to a
+    non-login shell that sources the snapshot first, so commands see the
+    user's environment without paying login-shell startup every time.
+    Snapshots older than 3 days, or whose session rollout is gone, are
+    deleted. Not used on Windows.
+
+config:
+  background-terminal-max-timeout:
+    description: >
+      `background_terminal_max_timeout`. Longest wait an empty write_stdin
+      poll may request.
+    type: integer, milliseconds
+    default: 300000
+  allow-login-shell:
+    description: Whether commands may run as login shells (`allow_login_shell`).
+    default: true
+  shell-environment-policy: >
+    The `shell_environment_policy` table: which variables from Codex's own
+    environment are passed through; owned by [Codex.Config].
+
+behavior:
+  exec-command: |
+    1. Parse arguments; resolve the environment, cwd and shell. A remote
+       environment may only use the shell it reports.
+    2. If the command is an apply_patch invocation, hand it to
+       [Codex.Tools.ApplyPatch] and return that result.
+    3. Emit the command-begin event (a CommandExecution turn item with the
+       parsed command for display), then allocate a session id.
+    4. Run [Codex.Tools.Orchestrator.run] with a runtime that, per attempt,
+       builds the sandboxed command and spawns it with the
+       [Codex.Tools.Shell.exec-env] under the snapshot wrapper.
+    5. Collect output until the process exits or yield_time_ms passes.
+    6. If it exited, emit the command-end event and return the exit code. If
+       it is still running, register it as a
+       [Codex.Tools.Shell.background-terminal], hand it to an exit watcher
+       that emits the end event whenever it finishes, and return the session
+       id.
+    7. A sandbox denial is returned as a finished command with its output and
+       exit code, never as a live session. Other failures return
+       "exec_command failed: ..." to the model.
+  write-stdin: |
+    1. Look up the terminal; serialize with other writes and polls on it.
+    2. If input is non-empty and review applies (strict auto-review, policy
+       drift, or agent-granted permissions), review it; input over 8000 bytes
+       is rejected rather than partly reviewed.
+    3. Write the bytes, then collect output until the deadline or exit.
+    4. Return the pending output in the [Codex.Tools.Shell.exec-response]
+       shape; once exited and drained, release the session id.
+
+connects_to:
+  Codex.Safety.ExecPolicy: >
+    Asks for the approval requirement of each command (allow, prompt or
+    forbid, plus a proposed amendment).
+  Codex.Environments: >
+    Spawns processes in the selected environment: locally, or through the
+    exec-server protocol for remote environments, which also enforces its
+    own sandbox.
+  Codex.ClientApp: >
+    Streams command output deltas and begin/end items through
+    [Codex.AppServer] so clients can render live terminals.

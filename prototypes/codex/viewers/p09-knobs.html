@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P9 · Knobs</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .tabs { display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tab { padding: 6px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; cursor: pointer; color: var(--muted); font-size: 14px; user-select: none; }
+  .tab.on { border-color: var(--line); background: var(--bg); color: var(--ink); font-weight: 600; margin-bottom: -1px; }
+  .view { display: none; height: calc(100vh - 43px - 40px); }
+  .view.on { display: grid; }
+
+  /* Catalog */
+  #catalog { grid-template-columns: 250px minmax(0, 1fr); }
+  .side { border-right: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px; font-size: 13.5px; }
+  .side .sub { display: flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  .side .sub:hover { background: var(--line-soft); }
+  .side .sub .n { margin-left: auto; color: var(--faint); font-size: 12px; }
+  .side .rule { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .side .rule b { color: var(--ink); font-weight: 600; }
+  .side label { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+  .main { overflow: auto; }
+  .main .inner { max-width: 900px; margin: 0 auto; padding: 18px 30px 120px; }
+  .stats { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  h2.subh { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 22px 0 5px; margin-bottom: 10px; display: flex; align-items: baseline; gap: 6px; }
+  h2.subh .n { color: var(--faint); font-weight: 500; }
+  .knob { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--sub); border-radius: 8px; padding: 11px 14px; margin-bottom: 10px; }
+  .knob .top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .knob .name { font-family: var(--mono); font-size: 14.5px; font-weight: 650; }
+  .knob .key { font-family: var(--mono); font-size: 12.5px; background: #1d1d1f; color: #fff; border-radius: 4px; padding: 1px 7px; }
+  .knob .key.lead { background: #f1efe9; color: var(--ink); border: 1px solid var(--line); }
+  .knob .keyhow { font-size: 11px; color: var(--faint); }
+  .knob .owner { margin-left: auto; }
+  .sec { margin-top: 9px; padding-top: 7px; border-top: 1px dashed var(--line); }
+  .sec > .cap { font-size: 11.5px; color: var(--muted); font-weight: 600; margin-bottom: 3px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .sec > .cap .why { font-weight: 400; color: var(--faint); }
+  .mrow { display: grid; grid-template-columns: max-content max-content 1fr; gap: 8px; align-items: baseline; padding: 2px 0; font-size: 13px; }
+  .mrow .how { font-size: 10.5px; color: var(--computed); text-transform: uppercase; letter-spacing: 0.03em; }
+  .mrow .s { font-family: var(--serif); font-size: 14px; color: #444; }
+  code.hit, mark.hit { background: #fff1a8; }
+  .restrict { background: var(--warn-soft); border-radius: 5px; padding: 5px 9px; font-family: var(--serif); font-size: 14.5px; }
+  details.more > summary { cursor: pointer; color: var(--accent); font-size: 12.5px; margin-top: 2px; }
+
+  /* Simulator */
+  #sim { grid-template-columns: 430px minmax(0, 1fr); }
+  .ctl { border-right: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px 14px 60px; }
+  .ctl .hint { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; line-height: 1.45; }
+  .inp { padding: 7px 8px; border-radius: 6px; border: 1px solid transparent; margin-bottom: 2px; }
+  .inp.used { background: var(--computed-soft); border-color: #c9e6eb; }
+  .inp .il { font-size: 12.5px; font-weight: 600; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+  .inp .il .id { font-family: var(--mono); font-weight: 400; color: var(--faint); font-size: 11px; }
+  .inp .il .u { font-size: 10px; text-transform: uppercase; font-weight: 600; margin-left: auto; }
+  .inp .vals { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .inp .vals .pill { font-family: var(--mono); font-size: 11.5px; }
+  .inp .dflt { font-size: 10px; color: var(--faint); }
+  .path { overflow: auto; }
+  .path .inner { max-width: 880px; margin: 0 auto; padding: 16px 30px 120px; }
+  .beh { font-size: 12px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 18px 0 6px; display: flex; gap: 8px; align-items: baseline; }
+  .stg { border: 1px solid var(--line); border-left: 4px solid var(--llm); background: var(--panel); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+  .stg .st { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .stg .st .num { font-weight: 700; color: var(--ink); }
+  .stg .oc { font-size: 15.5px; font-weight: 600; margin: 3px 0 4px; }
+  .conds { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 11.5px; color: var(--muted); margin: 3px 0; }
+  .cond { font-family: var(--mono); font-size: 11.5px; background: var(--computed-soft); color: #0a5a69; border-radius: 4px; padding: 0 6px; }
+  .cond.set { background: var(--llm-soft); color: var(--llm); }
+  .cond.off { background: #f1efe9; color: var(--faint); }
+  .stuck { border: 1px solid #f0c9a0; border-left: 4px solid var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 12px 14px; margin-bottom: 8px; }
+  .stuck b { color: var(--warn); }
+  .final { border: 1px solid #bfe3cf; background: var(--ok-soft); border-radius: 8px; padding: 10px 14px; font-size: 15px; }
+  .final b { color: var(--ok); }
+  .rules { margin-top: 5px; }
+  .rules .r { font-size: 12.5px; padding: 4px 0; border-top: 1px solid var(--line-soft); color: var(--muted); }
+  .rules .r.fired { color: var(--ink); }
+  .und { border-top: 1px solid var(--line-soft); padding: 8px 0; }
+  .und .what { font-size: 14px; }
+  .und button, .reset { border: 1px solid var(--line); background: var(--panel); border-radius: 5px; font-size: 12px; padding: 1px 8px; color: var(--accent); }
+  h3.sech { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 26px 0 5px; margin-bottom: 6px; }
+  .knob .name .own { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+  .fallback { font-size: 12px; color: var(--warn); margin-bottom: 3px; }
+  .grp { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 650; margin: 14px 0 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .grp .gh { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+  .inp.dim { opacity: 0.75; }
+  .inp.dim:hover { opacity: 1; }
+  .inp .il .u { color: var(--faint); }
+  .inp.used .il .u { color: var(--computed); }
+  .pill.imp { color: var(--faint); background: #f1efe9; border-style: dashed; text-decoration: line-through; cursor: help; }
+  .pill.imp.on { background: var(--warn); color: #fff; border-color: var(--warn); }
+  .pill .dflt { font-family: var(--sans); font-size: 9.5px; opacity: 0.75; }
+  .impnote { font-size: 12px; color: var(--warn); margin-top: 4px; }
+  .verdict { border-radius: 8px; padding: 9px 14px; font-size: 15px; margin-bottom: 8px; position: sticky; top: 0; z-index: 4; }
+  .verdict.ok { background: var(--ok-soft); border: 1px solid #bfe3cf; }
+  .verdict.amber, .verdict.stuckv, .final.amber { background: var(--warn-soft); border: 1px solid #f0c9a0; }
+  .final.amber b { color: var(--warn); }
+  .verdict .vn { color: var(--warn); font-size: 13px; }
+  .excl { font-family: var(--sans); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; background: var(--warn-soft); color: var(--warn); border: 1px solid #f0c9a0; border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+  .stg.noted { border-left-color: var(--warn); }
+  .note { background: var(--warn-soft); border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: 13.5px; }
+  .note b { color: var(--warn); font-size: 12px; }
+  details.seg { margin-top: 10px; }
+  details.seg > summary { cursor: pointer; padding: 6px 8px; border-radius: 6px; background: var(--line-soft); font-size: 13.5px; margin-bottom: 6px; }
+  details.seg > summary .sn { color: var(--muted); font-size: 12px; margin: 0 6px; }
+  details.seg > summary .so { color: #333; }
+</style>
+</head>
+<body>
+<div class="tabs"><div class="tab" data-tab="catalog">Catalog · every setting</div><div class="tab" data-tab="sim">Policy simulator · Safety approvals</div></div>
+<div class="view" id="catalog">
+  <div class="side"><input class="search" id="q" placeholder="Filter name / key / description  ( / )"><div id="subs" style="margin-top:8px"></div><div id="rules"></div></div>
+  <div class="main"><div class="inner" id="list"></div></div>
+</div>
+<div class="view" id="sim">
+  <div class="ctl" id="ctl"></div>
+  <div class="path"><div class="inner" id="path"></div></div>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  const model = await SD.load();
+  SD.header("P9 · Knobs", "Settings as levers: every config entry with where it is mentioned, and the Safety approval prose run as a decision table.", ["source", "computed", "llm"]);
+  SD.wire();
+  const esc = SD.esc;
+  const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+  const sentences = (s) => flat(s).split(/(?<=[.;])\s+(?=[A-Z`\[(])/).filter(Boolean);
+
+  // ======================= Catalog (source + computed) =======================
+  // Key rule, applied to the entry's own description, nothing else:
+  //   "key"   = the first backticked token after the word "key"  -> drives the mention search
+  //   "lead"  = otherwise, the first backticked token in the description's first
+  //             sentence (badge only; it is often a table/flag/value, so it is NOT searched)
+  // Entries with no stated key are searched by a labelled fallback: the entry name with
+  // hyphens turned into underscores.
+  const keyOf = (desc) => {
+    const d = flat(desc);
+    let m = d.match(/\bkeys?\s+`([^`]+)`/i); if (m) return { key: m[1], how: "key" };
+    m = SD.firstSentence(d).match(/^([^`]*)`([^`]+)`/); if (m && !/[:\[]/.test(m[1])) return { key: m[2], how: "lead", pre: m[1].trim() };
+    return null;
+  };
+  // Restriction rule: a sentence of the entry's own text containing one of these.
+  const RESTRICT = /restricted by|allowed_\w+|managed[^;]{0,60}requirements?|requirements?[^;]{0,60}managed/i;
+
+  // Distinct backticked tokens across the model, so a key can be matched as a whole
+  // word inside a longer token (`approvals_reviewer = auto_review`).
+  const tokensBy = {};
+  for (const t of model.tokens) (tokensBy[t.token] ||= []).push(t);
+  const allTokens = Object.keys(tokensBy);
+  const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tokensWith = (key) => { const re = new RegExp("(^|[^A-Za-z0-9_])" + reEsc(key) + "($|[^A-Za-z0-9_])"); return allTokens.filter((t) => re.test(t)); };
+
+  const knobs = Object.values(SD.E).filter((e) => e.kind === "config").map((e) => {
+    const rec = SD.rec(e.fqn), en = rec.entry || {};
+    const k = keyOf(en.description || "");
+    const stated = k && k.how === "key" ? k.key : null;
+    const search = stated || e.name.replace(/-/g, "_");
+    const allText = [en.description, ...Object.values(en.fields || {}).map((f) => (typeof f === "string" ? f : f.description))].filter(Boolean);
+    const restrict = allText.flatMap(sentences).filter((s) => RESTRICT.test(s));
+    const seen = new Set(), mentions = [];
+    for (const r of SD.back[e.fqn] || []) {
+      if (r.src === e.fqn) continue;
+      const id = r.src + "|" + r.sentence; if (seen.has(id)) continue; seen.add(id);
+      mentions.push({ src: r.src, step: r.step, sentence: r.sentence, how: r.via === "connects_to" ? "declared connection" : "reference" });
+    }
+    for (const tok of tokensWith(search)) for (const t of tokensBy[tok]) {
+      if (t.src === e.fqn) continue;
+      const id = t.src + "|" + t.sentence; if (seen.has(id)) continue; seen.add(id);
+      mentions.push({ src: t.src, step: t.step, sentence: t.sentence, how: stated ? "names the key" : "contains the name-derived spelling", tok });
+    }
+    return { e, fqn: e.fqn, rec, en, k, stated, search, restrict, mentions, sub: SD.subsystem(e.fqn),
+      hay: (e.name + " " + (k ? k.key : "") + " " + search + " " + flat(rec.text)).toLowerCase() };
+  });
+
+  const state = { q: "", sub: null, onlyMentioned: false };
+  const knobHtml = (k) => {
+    const ms = k.mentions.map((m) => `<div class="mrow">${SD.refChip(m.src)}<span class="how">${esc(m.how)}${m.step ? " · step " + esc(m.step) : ""}</span><span class="s">${m.tok ? SD.inline(m.sentence).replaceAll(`<code>${esc(m.tok)}</code>`, `<code class="hit">${esc(m.tok)}</code>`) : SD.inline(m.sentence)}</span></div>`);
+    const shown = ms.slice(0, 6).join(""), rest = ms.slice(6).join("");
+    const badge = k.stated ? `<span class="key key">${esc(k.stated)}</span><span class="keyhow">key, as the entry states it</span>`
+      : `${k.k ? `<span class="key lead">${esc(k.k.key)}</span><span class="keyhow">first backticked name in the entry's first sentence${k.k.pre ? " (“" + esc(k.k.pre) + " …”)" : ""}; not called a key, not searched</span>` : `<span class="keyhow">the entry states no key</span>`}`;
+    return `<div class="knob" style="--sub:${SD.color(k.fqn)}">
+      <div class="top"><span class="name"><span class="own">${esc(SD.short(k.e.owner))} .</span> ${esc(k.e.name)}</span>${badge}<span class="owner">${SD.refChip(k.fqn, "source")}</span></div>
+      ${SD.entryBody(k.en)}
+      ${k.restrict.length ? `<div class="sec"><div class="cap">Restricted by ${SD.label("source")}<span class="why">this entry's own sentence</span></div>${k.restrict.map((s) => `<div class="restrict">${SD.inline(s).replace(RESTRICT, (x) => `<mark class="hit">${x}</mark>`)}</div>`).join("")}</div>` : ""}
+      <div class="sec"><div class="cap">Where this is mentioned ${SD.label("computed")}<span class="why">${k.mentions.length ? k.mentions.length + " — a list of mentions, not a claim about what the setting changes" : ""}</span></div>
+      ${k.stated ? "" : `<div class="fallback">Prose searched for <code>${esc(k.search)}</code>: the entry's name as a config key would be spelled; not stated by the sysdef.</div>`}
+      ${ms.length ? shown + (rest ? `<details class="more"><summary>${ms.length - 6} more</summary>${rest}</details>` : "") : `<div class="empty">No other entry references it or contains <code>${esc(k.search)}</code> in a backticked name.</div>`}</div>
+    </div>`;
+  };
+  const drawCatalog = () => {
+    const ql = state.q.toLowerCase();
+    const vis = knobs.filter((k) => (!ql || k.hay.includes(ql)) && (!state.onlyMentioned || k.mentions.length));
+    const subs = SD.subsystems().filter((s) => knobs.some((k) => k.sub === s));
+    document.getElementById("subs").innerHTML = `<div class="sub" data-sub=""><b>All subsystems</b><span class="n">${vis.length}</span></div>` + subs.map((s) => `<div class="sub" data-sub="${s}" style="${state.sub === s ? "background:var(--accent-soft);font-weight:600" : ""}"><span class="dot" style="--sub:${SD.color("Codex." + s)}"></span>${esc(s)}<span class="n">${vis.filter((k) => k.sub === s).length}</span></div>`).join("") +
+      `<label><input type="checkbox" id="om" ${state.onlyMentioned ? "checked" : ""}> only settings mentioned elsewhere</label>`;
+    const n = (f) => knobs.filter(f).length;
+    let h = `<div class="stats">${SD.label("computed")} ${knobs.length} config entries, all in the FSL · ${n((k) => k.stated)} state a key · ${n((k) => !k.stated && k.k)} name something else in backticks first · ${n((k) => !k.k)} name nothing · ${n((k) => k.en.default !== undefined)} give a default · ${n((k) => k.mentions.length)} are mentioned elsewhere (${n((k) => k.stated && k.mentions.length)} of them by a stated key or a reference) · ${n((k) => k.restrict.length)} name a restriction</div>`;
+    for (const s of subs) {
+      if (state.sub && state.sub !== s) continue;
+      const ks = vis.filter((k) => k.sub === s); if (!ks.length) continue;
+      h += `<h2 class="subh"><span class="dot" style="--sub:${SD.color("Codex." + s)}"></span>${esc(s)} <span class="n">${ks.length}</span></h2>` + ks.map(knobHtml).join("");
+    }
+    if (!vis.length) h += `<div class="empty">No setting matches “${esc(state.q)}”.</div>`;
+    document.getElementById("list").innerHTML = h;
+  };
+  document.getElementById("rules").innerHTML = `<div class="rule"><b>How the key is found.</b> The first backticked name after the word “key” in the entry's description (dark badge). Failing that, the first backticked name in the first sentence is shown in a light badge; it may be a flag, table, file or value, so it is not used for searching.</div>
+    <div class="rule"><b>Mentions.</b> Entries that reference this one in [brackets], plus entries whose prose has the key as a whole word inside a backticked name (the whole name is highlighted). When the entry states no key, the search uses the entry's name with hyphens as underscores, and says so.</div>
+    <div class="rule"><b>Restricted by.</b> Shown only when a sentence of the entry itself contains “restricted by”, “allowed_…”, or “managed” near “requirement(s)”.</div>`;
+  const q = document.getElementById("q");
+  q.addEventListener("input", () => { state.q = q.value; drawCatalog(); });
+  document.getElementById("subs").addEventListener("click", (ev) => { const s = ev.target.closest("[data-sub]"); if (s) { state.sub = s.dataset.sub || null; drawCatalog(); document.querySelector("#catalog .main").scrollTop = 0; } });
+  document.getElementById("subs").addEventListener("change", (ev) => { if (ev.target.id === "om") { state.onlyMentioned = ev.target.checked; drawCatalog(); } });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== q && tab === "catalog") { ev.preventDefault(); q.focus(); } });
+
+  // ======================= Simulator (read by an LLM) ========================
+  // The page only executes the derived table. At each decision point, in order:
+  //   1. a case the LLM listed as not answered by the prose ("blocks")        -> stop
+  //   2. the first rule whose conditions all hold fires; none                 -> stop
+  //   3. the fired rule reads a value a cited constraint says cannot occur   -> stop
+  const d = await SD.derived("policy");
+  const vals = {};
+  // Starting values and the example buttons are full input assignments the task asked the
+  // LLM to fill in for scenario names this page chose (tasks/policy.py). They are presets,
+  // not claims; the first one is the starting state.
+  const EXAMPLES = (d?.examples || []).map((e) => [e.name, e.values]);
+  const inputIds = new Set((d?.inputs || []).map((i) => i.id));
+  const apply = (o, into = vals) => { for (const [k, v] of Object.entries(o)) { const i = d.inputs.find((x) => x.id === k); if (i && i.values.includes(v)) into[k] = v; } };
+  const defaults = () => { for (const i of d.inputs) vals[i.id] = i.values.includes(i.default) ? i.default : i.values[0]; if (EXAMPLES[0]) apply(EXAMPLES[0][1]); };
+  const holds = (when, s) => Object.entries(when).every(([k, v]) => v.includes(s[k]));
+  // For constraints: a derived variable not set yet cannot make a value impossible.
+  const holdsLoose = (when, s) => Object.entries(when).every(([k, v]) => v.includes(s[k]) || (!inputIds.has(k) && s[k] === "unset"));
+  const violated = (id, v, s) => (d.constraints || []).filter((c) => c.input === id && c.values.includes(v) && !holdsLoose(c.only_when, s));
+  const run = (inp) => {
+    const s = { ...inp }; for (const v of d.derived) s[v.id] = "unset";
+    const trace = []; let stage = d.start, end = null;
+    for (let n = 0; n < 60 && stage; n++) {
+      const rules = d.items.filter((r) => r.stage === stage);
+      const reads = new Set(rules.flatMap((r) => Object.keys(r.when)).filter((k) => inputIds.has(k)));
+      const notes = (d.undecided || []).filter((u) => u.stage === stage && holds(u.when, s));
+      const t = { stage, rules, reads, snap: { ...s }, notes: notes.filter((u) => !u.blocks) };
+      trace.push(t);
+      t.blocked = notes.filter((u) => u.blocks);
+      t.fired = t.blocked.length ? null : rules.find((r) => holds(r.when, s));
+      // A value the sysdef says cannot occur stops the path only if the outcome here depends
+      // on it: the rule that fired reads it, or no rule fired at all. Otherwise it is inert.
+      const dep = t.fired ? Object.keys(t.fired.when).filter((k) => inputIds.has(k)) : [...reads];
+      t.impossible = dep.flatMap((k) => violated(k, s[k], s));
+      if (t.impossible.length) { t.fired = null; end = { stuck: true }; break; }
+      if (t.blocked.length || !t.fired) { end = { stuck: true }; break; }
+      Object.assign(s, t.fired.set);
+      if (t.fired.next == null) { end = { result: t.fired.result }; break; }
+      stage = t.fired.next;
+    }
+    return { trace, end: end || { stuck: true }, final: s };
+  };
+  const condChips = (when, s, cls) => Object.entries(when).map(([k, v]) => `<span class="cond ${cls || ""} ${s && !v.includes(s[k]) ? "off" : ""}">${esc(k)} = ${esc(v.join(" | "))}</span>`).join("") || `<span class="cond">always</span>`;
+  // Does loading an undecided entry's input values make the path arrive at that gap?
+  const reaches = (u) => { const v = { ...vals }; for (const [k, x] of Object.entries(u.when)) if (inputIds.has(k)) v[k] = x[0]; return run(v).trace.some((t) => t.stage === u.stage && holds(u.when, t.snap)); };
+  let expandAll = false;
+
+  const drawSim = () => {
+    const ctl = document.getElementById("ctl"), out = document.getElementById("path");
+    if (!d) { ctl.innerHTML = ""; out.innerHTML = `<div class="empty">derived/policy.json has not been built (uv run derive.py policy).</div>`; return; }
+    const { trace, end, final } = run(vals);
+    const stg = Object.fromEntries(d.stages.map((s) => [s.id, s]));
+    const firedKeys = new Set(trace.flatMap((t) => (t.fired ? Object.keys(t.fired.when) : [...t.reads])));
+    const reachedKeys = new Set(trace.flatMap((t) => [...t.reads]));
+
+    // Controls, grouped by a stated rule: settings = inputs the table sources from a config
+    // entry; the rest by the behavior of the first decision point whose rules read them.
+    const firstBeh = (id) => { for (const s of d.stages) if (d.items.some((r) => r.stage === s.id && id in r.when)) return s.behavior; return null; };
+    const groups = new Map();
+    for (const i of d.inputs) {
+      const g = i.about && SD.kind(i.about.fqn) === "config" ? "settings" : firstBeh(i.id) || "unread";
+      if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i);
+    }
+    const order = ["settings", ...new Set(d.stages.map((s) => s.behavior)), "unread"].filter((g) => groups.has(g));
+    const gTitle = (g) => g === "settings" ? "Settings <span class='gh'>inputs sourced from a config entry</span>" : g === "unread" ? "Not read by any rule" : `First read in ${SD.refChip(g, SD.E[g].name)}`;
+    const inputHtml = (i) => {
+      const used = firedKeys.has(i.id), reached = reachedKeys.has(i.id);
+      const bad = violated(i.id, vals[i.id], final);
+      return `<div class="inp ${used ? "used" : "dim"}"><div class="il">${esc(i.label)} <span class="id">${esc(i.id)}</span>${i.about ? SD.cite(i.about) : ""}<span class="u">${used ? "used on this path" : reached ? "read, but not by a rule that fired" : "not reached on this path"}</span></div>
+        <div class="vals">${i.values.map((v) => { const c = violated(i.id, v, final); return `<span class="pill ${vals[i.id] === v ? "on" : ""} ${c.length ? "imp" : ""}" data-in="${esc(i.id)}" data-v="${esc(v)}" ${c.length ? `title="${esc("Cannot occur here: " + c.map((x) => x.what + " — “" + x.cites[0].quote + "” (" + SD.short(x.cites[0].fqn) + ")").join(" / "))}"` : ""}>${esc(v)}${i.default === v ? `<span class="dflt"> sysdef default</span>` : ""}</span>`; }).join("")}</div>
+        ${bad.length ? `<div class="impnote">The sysdef says this value cannot occur here: ${bad.map((x) => SD.inline(x.what) + " " + x.cites.map(SD.cite).join(" ")).join("; ")}</div>` : ""}</div>`;
+    };
+    ctl.innerHTML = `<div class="hint">Each control is one thing the four behaviors branch on. ${SD.label("llm")} chose the dimensions; the chip shows where the sysdef names each. Tinted = used by a rule that fired on the current path; greyed values are ones the sysdef says cannot occur with the current choices (hover for the quote).<br><b>Starting values are this page's choice of example (the first “Try” button), not the sysdef's defaults</b>; a value the sysdef states as a default is marked. <button class="reset" id="reset">reset</button><div style="margin-top:6px">Try: ${EXAMPLES.map((e, n) => `<button class="reset" data-ex="${n}" style="margin:0 4px 4px 0">${esc(e[0])}</button>`).join("")}</div></div>` +
+      order.map((g) => `<div class="grp">${gTitle(g)}</div>${groups.get(g).map(inputHtml).join("")}`).join("");
+
+    const rejectedBy = {}; for (const r of d.rejected_rules || []) (rejectedBy[r.stage] ||= []).push(r);
+    const nNotes = trace.reduce((a, t) => a + t.notes.length, 0);
+    const exclOnPath = trace.filter((t) => t.fired && t.fired.basis !== "stated").length;
+    const last = trace[trace.length - 1];
+    const verdict = end.stuck
+      ? `<div class="verdict stuckv"><b>Not decided.</b> The path stops at step ${trace.length} (${esc(stg[last.stage]?.title || last.stage)}): ${last.impossible.length ? "the sysdef says this combination of values cannot occur" : "the sysdef does not decide this combination"}.</div>`
+      : `<div class="verdict ${nNotes ? "amber" : "ok"}"><b>Result after ${trace.length} steps:</b> ${SD.inline(end.result || "ends here")}${nNotes ? ` <span class="vn">· ${nNotes} step(s) carry an ambiguity note</span>` : ""}${exclOnPath ? ` <span class="vn">· ${exclOnPath} step(s) decided by exclusion</span>` : ""}</div>`;
+    let h = `${verdict}${SD.provenance(d)}<div class="small muted" style="margin-top:3px">${d.stages.length} decision points, ${d.items.length} rules (${d.items.filter((r) => r.basis !== "stated").length} by exclusion), ${(d.constraints || []).length} constraints between inputs, each quoting the text that states it${(d.rejected_rules || []).length ? ` · ${d.rejected_rules.length} removed because a quote was not where it was cited or the rule was malformed` : ""}. The page only executes this table. <label style="cursor:pointer"><input type="checkbox" id="xall" ${expandAll ? "checked" : ""}> expand every behavior</label></div>`;
+
+    const stepHtml = (t, n) => {
+      const st = stg[t.stage] || { title: t.stage };
+      const others = `<details class="more"><summary>all ${t.rules.length} rule(s) at this decision point</summary><div class="rules">${t.rules.map((r) => `<div class="r ${r === t.fired ? "fired" : ""}">${r === t.fired ? "▶ " : ""}${SD.inline(r.outcome)}${r.basis !== "stated" ? ` <span class="excl">by exclusion</span>` : ""} <div class="conds">when ${condChips(r.when, t.snap)}</div>${r.cites.map(SD.cite).join(" ")}</div>`).join("")}${(rejectedBy[t.stage] || []).map((r) => `<div class="r" style="color:var(--warn)">removed by the check (${esc(r.why)}): ${esc(r.outcome)}</div>`).join("")}</div></details>`;
+      const notes = t.notes.map((u) => `<div class="note"><b>Ambiguity noted on this step</b> ${SD.label("llm")} ${SD.inline(u.what)}${(u.near || []).map(SD.quote).join("")}</div>`).join("");
+      const head = `<div class="st"><span class="num">${n + 1}</span><span>${esc(st.title)}</span></div>`;
+      if (t.impossible.length) return `<div class="stuck">${head}<div style="margin:4px 0"><b>The sysdef does not decide this combination</b>, because it says these values cannot occur together. The path stops here.</div>${t.impossible.map((c) => `<div class="conds"><span class="cond">${esc(c.input)} = ${esc(t.snap[c.input])}</span> only when ${condChips(c.only_when, t.snap)}</div><div>${SD.inline(c.what)}</div>${c.cites.map(SD.quote).join("")}`).join("")}</div>`;
+      if (t.blocked.length) return `<div class="stuck">${head}<div style="margin:4px 0"><b>The sysdef does not decide this combination.</b> The path stops here rather than guess.</div>${t.blocked.map((u) => `<div class="conds">not applicable / not covered when ${condChips(u.when)}</div><div>${SD.label("llm")} ${SD.inline(u.what)}</div>${(u.near || []).map(SD.quote).join("")}`).join("")}${others}</div>`;
+      if (!t.fired) return `<div class="stuck">${head}<div style="margin:4px 0"><b>The sysdef does not decide this combination.</b> No rule read from the four behaviors covers these values at this point, so the path stops here rather than guess.</div><div class="conds">values here: ${[...new Set(t.rules.flatMap((r) => Object.keys(r.when)))].map((k) => `<span class="cond">${esc(k)} = ${esc(t.snap[k])}</span>`).join("")}</div>${others}</div>`;
+      const r = t.fired;
+      return `<div class="stg ${t.notes.length ? "noted" : ""}">${head}
+        <div class="oc">${SD.inline(r.outcome)}${r.basis !== "stated" ? ` <span class="excl" title="The cited text lists the other cases or the exceptions; this rule is what remains.">by exclusion</span>` : ""}</div>
+        <div class="conds">fired because ${condChips(r.when)}${Object.keys(r.set).length ? ` → sets ${condChips(Object.fromEntries(Object.entries(r.set).map(([k, v]) => [k, [v]])), null, "set")}` : ""}</div>
+        ${r.cites.map(SD.quote).join("")}${notes}${others}</div>`;
+    };
+    // Steps collapsed per behavior; open where the path ends and where a step carries a note.
+    const segs = [];
+    trace.forEach((t, n) => { const b = stg[t.stage]?.behavior; if (!segs.length || segs[segs.length - 1].b !== b) segs.push({ b, steps: [] }); segs[segs.length - 1].steps.push([t, n]); });
+    segs.forEach((sg, i) => {
+      const lastT = sg.steps[sg.steps.length - 1][0], flag = sg.steps.some(([t]) => t.notes.length);
+      h += `<details class="seg" ${expandAll || flag || i === segs.length - 1 ? "open" : ""}><summary>${sg.b ? SD.refChip(sg.b) : ""} <span class="sn">step${sg.steps.length > 1 ? "s " + (sg.steps[0][1] + 1) + "–" + (sg.steps[sg.steps.length - 1][1] + 1) : " " + (sg.steps[0][1] + 1)}</span> <span class="so">${lastT.fired ? SD.inline(lastT.fired.outcome) : "stops: not decided"}</span>${flag ? ` <span class="excl">note</span>` : ""}</summary>${sg.steps.map(([t, n]) => stepHtml(t, n)).join("")}</details>`;
+    });
+    if (!end.stuck) h += `<div class="final ${nNotes ? "amber" : ""}"><b>Ends:</b> ${SD.inline(end.result || "here")}${nNotes ? ` — with ${nNotes} ambiguity note(s) on the steps above` : ""}</div>`;
+
+    h += `<h3 class="sech">Constraints between inputs · ${(d.constraints || []).length} ${SD.label("llm")}</h3>` + ((d.constraints || []).map((c) => `<div class="und"><div class="what">${SD.inline(c.what)}</div><div class="conds"><span class="cond">${esc(c.input)} = ${esc(c.values.join(" | "))}</span> only when ${condChips(c.only_when)}</div>${c.cites.map(SD.quote).join("")}</div>`).join("") || `<div class="empty">None listed.</div>`);
+    h += `<h3 class="sech">Combinations the prose does not decide · ${(d.undecided || []).length} ${SD.label("llm")}</h3><div class="small muted">Listed by the LLM when it read the behaviors; each points at the nearest step. “Stops the path” entries halt the simulator; the others are shown as notes on their step. A button appears only where loading the values makes the current path arrive at that gap ${SD.label("computed")}.</div>` +
+      ((d.undecided || []).map((u, i) => `<div class="und"><div class="what">${SD.inline(u.what)}</div><div class="conds"><span class="excl">${u.blocks ? "stops the path" : "note on the step"}</span>${condChips(u.when)}<span>at: ${esc(stg[u.stage]?.title || u.stage)}</span> ${reaches(u) ? `<button data-und="${i}">set these values</button>` : `<span class="muted">(not reachable by setting these inputs from the current values)</span>`}</div>${(u.near || []).map(SD.quote).join("")}</div>`).join("") || `<div class="empty">None listed.</div>`);
+    out.innerHTML = h;
+    const want = "#sim?" + new URLSearchParams(vals).toString();
+    if (location.hash !== want) history.replaceState(null, "", want);
+  };
+  const fromHash = () => { const m = location.hash.match(/^#sim\?(.*)$/); if (m) apply(Object.fromEntries(new URLSearchParams(m[1]))); };
+  if (d) {
+    defaults(); fromHash();
+    document.getElementById("ctl").addEventListener("click", (ev) => {
+      const p = ev.target.closest("[data-in]"); if (p) { vals[p.dataset.in] = p.dataset.v; const top = document.getElementById("ctl").scrollTop; drawSim(); document.getElementById("ctl").scrollTop = top; }
+      if (ev.target.id === "reset") { defaults(); drawSim(); }
+      if (ev.target.dataset.ex) { defaults(); apply(EXAMPLES[+ev.target.dataset.ex][1]); drawSim(); document.querySelector("#sim .path").scrollTop = 0; }
+    });
+    document.getElementById("path").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-und]"); if (!b) return;
+      const u = d.undecided[+b.dataset.und];
+      for (const [k, v] of Object.entries(u.when)) if (k in vals) vals[k] = v[0];
+      drawSim(); document.querySelector("#sim .path").scrollTop = 0;
+    });
+    document.getElementById("path").addEventListener("change", (ev) => { if (ev.target.id === "xall") { expandAll = ev.target.checked; drawSim(); } });
+  }
+
+  // ======================= tabs =======================
+  let tab = location.hash.startsWith("#sim") ? "sim" : "catalog";
+  const showTab = (t) => {
+    tab = t;
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x.dataset.tab === t));
+    document.querySelectorAll(".view").forEach((x) => x.classList.toggle("on", x.id === t));
+    if (t === "sim") drawSim(); else if (location.hash !== "#catalog") history.replaceState(null, "", "#catalog");
+  };
+  document.querySelector(".tabs").addEventListener("click", (ev) => { const t = ev.target.closest("[data-tab]"); if (t) showTab(t.dataset.tab); });
+  // Back/forward and pasted links: the hash is the state.
+  window.addEventListener("hashchange", () => { if (location.hash.startsWith("#sim")) { if (d) fromHash(); showTab("sim"); } else showTab("catalog"); });
+  drawCatalog();
+  showTab(tab);
+})();
+</script>
+</body>
+</html>

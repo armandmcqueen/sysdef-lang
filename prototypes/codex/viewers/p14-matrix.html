@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P14 · Dependency matrix</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; height: calc(100vh - 43px); }
+  .left { overflow: auto; padding: 0 20px 60px 0; }
+  /* .left scrolls both ways; the text blocks stay put when the grid scrolls sideways. */
+  .controls, .left > .notes { position: sticky; left: 20px; margin-left: 20px; width: min(900px, calc(100vw - 500px)); }
+  .right { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 18px 60px; }
+  .controls { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; max-width: 900px; padding-top: 14px; }
+  .controls .sep { width: 14px; }
+  .notes { font-size: 13px; color: var(--muted); max-width: 900px; }
+  .notes p { margin: 3px 0; }
+  .notes b { color: var(--ink); font-weight: 600; }
+  .facts { font-size: 13px; margin: 0 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); display: grid; gap: 5px; }
+  .facts .k { color: var(--muted); }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 8px; }
+
+  .gridwrap { padding-bottom: 6px; width: max-content; }
+  table.mx { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+  table.mx th, table.mx td { padding: 0; }
+  table.mx td.c { width: 29px; min-width: 29px; height: 25px; text-align: center; font-variant-numeric: tabular-nums; border: 1px solid var(--bg); cursor: default; }
+  table.mx td.c.has { cursor: pointer; }
+  table.mx td.c.has:hover { outline: 2px solid var(--ink); outline-offset: -2px; }
+  table.mx td.c.sel { outline: 2px solid var(--ink); outline-offset: -2px; }
+  table.mx td.c.diag { background: #eceae4; color: #55534d; }
+  table.mx td.c.zero.below { background: #f6f4ef; }
+  table.mx td.c.zero.above { background: #fbf9f5; }
+  /* Row headers stay put while the grid scrolls sideways. */
+  table.mx th.rh { position: sticky; left: 0; z-index: 2; padding-left: 20px !important; background: var(--bg); text-align: left; white-space: nowrap; font-weight: 500; font-size: 12.5px; padding: 0 8px 0 0; cursor: pointer; }
+  table.mx th.rh .bar, table.mx th.ch .bar { display: inline-block; width: 4px; height: 15px; border-radius: 1px; background: var(--sub); vertical-align: -3px; margin-right: 5px; }
+  table.mx th.rh .tw { display: inline-block; width: 17px; color: var(--ink); font-size: 15px; line-height: 1; }
+  table.mx th.rh.leaf, table.mx th.ch.leaf { cursor: default; }
+  table.mx th.rh.leaf:hover .nm2 { text-decoration: none; }
+  table.mx th.rh.unit { padding-left: 37px !important; cursor: default; color: #333; font-family: var(--mono); font-size: 11.5px; }
+  table.mx th.rh:hover .nm2 { text-decoration: underline; }
+  table.mx th.rh.unit:hover .nm2 { text-decoration: none; }
+  /* Column headers stay at the top of the scroll area; the corner stays in both directions. */
+  table.mx thead th { position: sticky; top: 0; z-index: 3; background: var(--bg); }
+  table.mx thead th.rh { z-index: 4; }
+  table.mx th.ch { height: 132px; vertical-align: bottom; font-weight: 500; cursor: pointer; border-bottom: 3px solid var(--sub); }
+  table.mx th.ch span.v { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-size: 12px; padding: 4px 0; }
+  table.mx th.ch.unit span.v { font-family: var(--mono); font-size: 11px; color: #333; }
+  table.mx th.ch.unit { cursor: default; }
+  .ext { color: var(--faint); font-size: 10px; margin-left: 4px; }
+  table.mx td.tot, table.mx th.tot { text-align: right; padding: 0 4px 0 10px; color: var(--computed); font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+  table.mx th.tot { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 600; vertical-align: bottom; padding-bottom: 4px; }
+  table.mx tr.totrow td { padding-top: 5px; text-align: center; color: var(--computed); font-weight: 600; font-variant-numeric: tabular-nums; }
+  table.mx tr.totrow th { color: var(--computed); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.03em; cursor: default; padding-top: 5px; }
+  table.mx td.totbar { padding-left: 6px; }
+  table.mx td.totbar i { display: block; height: 9px; background: var(--computed); opacity: 0.45; border-radius: 1px; }
+
+  .right h2 { font-size: 15px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .right .sub { font-size: 12.5px; color: var(--muted); margin: 4px 0 12px; }
+  .refrow { padding: 9px 0; border-top: 1px solid var(--line-soft); }
+  .refrow .pair { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 3px; }
+  .refrow .arrow { color: var(--faint); }
+  .refrow .prose { font-size: 14.5px; line-height: 1.45; color: #333; }
+  .backtag { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; background: var(--warn-soft); color: var(--warn); padding: 1px 6px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="left">
+    <div class="controls">
+      <span class="pill on" data-mode="all">all references, including mentions in prose</span>
+      <span class="pill" data-mode="declared">declared in connects_to</span>
+      <span class="sep"></span>
+      <span class="pill on" data-layer="fsl">FSL only</span>
+      <span class="pill" data-layer="hl">HL only</span>
+      <span class="pill" data-layer="both">both</span>
+    </div>
+    <div class="notes">
+      <p>Layers: the HL and the FSL often state the same connection, so counting both doubles it. "Both" counts a reference once when the same source, target and kind (declared / prose) exists in both layers.</p>
+      <p><span class="sw" style="background:rgba(47,91,215,.7);margin-left:0"></span>below the diagonal: the row refers to something placed before it
+        <span class="sw" style="background:rgba(196,84,10,.8)"></span><b>above the diagonal: a back-reference</b>, to something placed after it — any cycle between subsystems needs at least one
+        <span class="sw" style="background:#eceae4"></span>within one subsystem (not in the totals)</p>
+    </div>
+    <div class="gridwrap" id="grid"></div>
+    <div class="notes" style="margin-top:12px">
+      <p><b>Reading it.</b> Cell (row, column) = number of references from anything inside the row to anything inside the column. A reference can be a declared connection or just a mention in prose, so a count is "refers to", not necessarily "depends on". A row is what a subsystem refers to; a column is who refers to it. Click a cell to list its references. Click a subsystem name (▸) to expand it into its units.</p>
+      <p><b>Order.</b> <span id="orderRule"></span></p>
+      <div id="outside"></div>
+    </div>
+  </div>
+  <div class="right"><div class="facts" id="facts"></div><div id="detail"></div></div>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  const m = await SD.load();
+  SD.header("P14 · Dependency matrix", "Architecture is a dependency structure, and a grid shows it better than a drawing: layering, hubs and tangles appear as patterns.", ["source", "computed"]);
+  SD.wire();
+  const esc = SD.esc;
+
+  const SUBS = SD.subsystems();                 // 16 subsystems + 6 external systems, in source order
+  const inGrid = new Set(SUBS);
+  const sub = (fqn) => fqn.split(".")[1];
+  // References whose source or target is a top-level entry of the system (an
+  // actor, a system-wide requirement …) belong to no subsystem and are left out.
+  const gridRefs = m.refs.filter((r) => inGrid.has(sub(r.src)) && inGrid.has(sub(r.target)));
+  const outside = m.refs.length - gridRefs.length;
+
+  // ---- ordering, computed for the references currently shown
+  const weights = (refs) => { const W = {}; for (const a of SUBS) { W[a] = {}; for (const b of SUBS) W[a][b] = 0; } for (const r of refs) W[sub(r.src)][sub(r.target)]++; return W; };
+  const aboveOf = (W, o) => { let t = 0; for (let i = 0; i < o.length; i++) for (let j = i + 1; j < o.length; j++) t += W[o[i]][o[j]]; return t; };
+  const computeOrder = (W) => {
+    const left = [...SUBS]; let out = [];
+    while (left.length) {
+      const score = (a) => { let o = 0, i = 0; for (const b of left) if (b !== a) { o += W[a][b]; i += W[b][a]; } return [o, -i]; };
+      let best = left[0], bs = score(best);
+      for (const a of left.slice(1)) { const s = score(a); if (s[0] < bs[0] || (s[0] === bs[0] && s[1] < bs[1])) { best = a; bs = s; } }
+      out.push(best); left.splice(left.indexOf(best), 1);
+    }
+    // Insertion pass: move any one subsystem to any position while the total above the diagonal drops.
+    let cur = aboveOf(W, out);
+    for (let improved = true; improved;) {
+      improved = false;
+      for (let i = 0; i < out.length && !improved; i++) for (let j = 0; j < out.length; j++) {
+        if (i === j) continue;
+        const t = [...out]; const [x] = t.splice(i, 1); t.splice(j, 0, x);
+        const v = aboveOf(W, t);
+        if (v < cur) { out = t; cur = v; improved = true; break; }
+      }
+    }
+    return out;
+  };
+  let order = SUBS, pos = {};
+  document.getElementById("orderRule").innerHTML = "Recomputed for the references currently shown (each mode and layer choice has its own order). First, repeatedly place the subsystem with the fewest references to those not yet placed (ties: the one most referenced by them). Then move any single subsystem to any other position, as long as that lowers the count above the diagonal, until no move helps. This is a local search, not a guaranteed minimum. Units inside an expanded subsystem stay in source order.";
+
+  // ---- state
+  let mode = "all", layer = "fsl", scrollTo = null;
+  const expanded = new Set();
+  let sel = null;   // "rowKey|colKey"
+
+  const unitsOf = (s) => SD.children("Codex." + s);
+  // A key is a subsystem name, or "Sub/Unit" when the subsystem is expanded
+  // ("Sub/" = entries the subsystem owns directly, outside any of its units).
+  const keyOf = (fqn) => {
+    const p = fqn.split("."), s = p[1];
+    if (!expanded.has(s)) return s;
+    const u = p.slice(0, 3).join(".");
+    return p.length > 2 && SD.E[u] && SD.E[u].kind === "unit" ? s + "/" + p[2] : s + "/";
+  };
+  const keys = () => order.flatMap((s) => expanded.has(s) ? [s + "/", ...unitsOf(s).map((u) => s + "/" + u.split(".")[2])] : [s]);
+  const kSub = (k) => k.split("/")[0];
+  const kFqn = (k) => "Codex." + k.replace(/\/$/, "").replace("/", ".");
+  const kLabel = (k) => !k.includes("/") ? k : k.endsWith("/") ? kSub(k) + " (itself)" : k.split("/")[1];
+  const isExt = (s) => SD.isExternal("Codex." + s);
+  const rel = (rk, ck) => kSub(rk) === kSub(ck) ? "diag" : pos[kSub(ck)] > pos[kSub(rk)] ? "above" : "below";
+
+  const draw = () => {
+    // Layer rule: one layer, or both with an HL reference dropped when the FSL has the same (source, target, kind).
+    const inFsl = new Set(gridRefs.filter((r) => r.layer === "fsl").map((r) => r.src + "|" + r.target + "|" + r.via));
+    const refs = gridRefs.filter((r) => (mode === "all" || r.via === "connects_to") &&
+      (layer === "both" ? r.layer === "fsl" || !inFsl.has(r.src + "|" + r.target + "|" + r.via) : r.layer === layer));
+    const w = weights(refs);
+    order = computeOrder(w); pos = Object.fromEntries(order.map((s, i) => [s, i]));
+    const cells = {};
+    for (const r of refs) (cells[keyOf(r.src) + "|" + keyOf(r.target)] ||= []).push(r);
+    const K = keys();
+    const n = (rk, ck) => (cells[rk + "|" + ck] || []).length;
+    let max = 1, maxDiag = 1;
+    for (const rk of K) for (const ck of K) if (rel(rk, ck) === "diag" && rk.includes("/")) maxDiag = Math.max(maxDiag, n(rk, ck));
+    for (const rk of K) for (const ck of K) if (rel(rk, ck) !== "diag") max = Math.max(max, n(rk, ck));
+    const rowTot = (rk) => K.reduce((a, ck) => a + (rel(rk, ck) === "diag" ? 0 : n(rk, ck)), 0);
+    const colTot = (ck) => K.reduce((a, rk) => a + (rel(rk, ck) === "diag" ? 0 : n(rk, ck)), 0);
+    const maxTot = Math.max(1, ...K.map(rowTot));
+
+    const head = (k, tag) => {
+      const s = kSub(k), unit = k.includes("/") && !k.endsWith("/");
+      const tw = k.includes("/") ? (k.endsWith("/") ? "▾" : "") : unitsOf(s).length ? "▸" : "";
+      const title = unit ? "" : unitsOf(s).length ? (expanded.has(s) ? "Collapse " : "Expand ") + s + (expanded.has(s) ? "" : " into its " + unitsOf(s).length + " units") : s + " has no units inside it";
+      const leaf = !unit && !unitsOf(s).length ? "leaf" : "";
+      if (tag === "row") return `<th class="rh ${unit ? "unit" : leaf}" data-k="${esc(k)}" data-x="${unit ? "" : s}" title="${esc(title)}" style="--sub:${SD.color("Codex." + s)}">${unit ? "" : `<span class="tw">${tw}</span>`}<span class="bar"></span><span class="nm2">${esc(kLabel(k))}</span>${isExt(s) ? '<span class="ext">external</span>' : ""}</th>`;
+      return `<th class="ch ${unit ? "unit" : leaf}" data-x="${unit ? "" : s}" title="${esc(title || kLabel(k))}" style="--sub:${SD.color("Codex." + s)}"><span class="v">${esc(kLabel(k))}${tw === "▾" ? " ▾" : ""}</span></th>`;
+    };
+    const cell = (rk, ck) => {
+      const c = n(rk, ck), kind = rel(rk, ck), key = rk + "|" + ck;
+      const tip = `${kLabel(rk)} → ${kLabel(ck)}: ${c}`;
+      if (kind === "diag") {
+        // Inside an expanded subsystem the unit-to-unit cells are shaded by count too, so its internal structure shows.
+        const ad = c && rk.includes("/") ? 0.10 + 0.6 * Math.sqrt(c / maxDiag) : 0;
+        return `<td class="c diag ${c ? "has" : ""} ${sel === key ? "sel" : ""}" data-c="${esc(key)}" title="${esc(tip)} (within ${esc(kSub(rk))})"${ad ? ` style="background:rgba(70,66,56,${ad.toFixed(2)});color:${ad > 0.5 ? "#fff" : "#1d1d1f"}"` : ""}>${c || ""}</td>`;
+      }
+      if (!c) return `<td class="c zero ${kind}" title="${esc(tip)}"></td>`;
+      const a = 0.14 + 0.82 * Math.sqrt(c / max);
+      const rgb = kind === "above" ? "196,84,10" : "47,91,215";
+      return `<td class="c has ${kind} ${sel === key ? "sel" : ""}" data-c="${esc(key)}" title="${esc(tip)}${kind === "above" ? " (back-reference)" : ""}" style="background:rgba(${rgb},${a.toFixed(2)});color:${a > 0.55 ? "#fff" : "#1d1d1f"}">${c}</td>`;
+    };
+    let h = `<table class="mx"><thead><tr><th class="rh" style="cursor:default"></th>${K.map((k) => head(k, "col")).join("")}<th class="tot" colspan="2">references<br>out</th></tr></thead><tbody>`;
+    for (const rk of K) { const t = rowTot(rk); h += `<tr>${head(rk, "row")}${K.map((ck) => cell(rk, ck)).join("")}<td class="tot">${t}</td><td class="totbar"><i style="width:${Math.round(60 * t / maxTot)}px"></i></td></tr>`; }
+    h += `<tr class="totrow"><th class="rh">referenced by</th>${K.map((ck) => `<td>${colTot(ck)}</td>`).join("")}<td></td><td></td></tr></tbody></table>`;
+    document.getElementById("grid").innerHTML = h;
+
+    // Facts line: always at subsystem level, for the current mode.
+    let within = 0, below = 0, above = 0, aboveCells = 0, pairs = 0, mutual = 0, floor = 0;
+    for (const a of SUBS) for (const b of SUBS) {
+      const c = w[a][b]; if (!c) continue;
+      if (a === b) within += c; else if (pos[b] > pos[a]) { above += c; aboveCells++; } else below += c;
+      if (a !== b) { pairs++; if (w[b][a] && pos[a] < pos[b]) { mutual++; floor += Math.min(c, w[b][a]); } }
+    }
+    const top = (f) => SUBS.map((s) => [s, f(s)]).sort((x, y) => y[1] - x[1]).slice(0, 4).filter((x) => x[1]).map(([s, c]) => `<span class="dot" style="--sub:${SD.color("Codex." + s)}"></span>${esc(s)} ${c}`).join(" &nbsp; ");
+    const between = below + above;
+    document.getElementById("facts").innerHTML =
+      `<div>${SD.label("computed")} <span class="k">${viewName()}:</span> ${refs.length} in the grid — ${between} between subsystems across ${pairs} (row, column) pairs, ${within} within a subsystem.</div>` +
+      `<div><span class="k">Above the diagonal (back-references):</span> <b style="color:var(--warn)">${above}</b> of ${between} (${between ? Math.round(100 * above / between) : 0}%), in ${aboveCells} cell${aboveCells === 1 ? "" : "s"}. ${mutual ? `At least ${floor} is unavoidable in any order: ${mutual} pair${mutual === 1 ? "" : "s"} of subsystems refer to each other both ways, and the smaller direction of each pair adds up to ${floor}.` : "No two subsystems refer to each other both ways."}</div>` +
+      `<div><span class="k">Most references out:</span> ${top((s) => SUBS.reduce((a, b) => a + (b === s ? 0 : w[s][b]), 0))}</div>` +
+      `<div><span class="k">Most referenced:</span> ${top((s) => SUBS.reduce((a, b) => a + (b === s ? 0 : w[b][s]), 0))}</div>`;
+    drawDetail(cells);
+    if (scrollTo) { document.querySelector(`th.rh[data-k="${CSS.escape(scrollTo)}"]`)?.scrollIntoView({ block: "center", inline: "nearest" }); scrollTo = null; }
+  };
+  const viewName = () => (mode === "all" ? "All references" : "Declared in connects_to") + " · " + { fsl: "FSL only", hl: "HL only", both: "both layers, de-duplicated" }[layer];
+
+  const drawDetail = (cells) => {
+    const el = document.getElementById("detail");
+    if (!sel) { el.innerHTML = `<h2>References behind a cell</h2><p class="empty">Click a numbered cell to list the references it counts.</p>`; return; }
+    const [rk, ck] = sel.split("|");
+    const list = (cells[sel] || []).slice().sort((a, b) => a.src.localeCompare(b.src) || a.target.localeCompare(b.target));
+    const kind = rel(rk, ck);
+    const side = (k) => `<span class="dot" style="--sub:${SD.color(kFqn(k))}"></span>${esc(k.includes("/") ? kSub(k) + " · " + kLabel(k) : k)}`;
+    let h = `<h2>${side(rk)} <span class="arrow muted">→</span> ${side(ck)} ${kind === "above" ? '<span class="backtag">back-reference</span>' : ""}</h2>`;
+    h += `<div class="sub">${SD.label("computed")} ${list.length} reference${list.length === 1 ? "" : "s"} · ${esc(viewName().toLowerCase().replace("fsl", "FSL").replace("hl only", "HL only"))}${kind === "diag" ? " · within one subsystem" : ""}</div>`;
+    if (!list.length) h += `<p class="empty">No references in this cell in the current mode.</p>`;
+    for (const r of list) {
+      h += `<div class="refrow"><div class="pair">${SD.refChip(r.src)}<span class="arrow">→</span>${SD.refChip(r.target)}</div>` +
+        `<div class="pair">${SD.label(r.layer)}<span class="kind">${r.via === "connects_to" ? "declared connection" : "prose · " + esc(r.field || "")}</span>${r.step ? `<span class="kind">step ${esc(r.step)}</span>` : ""}</div>` +
+        `<div class="prose">${SD.inline(r.sentence || "")}</div></div>`;
+    }
+    el.innerHTML = h; el.parentElement.scrollTop = 0;
+  };
+
+  document.getElementById("grid").addEventListener("click", (ev) => {
+    const c = ev.target.closest("td[data-c]");
+    if (c) { sel = c.dataset.c; draw(); return; }
+    const x = ev.target.closest("th[data-x]");
+    if (x && x.dataset.x && unitsOf(x.dataset.x).length) {
+      const s = x.dataset.x; expanded.has(s) ? expanded.delete(s) : (expanded.add(s), scrollTo = s + "/");
+      sel = null;   // the selected cell's rows may no longer exist
+      draw();
+    }
+  });
+  document.querySelector(".controls").addEventListener("click", (ev) => {
+    const p = ev.target.closest("[data-mode], [data-layer]"); if (!p) return;
+    const attr = p.dataset.mode ? "mode" : "layer";
+    if (attr === "mode") mode = p.dataset.mode; else layer = p.dataset.layer;
+    document.querySelectorAll(`[data-${attr}]`).forEach((q) => q.classList.toggle("on", q === p));
+    draw();
+  });
+  document.getElementById("outside").innerHTML = outside
+    ? `<p>${SD.label("computed")} ${outside} of the ${m.refs.length} references are not in the grid: their source or target is a top-level entry of ${esc(SD.root)} (an actor, a system-wide requirement, data or behavior) that belongs to no subsystem.</p>`
+    : `<p>${SD.label("computed")} All ${m.refs.length} references are in the grid.</p>`;
+  draw();
+})();
+</script>
+</body>
+</html>

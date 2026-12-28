@@ -1,0 +1,55 @@
+component: Codex.Persistence.History
+description: >
+  The global, cross-session prompt history at `$CODEX_HOME/history.jsonl`
+  (crate `codex-message-history`). It records the text of prompts the user
+  submitted so the composer can recall them with the up arrow across all
+  threads and processes. It is not thread history and is never sent to the
+  model; thread history is [Codex.Persistence.Rollout]. The TUI appends to it
+  after each submitted prompt.
+
+must:
+  owner-only: >
+    The file is created and kept with mode 0600 on Unix, because prompts can
+    contain secrets.
+  whole-line-appends: >
+    Concurrent processes never interleave partial lines: each entry is written
+    as one complete line with a single write on an O_APPEND descriptor, under an
+    exclusive advisory lock.
+
+data:
+  history-entry:
+    description: One line of history.jsonl.
+    fields:
+      session_id: The thread id that the prompt was submitted in.
+      ts: Unix seconds.
+      text: The prompt text.
+  log-identity:
+    description: >
+      The file's inode on Unix (creation time on Windows), returned with the
+      entry count by `history_metadata`. Readers pass it back to `lookup(log_id,
+      offset)` so a lookup against a file that has since been replaced or
+      trimmed returns nothing rather than the wrong entry.
+
+config:
+  history-persistence:
+    description: Config key `history.persistence`. `none` stops all writes.
+    type: save-all | none
+    default: save-all
+  history-max-bytes:
+    description: >
+      Config key `history.max_bytes`. When the file grows past it, the oldest
+      lines are dropped until it is under 80 percent of the cap, always keeping
+      the newest entry. Unset means unbounded.
+    type: integer
+
+behavior:
+  append: |
+    1. Skip if persistence is `none`.
+    2. Serialize the entry plus newline.
+    3. Open with O_APPEND, enforce 0600, and try the exclusive lock up to 10
+       times, 100 ms apart; give up with an error if still contended.
+    4. Write the line, then trim to the cap if one is set, still holding the lock.
+  recall: |
+    1. On start, the composer reads the log identity and entry count.
+    2. Each up-arrow press looks up the entry at an offset from the end,
+       singly or in batches.

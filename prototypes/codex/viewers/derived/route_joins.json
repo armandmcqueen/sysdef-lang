@@ -1,0 +1,68 @@
+{
+ "items": [
+  {
+   "to_stage": "Codex.Core.Turn.turn-loop",
+   "from": {
+    "fqn": "Codex.Core.Session.TaskRunner.run-task",
+    "step": "2",
+    "quote": "The task runs on its own tokio task."
+   },
+   "to": {
+    "fqn": "Codex.Core.Turn.turn-loop",
+    "quote": "Return the last agent message to [Codex.Core.Session.TaskRunner]."
+   },
+   "confidence": "inferred",
+   "why": "The registered regular task that run-task runs is the turn loop, which reports its result back to TaskRunner."
+  },
+  {
+   "to_stage": "Codex.Tools.Shell.exec-command",
+   "from": {
+    "fqn": "Codex.Tools.Router.dispatch",
+    "step": "8",
+    "quote": "Run the handler. Shell and patch handlers go through [Codex.Tools.Orchestrator]"
+   },
+   "to": {
+    "fqn": "Codex.Tools.Shell.exec-command",
+    "quote": "Parse arguments; resolve the environment, cwd and shell."
+   },
+   "confidence": "stated",
+   "why": "Dispatch runs the tool's handler and names the shell handlers, which exec-command implements."
+  },
+  {
+   "to_stage": "Codex.Safety.ExecPolicy.evaluate",
+   "none": true,
+   "why": "No step of an earlier stage names ExecPolicy; exec-command hands off to the Orchestrator, not to the rule evaluator."
+  },
+  {
+   "to_stage": "Codex.Persistence.ThreadStore.live-append",
+   "from": {
+    "fqn": "Codex.Core.Context.prompt-assembly",
+    "step": "4",
+    "quote": "Save the new snapshot as the baseline in history and in the rollout"
+   },
+   "to": {
+    "fqn": "Codex.Persistence.ThreadStore.live-append",
+    "quote": "Append canonical items through the store."
+   },
+   "confidence": "inferred",
+   "why": "Writing items to the rollout is done through LiveThread::append, though the step does not name it."
+  }
+ ],
+ "meta": {
+  "task": "route_joins",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "built_at": "2026-12-12T07:52:11Z",
+  "source_hash": "1f63c74bb5741265",
+  "kept": 4,
+  "dropped": 0,
+  "citations_dropped": 0,
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 163020,
+   "input_tokens": 1424,
+   "output_tokens": 2106
+  },
+  "seconds": 17
+ }
+}

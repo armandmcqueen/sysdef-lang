@@ -1,0 +1,110 @@
+component: Codex.Models
+description: >
+  Everything between the agent engine and an inference endpoint. Codex speaks
+  exactly one wire protocol, the OpenAI Responses API (`wire_api = "responses"`;
+  the old Chat Completions `wire_api = "chat"` is rejected at config load with
+  a migration error). Providers differ only in base URL, credentials, headers
+  and capability flags, so "supporting a provider" means describing it as a
+  Responses-compatible endpoint, not writing a new client.
+
+  Three parts: [Codex.Models.ModelClient] (request building, streaming,
+  transports, retries), [Codex.Models.Providers] (the provider registry and
+  per-provider auth), and [Codex.Models.Catalog] (which models exist and their
+  per-model behavior). The turn loop that decides what to send and what to do
+  with the result belongs to [Codex.Core.Turn]; this unit stops at "a stream of
+  typed response events".
+
+  Abstraction level: wire-level facts and the retry/transport state
+  machines; no struct inventories or telemetry plumbing.
+
+must:
+  stateless-requests: >
+    Every request carries the full conversation (`store: false`). Server-side
+    state is an optimization only: the WebSocket transport may send a delta
+    against `previous_response_id`, but any mismatch falls back to a full
+    request, so correctness never depends on the server remembering a response.
+  reasoning-round-trips: >
+    Reasoning is always requested back encrypted (`include` contains
+    `reasoning.encrypted_content`) and replayed verbatim in later requests,
+    so a stateless client keeps the model's chain of thought across turns.
+  one-protocol: >
+    All providers, including local ones, are reached through the Responses
+    API. Provider-specific behavior lives in auth, base URL and capability
+    flags, never in a second request format.
+
+must_not:
+  leak-first-party-data-to-third-parties: >
+    Requests to a provider that is not built-in OpenAI must not carry
+    OpenAI-internal metadata: encrypted content on items other than
+    reasoning and compaction, encrypted function arguments, and internal chat
+    metadata are stripped from the request copy (history is unchanged).
+
+config:
+  model:
+    description: >
+      Model slug for the main agent. When unset, the default comes from
+      [Codex.Models.Catalog.default-model-selection].
+    type: string
+  model-provider:
+    description: Key into the provider map (config key `model_provider`).
+    type: string
+    default: openai
+  model-reasoning-effort:
+    description: >
+      Config key `model_reasoning_effort` (also `plan_mode_reasoning_effort`
+      for plan mode). Sent as `reasoning.effort`. A model's
+      `supported_reasoning_levels` bound what is valid; unset means the
+      model's `default_reasoning_level`. Unknown strings are kept as a custom
+      value so newer server models keep working with an older client.
+    type: none | minimal | low | medium | high | xhigh | max | ultra | persistent | custom string
+  model-reasoning-summary:
+    description: Config key `model_reasoning_summary`; sent as `reasoning.summary`.
+    type: auto | concise | detailed | none
+  model-verbosity:
+    description: >
+      Config key `model_verbosity`; sent as `text.verbosity`, only when the
+      model's `support_verbosity` is true (otherwise ignored with a warning).
+    type: low | medium | high
+  service-tier:
+    description: >
+      Config key `service_tier`, e.g. `default`, `priority`, `flex` (legacy
+      `fast` accepted). Sent only if the model lists the tier and the
+      provider allows it.
+    type: string
+  openai-base-url:
+    description: Config key `openai_base_url`; overrides the built-in `openai` provider's base URL.
+    type: url
+  oss-provider:
+    description: >
+      Config key `oss_provider`; which local provider `--oss` uses.
+    type: ollama | lmstudio
+
+components:
+  ModelClient:
+  Providers:
+  Catalog:
+  LocalModels:
+    description: >
+      Support for `--oss` / `--local-provider`, crates `codex-ollama` and
+      `codex-lmstudio`. Both are ordinary Responses providers pointed at
+      localhost (Ollama port 11434, LM Studio port 1234; `CODEX_OSS_BASE_URL`
+      or `CODEX_OSS_PORT` override). Before a session the helper checks the
+      server is reachable and pulls the model if missing (Ollama: `/api/tags`,
+      `/api/pull` with streamed progress; Ollama must be version 0.13.4 or
+      newer for Responses support). Default OSS model is `gpt-oss:20b` for
+      Ollama and `openai/gpt-oss-20b` for LM Studio.
+    connects_to:
+      Codex.ModelProvider: Probes and pulls models on the local server.
+  ResponsesApiProxy:
+    description: >
+      Binary `codex-responses-api-proxy`: forwards only `POST /v1/responses`
+      to `https://api.openai.com` (everything else gets 403), injecting an
+      API key read once from stdin or minted via GitHub Actions OIDC. Run as
+      a privileged user so an unprivileged Codex can use a key it cannot
+      read.
+    connects_to:
+      Codex.ModelProvider: Forwards responses requests with injected credentials.
+
+connects_to:
+  Codex.Auth: Obtains credentials for each request and asks it to recover from 401s.
+  Codex.Config: Reads model, provider and reasoning settings.

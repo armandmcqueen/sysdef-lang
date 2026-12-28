@@ -1,0 +1,199 @@
+component: Codex.Core.Context
+description: |
+  Decides what the model sees: the base instructions, the context messages
+  the harness injects, and the conversation history (context/,
+  context_manager/, agents_md.rs). It has two parts: the
+  [Codex.Core.Context.WorldState], which renders settings and environment
+  into model-visible context fragments and sends only what changed, and the
+  [Codex.Core.Context.ContextManager], which holds the history itself.
+
+  Injected context is ordinary Responses messages, `developer` or `user`
+  role, whose text is wrapped in fixed markers (for example
+  `<environment_context>...</environment_context>`,
+  `<permissions instructions>`, `# AGENTS.md instructions for <dir>` followed
+  by `<INSTRUCTIONS>...</INSTRUCTIONS>`). The markers let the harness
+  recognise its own fragments on replay, hide them from the UI, and find them
+  again when diffing or compacting.
+
+must:
+  stable-prefix: >
+    The start of the request (instructions, tools, initial context) stays
+    byte-identical from step to step and turn to turn unless a setting
+    actually changed, so the provider's prompt cache keeps hitting. Changes
+    are sent as appended diff messages, never by rewriting earlier items.
+  project-docs-respect-trust: >
+    AGENTS.md files are not read for an untrusted project, and are read
+    through the turn environment's sandbox when it lacks full read access.
+
+data:
+  prompt-layout:
+    description: >
+      One Responses request, in order. This is the order a rebuild must
+      reproduce for prompt caching to work.
+    fields:
+      instructions: >
+        The base instructions (Responses `instructions` field). Precedence:
+        a `base_instructions` override, else the file at
+        `model_instructions_file`, else `instructions` from config, else the
+        model's template from the model catalog. Configured text survives
+        model switches; model-templated text follows the model. A review
+        sub-agent uses the review rubric instead (see [Codex.Core.Review]).
+      tools: The step's tool specs from [Codex.Tools.Router].
+      input-prefix: >
+        Window-prefix items (placement `Prefix`), e.g. incremental tool
+        declarations.
+      developer-message: >
+        One developer message bundling, in order: model-switch notice (if the
+        model changed), the configured `developer_instructions`, extension
+        policy/capability fragments, then world-state developer sections
+        (permissions instructions describing sandbox and approval policy,
+        collaboration-mode instructions, apps/skills/plugins catalogs,
+        multi-agent role, environments list, recommended plugins).
+      standalone-items: Fragments that must stay separate items (e.g. multi-agent role).
+      contextual-user-message: >
+        One user-role message with the AGENTS.md instructions and the
+        `<environment_context>` (cwd, shell, environment status, and other
+        environment facts).
+      managed-developer-instructions: >
+        Developer text required by managed policy ([Codex.Config.Requirements]),
+        last so it is not overridden.
+      history: >
+        The conversation: user messages, assistant messages, reasoning,
+        tool calls and outputs, and later context-diff messages, in the
+        order they happened.
+  history-entry: >
+    A [Codex.Core.response-item] in its envelope. The in-memory history
+    records the truncated form of tool outputs; the rollout keeps the full
+    payload.
+  token-info:
+    description: >
+      `TokenUsageInfo`, reported in `TokenCount` events.
+    fields:
+      total_token_usage: Cumulative across the thread.
+      last_token_usage: The last response's usage (input, cached input, output, reasoning).
+      model_context_window: The usable window.
+
+behavior:
+  prompt-assembly: |
+    Per step.
+    1. Build the world state for the step: one typed section per concern
+       (model instructions, tools, token budget, context-window guidance,
+       realtime, AGENTS.md, permissions, collaboration mode, persistent mode,
+       environments, apps, plugins, extension sections, multi-agent mode,
+       model catalog, managed developer instructions).
+    2. If the window has no baseline (new thread, after compaction, or after
+       a rollback trimmed a mixed bundle), render every section in full and
+       assemble the initial context in [Codex.Core.Context.prompt-layout]
+       order.
+    3. Otherwise ask each section to diff its current snapshot against the
+       last snapshot the model saw, and append only the changed fragments
+       as a new message at the end of history.
+    4. Save the new snapshot as the baseline in history and in the rollout
+       (`WorldState` / `TurnContext` items), so a resume diffs against what
+       the model actually saw.
+    This is how [Codex.Core.Context.stable-prefix] is met.
+  load-agents-md: |
+    Builds the AGENTS.md text, once per turn environment, in order:
+    1. Global user instructions from `$CODEX_HOME`: `AGENTS.override.md` if
+       present, else `AGENTS.md`.
+    2. Host-supplied thread instructions, if any.
+    3. Project docs: find the project root by walking up from the cwd until
+       a `project_root_markers` entry is found (default `.git`; empty list
+       means cwd only; no marker found means cwd only). In each directory
+       from the root down to the cwd, take the first existing file of
+       `AGENTS.override.md`, `AGENTS.md`, then `project_doc_fallback_filenames`,
+       and concatenate them root-first. Never walk above the root.
+    4. Stop when `project_doc_max_bytes` is used up, with a warning naming the
+       budget. Reads time out after 5 minutes.
+    5. Join user and project parts with the separator
+       `--- project-doc ---`. With several environments, each environment's
+       part is labelled.
+    The result is the AGENTS.md world-state section. When it changes the
+    model is told "These AGENTS.md instructions replace all previously
+    provided AGENTS.md instructions."; when it disappears, that they no
+    longer apply.
+
+components:
+  WorldState:
+    description: |
+      The typed model of model-visible state (context/world_state/). Each
+      section has a stable `ID` persisted in rollouts, a serialisable
+      `Snapshot` holding only what decides what the model must be told, and
+      `render_diff(previous)` where previous is `Absent`, `Unknown` (the
+      fragment exists in retained history but its snapshot was lost) or
+      `Known(snapshot)`. Unknown forces a full re-render of that section.
+      Sections from extensions plug in through the same interface (see
+      [Codex.Core.ExtensionHost]).
+    data:
+      placement:
+        type: Prefix | Standalone | Mergeable
+        description: >
+          Mergeable fragments of the same role are bundled into one message;
+          Standalone fragments become their own item; Prefix items go at the
+          front of a fresh window.
+  ContextManager:
+    description: |
+      The in-memory model history (context_manager/history.rs): an ordered
+      vector of item envelopes plus token accounting, the world-state
+      baseline and the reference turn context. Rebuilt from the rollout on
+      resume (see [Codex.Core.Session.reconstruct-history]); replaced
+      wholesale by compaction.
+    behavior:
+      record: |
+        1. Drop items that are not API messages (system notices, etc.).
+        2. Truncate tool outputs to the turn's truncation policy (bytes or
+           tokens from the model catalog, default 10000 bytes for unknown
+           models; `tool_output_token_limit` overrides it).
+        3. Append, assigning a history sequence number.
+      normalize: |
+        Before each prompt:
+        1. Every call (function, custom, local shell, tool search) gets an
+           output; a missing one gets a synthetic aborted output with a
+           deterministic id (stable ids keep the prompt cache valid).
+        2. Outputs whose call is gone are removed.
+        3. Images and audio the model cannot accept are replaced by text
+           placeholders in the projection, not in stored history.
+      estimate-usage: |
+        Total context tokens = the last response's reported total, plus
+        estimated tokens for reasoning items not counted in it, plus an
+        estimate for items recorded since that response (about 4 bytes per
+        token over item content, not transport metadata). This drives every
+        compaction threshold in [Codex.Core.Compaction].
+
+config:
+  project-doc-max-bytes:
+    description: Byte budget for all AGENTS.md content; 0 disables project docs.
+    type: integer
+    default: 32768
+  project-doc-fallback-filenames:
+    description: >
+      Extra filenames tried in each directory when no AGENTS.md exists.
+      Entries with path syntax are ignored.
+    type: list of strings
+    default: empty
+  project-root-markers:
+    type: list of filenames
+    default: .git
+  developer-instructions:
+    description: Extra developer-role text placed in the developer bundle.
+    type: string
+  model-instructions-file:
+    description: Replaces the model's base instructions with this file's contents.
+    type: path
+  include-permissions-instructions:
+    description: >
+      Whether to send the permissions section. Siblings
+      `include_apps_instructions` and `include_collaboration_mode_instructions`
+      work the same way.
+    type: boolean
+    default: true
+  tool-output-token-limit:
+    description: Overrides the model's tool-output truncation limit.
+    type: integer
+
+connects_to:
+  Codex.Persistence.Rollout: Records world-state snapshots and turn contexts as replay baselines.
+  Codex.Environments: Reads AGENTS.md files through the turn environment's file system.
+  Codex.Models: Reads model info (instructions template, window, truncation policy).
+  Codex.Extensibility.Skills: Includes the skills catalog section.
+  Codex.Safety.Permissions: Renders the active permission profile into the permissions section.

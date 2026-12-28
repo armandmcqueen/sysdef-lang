@@ -1,0 +1,173 @@
+component: Codex.Safety.Approvals
+description: >
+  When a reviewer is asked, who the reviewer is, what they can answer, and
+  what each answer authorises. Also owns the attempt sequence around a tool
+  call: approval, first attempt under the sandbox, and the escalated retry
+  after a sandbox denial (`core/src/tools/orchestrator.rs`, routing in
+  `core/src/tools/approvals.rs`, patch rules in `core/src/safety.rs`). The
+  per-tool runtimes that invoke this live under [Codex.Tools.Router].
+
+config:
+  approval-policy:
+    description: >
+      Key `approval_policy`; restricted by `allowed_approval_policies` in
+      [Codex.Config.Requirements].
+    type: untrusted | on-request | granular | never
+    default: on-request (`on-failure` is accepted as a legacy alias)
+    fields:
+      untrusted: Every command not explicitly allowed by a rule is reviewed. Used for untrusted projects.
+      on-request: >
+        The model decides: it asks by requesting escalation or extra
+        permissions on a call. Sandbox failures are returned to the model,
+        not retried, except a blocked network host.
+      granular: >
+        Like on-request, with per-category switches; a disabled category is
+        auto-rejected instead of shown: `sandbox_approval`, `rules`,
+        `skill_approval`, `request_permissions`, `mcp_elicitations`.
+      never: Nothing is ever asked; anything needing approval is rejected and the sandbox is the only guard.
+  approvals-reviewer:
+    description: >
+      Key `approvals_reviewer`. Who answers approvals that reach review;
+      restricted by `allowed_approvals_reviewers`.
+    type: user | auto_review
+    default: user (`guardian_subagent` is a legacy alias of auto_review)
+
+data:
+  approval-requirement:
+    description: The per-call result of policy evaluation, carried through review and retry.
+    type: skip | needs-approval | needs-human-approval | forbidden
+    fields:
+      skip: >
+        Run without asking; `bypass_sandbox` set only by explicit execpolicy
+        allow rules. Carries an optional proposed amendment.
+      needs-approval: Ask the configured reviewer; carries a reason and optional proposed amendment.
+      needs-human-approval: A managed `prompt-user` checkpoint; carries a reason.
+      forbidden: Reject with a reason returned to the model.
+  approval-action:
+    description: >
+      What is being approved. Serialised (tagged by `tool`) for Guardian
+      and hooks.
+    type: exec_command | write_stdin | apply_patch | mcp_tool_call | network_access | request_permissions
+  review-decision:
+    type: >
+      approved | approved_execpolicy_amendment | approved_for_session |
+      approved_mcp_policy_amendment | network_policy_amendment | denied |
+      timed_out | abort
+    description: >
+      `denied` carries a rejection message and lets the turn continue;
+      `abort` interrupts the turn; `timed_out` is only produced by automatic
+      review. App-server clients answer with `accept`, `acceptForSession`,
+      `acceptWithExecpolicyAmendment`, `applyNetworkPolicyAmendment`,
+      `decline`, `cancel`.
+  session-approval-cache: >
+    Per-session map from approval key to `approved_for_session`. Command
+    keys are environment id, canonicalised argv (a single-command
+    `bash -lc` script reduces to its words, so `/bin/bash -lc` and
+    `bash -lc` share a key; complex scripts keep exact text), cwd, tty and
+    the requested sandbox permissions, paired with the environment's managed
+    rule fingerprint so changed managed rules invalidate it. Patch keys are
+    per file, so a later patch touching any subset of approved files is not
+    asked again. Human checkpoints never read or write it.
+
+behavior:
+  requirement-mapping: |
+    Turns an execpolicy decision into an
+    [Codex.Safety.Approvals.approval-requirement].
+    1. `forbidden` gives forbidden.
+    2. `allow` gives skip.
+    3. `prompt` or `prompt-user`: under `never`, or granular with the
+       matching switch off (`rules` for rule-driven prompts,
+       `sandbox_approval` otherwise), the prompt becomes forbidden with an
+       explanatory reason. Exception: granular with `sandbox_approval` off
+       still lets a heuristic dangerous-command prompt through (no
+       escalation, no amendment), because reviewing it grants nothing new.
+    4. Otherwise `prompt-user` gives needs-human-approval and `prompt` gives
+       needs-approval with the proposal from
+       [Codex.Safety.ExecPolicy.propose-amendment].
+    Tools without their own evaluation use a default: never asks under
+    `never`; asks under `untrusted`; under on-request/granular asks only for a
+    restricted filesystem profile (granular with `sandbox_approval` off
+    rejects instead).
+  route-request: |
+    Runs for every approval request, whatever the tool.
+    1. If a human checkpoint is required but the session must use automatic
+       review (strict auto-review, a managed reviewer requirement that forbids
+       `user`, or a model that requires review), reject.
+    2. Run `PermissionRequest` hooks ([Codex.Extensibility.Hooks]). A hook
+       deny wins outright. A hook allow approves, except for human
+       checkpoints, which still go to a person.
+    3. Otherwise pick the reviewer: human checkpoints go to the person; else
+       offer to [Codex.Safety.Guardian.review] when the policy is on-request
+       or granular and the reviewer is `auto_review`; if Guardian declines
+       to decide, ask the person.
+    4. Ask the person: emit an exec, patch or permissions approval request on
+       the session's event stream ([Codex.Core.Session]); app-server maps it
+       to `item/commandExecution/requestApproval`,
+       `item/fileChange/requestApproval` or
+       `item/permissions/requestApproval` ([Codex.AppServer]). Cacheable
+       requests consult [Codex.Safety.Approvals.session-approval-cache]
+       first.
+    5. After an approval, re-check step 1, and turn it into `abort` if a
+       human checkpoint's call was cancelled meanwhile.
+    6. Map to a tool result: approvals proceed; `denied` and network denials
+       become a rejection the model sees ("rejected by user", "rejected by
+       configuration", or "automatic approval review denied the action");
+       `timed_out` returns model-specific retry guidance; `abort` ends the
+       turn.
+    7. `approved_execpolicy_amendment` and network amendments are persisted by
+       [Codex.Safety.ExecPolicy.persist-amendment].
+  human-checkpoint: |
+    For `prompt-user` matches, documented in the app-server README.
+    1. The prompt is sent with `kind: "humanCommand"` and a fresh
+       `approvalId`; only `accept`, `decline` and `cancel` are offered, and
+       no amendment or session option.
+    2. App-server only sends it to clients that initialised with
+       `experimentalApi: true` and `requiredHumanApproval: true`; with no
+       such client connected the command is rejected. Pending prompts replay
+       on reconnect.
+    3. Each execution attempt, including an escalated retry, needs its own
+       decision.
+  attempt-with-escalation: |
+    The orchestrator's sequence for one sandboxable tool call.
+    1. Compute the requirement; forbidden returns at once. Skip proceeds
+       silently unless strict auto-review is on; anything else runs
+       [Codex.Safety.Approvals.route-request].
+    2. Choose the first-attempt override. If the profile has deny-read
+       entries, only an approved `require_escalated` widens it, and even
+       then deny-read restrictions stay enforced. Otherwise an execpolicy
+       `bypass_sandbox` or a `require_escalated` request runs the first
+       attempt unsandboxed; everything else runs sandboxed.
+    3. Run the attempt via [Codex.Safety.Sandbox.select-sandbox], with a
+       network approval scope from [Codex.Safety.NetworkProxy.network-approval].
+    4. Success or a non-sandbox error ends here. A sandbox denial continues
+       to [Codex.Safety.Approvals.escalate-on-denial].
+  escalate-on-denial: |
+    1. Return the denial to the model if the tool does not escalate, or the
+       policy disallows unsandboxed retries (`never`, `on-request`, granular
+       with `sandbox_approval` off). Exception: under `on-request`, a denial
+       caused by the network proxy blocking a host may still be retried.
+    2. With deny-read entries in force, only network retries are allowed, and
+       they keep the sandbox.
+    3. Ask again with a retry reason (`Network access to "HOST" is blocked by
+       policy.` or a generic denial reason). The question is skipped when a
+       person or hook already approved this call (never for a human
+       checkpoint or a network retry); a Guardian approval does not carry
+       over, since it covered only the sandboxed action.
+    4. Retry once, unsandboxed (or sandboxed with the approved host for a
+       network retry). Record sandbox outcome `escalated`.
+  patch-safety: |
+    `apply_patch` admission (`assess_patch_safety`).
+    1. Empty patch: reject. Policy `untrusted`: ask.
+    2. If every added, deleted, updated and move-destination path is
+       writable under the profile, and a platform sandbox is available (or the
+       profile is disabled or external), auto-approve; the write still runs
+       sandboxed because a path may be a hard link out of the roots.
+    3. Otherwise ask, or under `never` / granular `sandbox_approval` off
+       reject ("writing outside of the project" or "writing is blocked by
+       read-only sandbox").
+
+connects_to:
+  Codex.Safety.ExecPolicy: Asks for the decision for each lowered command.
+  Codex.Safety.Guardian: Offers approval actions for automatic review.
+  Codex.Safety.Sandbox: Runs each attempt under the selected sandbox or none.
+  Codex.Observability: Records each decision with its source.

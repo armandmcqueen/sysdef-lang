@@ -1,0 +1,120 @@
+component: Codex.Extensibility.Skills
+description: >
+  A skill is a directory with a `SKILL.md` file: YAML frontmatter followed by
+  markdown instructions, with optional scripts, references and assets beside
+  it. Codex does not put skill bodies in the prompt. It puts a compact
+  catalog of names, descriptions and locations into context, and the model
+  reads a skill's `SKILL.md` only when the user names the skill or the task
+  matches its description. This is progressive disclosure: hundreds of
+  skills cost a bounded number of tokens per turn.
+
+  Crate `codex-skills` parses skills. The extension `codex-ext-skills`,
+  running on [Codex.Core.ExtensionHost], discovers them, renders the
+  catalog and provides the `skills.*` tools. Hosts use the `skills/*`
+  methods of [Codex.AppServer], including a watcher-driven
+  `skills/changed` notification.
+
+must:
+  bounded-catalog: >
+    The catalog takes at most `skills.max_context_tokens` tokens: 2% of the
+    context window by default, never more than 10,000. Descriptions are cut
+    before names and locations, and omitted entries are counted.
+  per-turn-activation: >
+    A skill applies only to the turn that mentions it. The catalog
+    instructions tell the model not to carry a skill into later turns unless
+    it is mentioned again.
+
+must_not:
+  nearer-marker-exposes-parent: >
+    When a project marker between the working directory and a parent
+    repository is inconclusive, the parent repository's skills are not
+    shown.
+
+data:
+  skill-md:
+    description: >
+      The frontmatter of SKILL.md. A file with invalid frontmatter is skipped
+      and produces a warning.
+    fields:
+      name: At most 64 characters. Defaults to the directory name.
+      description: Required. At most 1,024 characters. The model chooses a skill from this text.
+      metadata.short-description: Optional. Shown in user interfaces.
+  openai-yaml:
+    description: >
+      The optional `agents/openai.yaml` beside SKILL.md, holding metadata
+      that is not part of the open skill format.
+    fields:
+      interface: display_name, short_description, icon_small and icon_large, brand_color, default_prompt.
+      policy: allow_implicit_invocation (default true) and products, which restricts the skill to some Codex surfaces.
+      dependencies.tools: >
+        Tools the skill needs. An entry of type `mcp` (with transport,
+        command or url) lets Codex offer to install and log in to that
+        server ([Codex.Extensibility.Mcp]) on first use.
+
+config:
+  skills:
+    description: The `skills` table in config.toml.
+    fields:
+      include_instructions:
+        description: Whether turns get the skills catalog block.
+        type: bool
+        default: true
+      max_context_tokens: Overrides the catalog budget. Capped at 10,000.
+      catalog_layout: legacy (the default) | descriptions | descriptions_and_names. The model catalog can also set it.
+      bundled.enabled:
+        description: Whether the system skills that ship with Codex are discovered.
+        default: true
+      config: >
+        A list of entries `{ path | name, enabled }`. They are applied in
+        layer order, and a later entry wins. This is how a user disables one
+        skill.
+
+behavior:
+  discovery: |
+    Runs at session start and whenever a watched root changes.
+    1. Collect roots from [Codex.Config.Layers], highest priority first:
+       `.codex/skills` for each trusted project layer, then `.agents/skills`
+       in every directory from the working directory up to the repository
+       root (repo scope). Then `~/.agents/skills` and the deprecated
+       `$CODEX_HOME/skills` (user scope). Then `$CODEX_HOME/skills/.system`,
+       where the bundled system skills are unpacked and versioned with a
+       marker file (system scope). Then `/etc/codex/skills` on Unix (admin scope).
+       Then the skill directories of enabled plugins
+       ([Codex.Extensibility.Plugins]), and extra roots set by the host.
+    2. Scan each root for `*/SKILL.md`, parse it, and read `agents/openai.yaml`.
+       Remove duplicate roots by path.
+    3. Apply the `skills.config` enable rules and the product restriction.
+    4. Name plugin skills `<plugin>:<skill>`, so two plugins can ship skills
+       with the same name.
+  catalog-injection: |
+    Runs when [Codex.Core.Context] builds a turn's context.
+    1. Render a `<skills_instructions>` block: one row per skill (name,
+       description, location, with a `### Skill roots` alias table when
+       locations are shortened), followed by fixed usage rules (when to
+       trigger, read only what is needed, prefer the skill's scripts, fall
+       back if it can't be applied).
+    2. Fit the rows to the budget from
+       [Codex.Extensibility.Skills.bounded-catalog].
+    3. A skill that is added or edited later in the thread is sent as a delta.
+       It counts against the same budget until the next compaction
+       ([Codex.Core.Compaction]).
+  explicit-invocation: |
+    Runs when the user's input names a skill: a structured `skill` input, a
+    `skill://` link, or a `$name` mention in text.
+    1. Resolve the mention against the catalog (an exact path beats a name).
+    2. Inject that SKILL.md as a user-role `<skill>` fragment holding
+       `<name>`, `<path>` and the contents, saving the model a read.
+    3. Offer to install any missing MCP servers from `dependencies.tools`.
+  implicit-invocation: |
+    The model reads a SKILL.md on its own, because the description matched.
+    1. Under the legacy layout the model reads the file with its shell tools.
+       For skills owned by an executor or the cloud, or when the host hides
+       host paths, Codex registers `skills.list` and `skills.read` tools in
+       the `skills` namespace instead ([Codex.Tools.Router]).
+    2. A shell command that runs a script inside a skill directory is
+       attributed to that skill for analytics only. Approval is unchanged.
+
+connects_to:
+  Codex.Core.Context: Contributes the catalog block, catalog deltas and the selected-skill fragments.
+  Codex.Environments: Reads skill files through the environment that owns each root.
+  Codex.Extensibility.Mcp: Proposes MCP servers that a skill declares it depends on.

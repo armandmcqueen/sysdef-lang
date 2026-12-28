@@ -1,0 +1,145 @@
+component: Codex.Core
+description: |
+  The agent engine, crate `codex-core` (public facade re-exported by crate
+  `codex-core-api`). Every front end (TUI, `codex exec`, app-server) drives the
+  same engine; Core never writes to stdout and knows nothing about how it is
+  displayed.
+
+  The engine is a queue pair per thread. A host sends `Submission`s on a
+  submission queue (SQ) and reads `Event`s from an event queue (EQ); one async
+  task per thread (the submission loop in [Codex.Core.Session]) owns all
+  mutation of that thread. The vocabulary, in increasing grain:
+  - thread: one conversation with its own history, settings and rollout file.
+    Managed by [Codex.Core.ThreadManager].
+  - turn (called "task" in older code and docs): the work done in answer to
+    one admitted input, ending in exactly one terminal event. At most one runs
+    per thread.
+  - step: one model sampling request inside a turn. A turn is a loop of steps:
+    sample, run the tools the model asked for, sample again with their
+    outputs, until the model answers without tool calls. See [Codex.Core.Turn].
+  - item: one unit of model input/output (`ResponseItem`) or of UI-facing
+    progress (`TurnItem`).
+
+  Abstraction level chosen for this subtree: mechanisms, states, ordering
+  rules, protocol vocabulary, real defaults and limits, and the reason behind
+  each non-obvious decision. Not: every field, every Op, every feature flag.
+  The protocol enums are non-exhaustive, in-process Rust types, not a
+  stable wire contract; the stable external contract is [Codex.AppServer].
+
+must:
+  one-turn-per-thread: >
+    A thread runs at most one turn at a time. New user input either steers the
+    running turn or waits; it never starts a second concurrent turn.
+  every-turn-ends-once: >
+    Every started turn emits exactly one terminal event, `TurnComplete` or
+    `TurnAborted` (an error is reported with `Error` and then completes),
+    so a host can always tell when the thread is idle again. The only
+    exception is `SuspendTurnAndShutdown`, which deliberately leaves the turn
+    open so another process can recover it under the same turn id.
+  history-is-replayable: >
+    Everything the model has seen is recorded to the rollout before or as it
+    is used, so a thread can be resumed, forked or inspected later with the
+    same model-visible history.
+  tool-calls-are-answered: >
+    Every tool call in model history has a matching output before the history
+    is sent again; a call interrupted or never dispatched gets a synthetic
+    "aborted" output.
+
+must_not:
+  model-chooses-policy: >
+    Nothing the model emits changes sandbox, approval or permission settings;
+    those come only from the host, config and requirements.
+
+data:
+  submission:
+    description: One message on the SQ, host to engine.
+    fields:
+      id: >
+        Host-chosen or generated string. Events produced while handling it
+        carry the same id, so a turn's events are tagged with the turn id.
+      op: >
+        Either a protocol `Op` or an internal operation: `TurnInput` (resolved
+        user input plus a `TurnInputMode`, with a reply channel), `Answer` (a
+        reply to an engine-side prompt), `AttachEnvironment`, `StopWorker`.
+      trace: Optional W3C trace context carried across the handoff.
+      parent_turn_id: For work delegated by another agent's turn.
+  op:
+    description: >
+      The protocol operations (codex-rs/protocol/src/protocol.rs). Grouped:
+      turn control (`Interrupt`, `InterruptIfNoPendingInput`, `RecoverTurn`,
+      `SuspendTurnAndShutdown`, `Compact`, `Review`, `RunUserShellCommand`);
+      settings (`ThreadSettings` for persistent overrides, `TurnSettings` for
+      the named running turn only, `ReplaceDynamicTools`, `ReloadUserConfig`,
+      `RefreshMcpServers`, `SetThreadMemoryMode`); answers to engine requests
+      (`ExecApproval`, `PatchApproval`, `ResolveElicitation`,
+      `DynamicToolResponse`); agent messaging (`InterAgentCommunication`);
+      realtime voice (`RealtimeConversation*`); `Shutdown`. Ordinary user input
+      is not an Op any more: it is submitted through the thread handle (see
+      [Codex.Core.ThreadManager.codex-thread]) so the caller gets a synchronous
+      started/steered/declined answer.
+  event:
+    description: One message on the EQ, engine to host.
+    fields:
+      id: The submission/turn id it belongs to.
+      msg: >
+        An `EventMsg`. Lifecycle: `SessionConfigured`, `TurnStarted`,
+        `TurnComplete` (carries `last_agent_message`), `TurnAborted` (carries a
+        reason), `Error`, `Warning`, `StreamError` (retrying), `ShutdownComplete`.
+        Items: `ItemStarted`/`ItemCompleted` wrapping a `TurnItem`, and deltas
+        (`AgentMessageContentDelta`, `ReasoningContentDelta`, `PlanDelta`).
+        Tools: `ExecCommandBegin/OutputDelta/End`, `PatchApplyBegin/End`,
+        `McpToolCallBegin/End`, `WebSearchBegin/End`. Requests to the host:
+        `ExecApprovalRequest`, `ApplyPatchApprovalRequest`, `RequestUserInput`,
+        `ElicitationRequest`, `DynamicToolCallRequest`. Accounting: `TokenCount`.
+        Others: `TurnDiff`, `PlanUpdate`, `ContextCompacted`,
+        `EnteredReviewMode`/`ExitedReviewMode`, `ThreadSettingsApplied`. Older
+        flat events (`AgentMessage`, `UserMessage`) are derived from items for
+        legacy consumers. For v1 wire compatibility turn events serialize as
+        `task_started`/`task_complete`.
+  response-item:
+    description: >
+      The model-facing unit, mirroring the OpenAI Responses API input/output
+      items: `Message` (role user/developer/assistant), `Reasoning` (with
+      encrypted content), `FunctionCall`/`FunctionCallOutput`,
+      `CustomToolCall`/`CustomToolCallOutput`, `LocalShellCall`,
+      `ToolSearchCall`/`ToolSearchOutput`, `WebSearchCall`,
+      `ImageGenerationCall`, `AgentMessage` (inter-agent), `Compaction`
+      (opaque encrypted summary from server-side compaction),
+      `CompactionTrigger` (request control, never stored). In memory each is
+      wrapped in a `ResponseItemEnvelope` carrying harness metadata
+      (sequence number, retention flags, provenance) that is never sent.
+  turn-item:
+    description: >
+      The UI-facing projection of response items, produced by event mapping:
+      `UserMessage`, `AgentMessage`, `Reasoning`, `Plan`, `CommandExecution`,
+      `FileChange`, `McpToolCall`, `DynamicToolCall`, `WebSearch`,
+      `ImageView`, `ImageGeneration`, `CollabAgentToolCall`,
+      `ContextCompaction`, `EnteredReviewMode`, `ExitedReviewMode`, `HookPrompt`.
+      Contextual messages the harness injects (instructions, environment
+      context, markers) are recognised by their tag markers and are not
+      surfaced as user messages.
+  agent-status:
+    description: >
+      A watch value per thread that hosts and parent agents can observe
+      without reading the EQ.
+    type: PendingInit | Running | Interrupted | Completed(last message) | Errored(message) | Shutdown | NotFound
+
+components:
+  ThreadManager:
+  Session:
+  Turn:
+  Context:
+  Compaction:
+  Review:
+  MultiAgent:
+  ExtensionHost:
+  Memories:
+  Realtime:
+
+connects_to:
+  Codex.Models: Each turn opens a model client session and streams Responses requests through it.
+  Codex.Tools: Turns route the model's tool calls through the tool router and collect outputs.
+  Codex.Persistence.Rollout: Appends every response item, turn context and event worth replaying.
+  Codex.Safety.Approvals: Asks the host, via EQ request events and SQ answer ops, before risky actions.
+  Codex.Extensibility.Hooks: Runs session-start, user-prompt, stop and compact hooks at fixed points.
+  Codex.Config: Reads the resolved config each thread and turn is built from.

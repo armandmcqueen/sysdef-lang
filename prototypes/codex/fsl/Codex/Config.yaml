@@ -1,0 +1,134 @@
+component: Codex.Config
+description: >
+  Turns many TOML sources into one immutable `Config` value per thread. Two
+  separate stacks are loaded side by side: the config layer stack
+  ([Codex.Config.Layers]), which sets values and where higher layers win, and the
+  requirements stack ([Codex.Config.Requirements]), which only admins write and
+  which constrains or pins values instead of setting defaults. Feature flags
+  ([Codex.Config.Features]) are one table inside the config stack with their own
+  lifecycle. Parsing, layering and composition live in crate `codex-config`;
+  building the typed `Config` and applying requirements live in
+  `codex-core/src/config`; cloud delivery lives in crate `codex-cloud-config`.
+  Abstraction level chosen here: the precedence order, the trust and
+  admin-authority rules, and the reload semantics are specified exactly;
+  individual config keys appear only when they illustrate a mechanism.
+
+must:
+  provenance-is-kept: >
+    Every effective value can be traced to the layer that supplied it
+    (`origins()`), and every requirement to its `RequirementSource`, so errors
+    and UIs can say "set by your administrator via MDM" rather than just
+    "not allowed".
+  one-config-per-thread: >
+    A thread runs against a snapshot. Changes reach a running thread only
+    through [Codex.Config.runtime-refresh], never by re-reading files mid-turn.
+
+must_not:
+  user-overrides-admin: >
+    No user, project, profile or `-c` value can widen what a requirement allows.
+    Met by [Codex.Config.Requirements.violations-fall-back].
+
+config:
+  codex-home:
+    description: >
+      Root of all per-user state: `config.toml`, profile files, auth, the
+      cloud-config cache, sessions, logs and SQLite databases. Taken from the
+      `CODEX_HOME` environment variable, which must point to an existing
+      directory; otherwise `~/.codex`.
+    type: path
+    default: ~/.codex
+  strict-config:
+    description: >
+      `--strict-config` flag. Unknown keys in any enabled layer or in `-c`
+      overrides become load errors instead of warnings.
+    type: boolean
+    default: false
+
+data:
+  effective-config:
+    description: >
+      The typed `Config` struct built from the merged TOML, after requirements
+      are applied. Carries the `ConfigLayerStack` it came from (layers, origins,
+      requirements) plus `startup_warnings`, which every frontend shows.
+  config-schema: >
+    A JSON Schema for `config.toml` generated from the Rust types by crate
+    `codex-config-schema` and checked in as `core/config.schema.json`; editors
+    and the app-server's `config/read` use it.
+
+behavior:
+  build-config: |
+    Runs at process start and for each new thread (with that thread's cwd).
+    1. Resolve [Codex.Config.codex-home].
+    2. Load requirements: [Codex.Config.Requirements.compose-requirements].
+    3. Load config layers: [Codex.Config.Layers.load-layers]; project layers are
+       gated by trust.
+    4. Merge enabled layers low to high into one TOML value.
+    5. Overwrite exact-value fields with their requirement values and apply
+       constrained fields: [Codex.Config.Requirements.violations-fall-back].
+    6. Resolve features: [Codex.Config.Features.resolve-features].
+    7. Deserialize into `Config`, resolving relative paths against the file
+       that declared them, and collect startup warnings.
+  runtime-refresh: |
+    Hot reload for already-running threads. There is no file watcher; a reload
+    is triggered by an app-server write with `reloadUserConfig: true` or by
+    `config/mcpServer/reload`. Managed Guardian policy has its own narrower
+    refresh that republishes only Guardian requirements to live threads.
+    1. Rebuild a candidate `Config` from disk.
+    2. Splice only the refreshable part into the session's existing layer stack
+       (scope `User`: the user layer; scope `Mcp`: MCP servers, plugins, apps and
+       their features; `UserFiles`: user files only). Session flags and the
+       session's managed layers are retained.
+    3. Re-validate against the session's requirements. Session-static values
+       (model, reasoning effort, service tier) are never reloaded.
+    4. Publish atomically to [Codex.Core.Session] (compare-and-swap against the
+       expected previous config) and notify contributors of what changed.
+
+components:
+  Layers:
+  Requirements:
+  Features:
+  Edits:
+    description: >
+      The only writer of config files. Edits are typed (`ConfigEdit`: set model,
+      set project trust level, edit or replace MCP servers, set a skill enabled,
+      generic `SetPath`/`ClearPath`) and applied with `toml_edit`, so comments
+      and formatting the user wrote survive. A batch is applied to the parsed
+      document and written with an atomic temp-file rename; a symlinked
+      `config.toml` is followed and its target written.
+      Writes only ever target the user layer (or an explicit file path); a
+      managed or requirement-backed key is refused with
+      `configLayerReadonly` / `configRequirementReadonly`. App-server writes
+      (`config/value/write`, `config/batchWrite`) may pass `expectedVersion`,
+      the target layer's fingerprint, and fail with `configVersionConflict`
+      if the file changed since it was read; this is the optimistic
+      concurrency used by IDE settings pages. Disabling a default-off feature
+      deletes the key rather than writing `false`, so the file does not pin it
+      after the feature graduates.
+    connects_to:
+      Codex.Config.Layers: Reads layer fingerprints to check `expectedVersion`.
+  CloudBundle:
+    description: >
+      Workspace-managed config for ChatGPT business, education and enterprise
+      plans (`managed_config_eligible`). One bundle from
+      `GET /wham/config/bundle` (or `/api/codex/config/bundle`) carries named
+      fragments of both kinds: `config_toml.enterprise_managed` (become
+      `EnterpriseManaged` config layers) and `requirements_toml.enterprise_managed`
+      (become requirements layers). Alternatively a customer-hosted
+      `config_server` named in local requirements serves the bundle via OAuth.
+      Startup prefers a valid cache, `cloud-config-bundle-cache.json` in codex
+      home, which is scoped to the ChatGPT user and account, expires after 1
+      hour, and is HMAC-signed so an edited file is treated as absent. On a miss
+      it fetches with a 20 s timeout and up to 5 attempts. If an eligible
+      account cannot get a bundle, startup fails closed with "Failed to load
+      cloud config bundle (workspace-managed policies)". A background task
+      refreshes every 15 minutes; future config loads see the new bundle.
+    connects_to:
+      Codex.ChatGptBackend: Fetches the bundle with the user's ChatGPT credentials.
+      Codex.Auth: Reads plan type and account to decide eligibility and cache scope.
+
+connects_to:
+  Codex.Core.Session: >
+    Hands each thread its `Config`; pushes refreshed config into live sessions.
+  Codex.AppServer: >
+    Serves `config/read` (effective config, optionally with layers and origins)
+    and the write methods implemented by [Codex.Config.Edits].

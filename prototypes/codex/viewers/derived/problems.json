@@ -1,0 +1,3428 @@
+{
+ "items": [
+  {
+   "id": "input-while-busy",
+   "problem": {
+    "name": "New user input arrives while the agent is working",
+    "statement": "The user sends more input while a turn is still running, and the harness must decide whether to start new work, fold the input into the current work, or hold it, without running two turns at once."
+   },
+   "answer": "All new input passes through one decision point in the thread's session. If no turn is active and the mode allows starting, it registers a new regular turn and replies started. If a turn is active and the mode allows steering, the input is appended to that turn's pending-input queue and the reply is steered; this requires a matching turn id, a regular turn, non-empty input and an unchanged output schema. Any other input is declined. The running turn moves that queue into history at the next step boundary, except in the first step or the step right after a compaction. With the instant-interrupt feature (on by default), input that arrives mid-stream stops the stream, keeps finished tool calls and jumps to the next step. When a turn finishes, queued pending work starts a new turn; in the terminal UI, Enter during a turn steers it and Tab queues the input as a follow-up turn.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Turn.preempt-on-input",
+     "quote": "User input arriving mid-stream cancels it: the stream stops, finished tool calls are kept, and the loop goes straight to the next step so the model sees the new input sooner.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.one-turn-per-thread",
+     "quote": "A thread runs at most one turn at a time."
+    },
+    {
+     "fqn": "Codex.Core.Turn.steer-lands-between-steps",
+     "quote": "never spliced into a request already in flight"
+    },
+    {
+     "fqn": "Codex.Core.Session.input-decision-is-synchronous",
+     "quote": "a declined input is neither recorded nor queued"
+    },
+    {
+     "fqn": "Codex.Tui.input-not-lost",
+     "quote": "submissions made while a turn runs are steered or queued"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "steering a running agent",
+    "mid-turn user message",
+    "input queueing",
+    "concurrent turns"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Session.admit-input",
+     "step": "3",
+     "quote": "If no turn is active and the mode allows starting: apply persistent settings and turn start options, build a turn context, register a regular task with the input, and reply `Started{turn_id}`.",
+     "role": "idle thread starts a turn"
+    },
+    {
+     "fqn": "Codex.Core.Session.admit-input",
+     "step": "2",
+     "quote": "check the turn id matches, the turn is a regular turn, the input is not empty and the output schema is unchanged; then append the input to the turn's [Codex.Core.Session.pending-input], apply only persistent settings, and reply `Steered`.",
+     "role": "busy thread folds input in"
+    },
+    {
+     "fqn": "Codex.Core.Session.admit-input",
+     "step": "4",
+     "quote": "Otherwise reply `NotSubmitted{reason}`.",
+     "role": "everything else is declined"
+    },
+    {
+     "fqn": "Codex.Core.Turn.turn-loop",
+     "step": "4a",
+     "quote": "Unless this is the first step or the step right after a compaction, drain [Codex.Core.Session.pending-input] into history.",
+     "role": "steered input lands between steps"
+    },
+    {
+     "fqn": "Codex.Core.Turn.preempt-on-input",
+     "quote": "With feature `instant_interrupt` (default on) each step gets a `preempt` token. User input arriving mid-stream cancels it",
+     "role": "mid-stream input cuts the step short"
+    },
+    {
+     "fqn": "Codex.Core.Session.TaskRunner.run-task",
+     "step": "3",
+     "quote": "start a turn for any queued pending work",
+     "role": "held work runs after the turn"
+    },
+    {
+     "fqn": "Codex.Tui.ChatWidget.submit",
+     "step": "2",
+     "quote": "Enter while a turn runs sends `turn/steer`, adding the input to the running turn.",
+     "role": "UI steer path"
+    },
+    {
+     "fqn": "Codex.Tui.ChatWidget.submit",
+     "step": "3",
+     "quote": "Tab while a turn runs queues the input as a follow-up, sent as a new turn when the current one ends.",
+     "role": "UI queue path"
+    }
+   ]
+  },
+  {
+   "id": "context-overflow",
+   "problem": {
+    "name": "Conversation outgrows the model's context window",
+    "statement": "A long conversation eventually exceeds what the model can read in one request, so older history must be shrunk without losing the thread of the work."
+   },
+   "answer": "Codex compacts history once the token count reaches an auto-compact limit. That limit is the smaller of the configured or catalog limit and 90 percent of the context window. The check runs before a turn records new input, and mid-turn after a step that needs a follow-up, after which the turn continues with the next step. Only when a post-turn threshold percent above zero is configured does it also compact at the end of a turn that reached that share of the usable window. When the model provider advertises remote V2 compaction, the server must return exactly one compaction item. With any other provider, the model is asked to write a summary and the replacement history is built from that last assistant message. Each compaction is recorded as a Compacted item, and on resume replay starts from the newest such item while older items are ignored.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Compaction.post-turn",
+     "quote": "When the turn would otherwise end and post-turn-reached is true and no input is queued, compact so the next turn starts small.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Core.Compaction.no-compaction-loop",
+     "quote": "A failed or ineffective compaction ends the turn with an error rather than compacting again in a loop",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Compaction.compaction-is-a-checkpoint",
+     "quote": "resume reproduces it from the `Compacted` rollout item without re-running compaction"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.no-compaction-loop",
+     "quote": "A failed or ineffective compaction ends the turn with an error rather than compacting again in a loop"
+    },
+    {
+     "fqn": "Codex.Persistence.append-only-history",
+     "quote": "Rollback, revert, fork and compaction are recorded by adding records or creating new files, never by rewriting earlier lines."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "context compaction",
+    "history summarization",
+    "context window limit",
+    "token overflow"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Compaction.thresholds",
+     "quote": "min(`model_auto_compact_token_limit` from catalog or config, 90 percent of the context window)",
+     "role": "when compaction triggers"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.pre-turn",
+     "step": "2",
+     "quote": "If token-limit-reached, or a background candidate is ready, compact.",
+     "role": "compact before a turn"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.mid-turn",
+     "quote": "compact, then continue the turn with the next step",
+     "role": "compact inside a turn"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.thresholds",
+     "quote": "Only when `model_post_turn_compact_threshold_percent` is above 0: total tokens at or above that percent of the usable window.",
+     "role": "optional post-turn trigger"
+    },
+    {
+     "fqn": "Codex.Core.Compaction",
+     "quote": "remote (V2): used when the model provider advertises ... local: any other provider. The model itself is asked to write a summary",
+     "role": "which implementation per provider"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.remote-v2",
+     "step": "2",
+     "quote": "the stream must contain exactly one `compaction` output item, otherwise it fails",
+     "role": "server-side summary"
+    },
+    {
+     "fqn": "Codex.Core.Compaction.local-summary",
+     "step": "3",
+     "quote": "Build the replacement history from the last assistant message, install it, and record a `Compacted` item.",
+     "role": "local summary installed and recorded"
+    },
+    {
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "1",
+     "quote": "Find the newest `Compacted` item that carries a replacement history; replay starts from it, older items are ignored.",
+     "role": "resume from the checkpoint"
+    }
+   ]
+  },
+  {
+   "id": "dangerous-action",
+   "problem": {
+    "name": "A model-requested action might be dangerous",
+    "statement": "The model asks to run a command or take an action whose consequences may be harmful, and the harness must decide whether it may run, needs a person's approval, or is refused."
+   },
+   "answer": "Each command is checked against Starlark prefix rules looked up by its first word. The effective verdict is the strictest over every matched rule and every part of the command. A command that no rule matches gets a heuristic verdict: a dangerous one is forbidden under the never policy and otherwise prompts, while ordinary ones are allowed under never and prompt under untrusted. A managed prompt-user verdict needs human approval and a prompt verdict needs approval. Under never, or a granular policy with the matching switch off, the prompt becomes forbidden instead, though a heuristic dangerous-command prompt still goes through when only the sandbox-approval switch is off. An approval request first runs permission-request hooks, where a hook deny wins outright and a hook allow approves except for human checkpoints. Human checkpoints go to the person; otherwise the request goes to the automatic Guardian reviewer when the policy is on-request or granular and the reviewer is auto review, and to the person if Guardian declines to decide.",
+   "reasons": [
+    {
+     "fqn": "Codex.Safety.ExecPolicy.unmatched-fallback",
+     "quote": "There is no known-safe allowlist any more: ordinary commands are allowed because the sandbox contains them.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.policy-sources",
+     "quote": "`allow` is refused because merging uses the strictest result and an allow would read as a loosening.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "quote": "Exception: granular with `sandbox_approval` off still lets a heuristic dangerous-command prompt through (no escalation, no amendment), because reviewing it grants nothing new.",
+     "marker": "because"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Safety.Approvals.approval-policy",
+     "quote": "on-request (`on-failure` is accepted as a legacy alias)",
+     "marker": "legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Safety.deny-wins",
+     "quote": "the more restrictive answer wins"
+    },
+    {
+     "fqn": "Codex.Safety.human-checkpoints-need-a-human",
+     "quote": "hooks, Guardian and remembered approvals cannot satisfy it"
+    },
+    {
+     "fqn": "Codex.Safety.model-widens-own-authority",
+     "quote": "The model never gains permissions by asking alone"
+    },
+    {
+     "fqn": "Codex.Safety.managed-policy-is-a-floor",
+     "quote": "users and the model can tighten them but never loosen them"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.fail-closed",
+     "quote": "No reviewer available, an unparseable answer, or a failed review never becomes an allow"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "command approval",
+    "tool call permission",
+    "risky command detection",
+    "allow/deny rules"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Safety.ExecPolicy.evaluate",
+     "step": "2",
+     "quote": "look up rules by the first token exactly",
+     "role": "rule lookup"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.decision",
+     "quote": "the effective decision is the maximum over every matched rule and every lowered command",
+     "role": "strictest verdict wins"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.unmatched-fallback",
+     "step": "2",
+     "quote": "Dangerous: `forbidden` under approval policy `never`, else `prompt`.",
+     "role": "dangerous unmatched commands"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.unmatched-fallback",
+     "step": "3",
+     "quote": "Otherwise by approval policy: `never` allows (the sandbox is the guard); `untrusted` prompts",
+     "role": "ordinary unmatched commands"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "under `never`, or granular with the matching switch off ... the prompt becomes forbidden with an explanatory reason. Exception: granular with `sandbox_approval` off still lets a heuristic dangerous-command prompt through",
+     "role": "prompts that cannot be asked"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "Otherwise `prompt-user` gives needs-human-approval and `prompt` gives needs-approval",
+     "role": "verdict to approval need"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "2",
+     "quote": "A hook deny wins outright. A hook allow approves, except for human checkpoints, which still go to a person.",
+     "role": "hooks answer first"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "human checkpoints go to the person; else offer to [Codex.Safety.Guardian.review] when the policy is on-request or granular and the reviewer is `auto_review`; if Guardian declines to decide, ask the person.",
+     "role": "choosing the reviewer"
+    }
+   ]
+  },
+  {
+   "id": "contain-commands",
+   "problem": {
+    "name": "Limiting what a running command can touch",
+    "statement": "Even an approved command could read or write files or use the network beyond what the task needs, so its reach must be confined by the operating system."
+   },
+   "answer": "Every command runs under a permission profile. With a managed profile, Codex builds the sandbox from a filesystem policy plus a network policy; in the filesystem policy the most specific path entry wins and equal entries resolve deny over write over read. By default the sandbox mode is read-only, and it becomes workspace-write once the project has a trust decision. On Windows with the Windows sandbox disabled, workspace-write degrades to read-only. Under the auto preference a command is sandboxed only if the profile actually restricts something, and a disabled profile with no managed network runs unsandboxed. The backend is Seatbelt on macOS and bubblewrap with seccomp on Linux, where everything is mounted read-only and each writable root is bound back in. On Windows the backend is MXC when selected, else the restricted-token backend if the Windows sandbox is enabled, else none. When managed networking is active, sandboxed commands can reach only the proxy's loopback listeners, and the same wrapping applies whether the command runs locally or on a remote exec-server.",
+   "reasons": [
+    {
+     "fqn": "Codex.Safety.Approvals.patch-safety",
+     "quote": "the write still runs sandboxed because a path may be a hard link out of the roots.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Environments.LocalBackends",
+     "quote": "Filesystem operations that carry a ReadOnly or WorkspaceWrite sandbox run in a hidden helper process re-entered through arg0 dispatch of the `codex` binary, so file access obeys the same sandbox as commands.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Safety.Sandbox.Bubblewrap",
+     "quote": "The legacy Landlock path (feature `use_legacy_landlock`, deprecated) is refused for filesystem-restricted profiles.",
+     "marker": "legacy",
+     "form": "superseded"
+    },
+    {
+     "fqn": "Codex.Safety.Permissions.sandbox-mode",
+     "quote": "Legacy selector, still the common path.",
+     "marker": "Legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Safety.sandbox-by-default",
+     "quote": "With no configuration, commands run read-only under the platform sandbox with network restricted"
+    },
+    {
+     "fqn": "Codex.Safety.write-agent-metadata",
+     "quote": "Commands and patches do not write the protected workspace metadata directories"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.silent-fallback",
+     "quote": "When a required sandbox is unavailable, the command does not run unsandboxed."
+    },
+    {
+     "fqn": "Codex.Tools.Shell.sandbox-fixed-at-launch",
+     "quote": "A running process keeps the sandbox it was launched with."
+    },
+    {
+     "fqn": "Codex.Environments.sandbox-on-the-executor",
+     "quote": "Sandbox enforcement happens on the machine that runs the command."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "sandboxing",
+    "filesystem isolation",
+    "least privilege for tools",
+    "command containment"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Safety.Permissions.permission-profile",
+     "quote": "Codex builds the sandbox. Carries a filesystem policy ... and a network policy",
+     "role": "profile drives the sandbox"
+    },
+    {
+     "fqn": "Codex.Safety.Permissions.filesystem-policy",
+     "quote": "the most specific matching entry wins; among equally specific entries the conflict order is deny > write > read.",
+     "role": "path access resolution"
+    },
+    {
+     "fqn": "Codex.Safety.Permissions.sandbox-mode",
+     "quote": "read-only; workspace-write when the active project has a trust decision (trusted or untrusted). On Windows with the Windows sandbox disabled, workspace-write silently degrades to read-only.",
+     "role": "default reach"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.select-sandbox",
+     "step": "2",
+     "quote": "Under `auto`, sandbox only if the profile actually restricts something ... A `disabled` profile with no managed network runs unsandboxed.",
+     "role": "when to sandbox"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.select-sandbox",
+     "step": "3",
+     "quote": "Pick the backend: macOS seatbelt; Linux seccomp (bubblewrap); Windows MXC when selected, else the restricted-token backend if the Windows sandbox is enabled, else none.",
+     "role": "per-OS backend"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.Bubblewrap.build-namespace",
+     "step": "2",
+     "quote": "`--ro-bind / /` makes everything read-only; each writable root is layered with `--bind root root`",
+     "role": "Linux filesystem confinement"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy",
+     "quote": "When managed networking is active, sandboxed commands can reach only the proxy's loopback listeners",
+     "role": "network confinement"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox",
+     "quote": "The same wrapping is applied wherever the command actually runs, locally or on an exec-server",
+     "role": "local and remote paths"
+    }
+   ]
+  },
+  {
+   "id": "sandbox-blocks-legit-work",
+   "problem": {
+    "name": "The sandbox blocks a legitimate command",
+    "statement": "A command fails because the containment denied it, and the harness must recognise the denial and decide whether to ask for wider permission and retry or report the failure."
+   },
+   "answer": "After a sandboxed command fails, the harness uses a heuristic to decide whether the sandbox caused the failure. Output mentioning things like \"operation not permitted\" or \"read-only file system\" counts as a denial, exit codes 2, 126 and 127 do not, and on Linux a seccomp kill does; a network block from the proxy arrives instead as a structured policy decision attached to the denial. The denial is simply returned to the model when the tool does not escalate or the approval policy forbids unsandboxed retries (never, on-request, or granular with sandbox approval off), except that under on-request a host blocked by the network proxy may still be retried. When deny-read entries are in force, only network retries are allowed and they stay sandboxed. Otherwise the harness asks again with a retry reason. It skips that question if a person or hook already approved the call, but never skips it for a human checkpoint or a network retry, and an earlier automatic-reviewer approval does not carry over. It then retries once without the sandbox, or still sandboxed with the approved host for a network retry, and records the outcome as escalated.",
+   "reasons": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "quote": "a Guardian approval does not carry over, since it covered only the sandboxed action.",
+     "marker": "since"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Safety.Sandbox.select-sandbox",
+     "quote": "If a sandbox is required but none exists on this host, the escalation paths that depend on one (deny-read retries) are refused rather than run unsandboxed.",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.Orchestrator.no-silent-unsandboxing",
+     "quote": "the command is never rerun unsandboxed without asking."
+    },
+    {
+     "fqn": "Codex.Tools.Orchestrator.fresh-review-for-escalation",
+     "quote": "A Guardian approval covers only the action it reviewed."
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.verdict-binds-reviewed-action",
+     "quote": "An escalated retry after a sandbox denial needs a fresh review"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.silent-fallback",
+     "quote": "When a required sandbox is unavailable, the command does not run unsandboxed."
+    },
+    {
+     "fqn": "Codex.Safety.model-widens-own-authority",
+     "quote": "The model never gains permissions by asking alone"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "sandbox escalation",
+    "retry without sandbox",
+    "permission denied recovery",
+    "privilege escalation request"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Safety.Sandbox.detect-denial",
+     "step": "2",
+     "quote": "Output containing \"operation not permitted\", \"permission denied\", \"read-only file system\", \"seccomp\", \"sandbox\", \"landlock\" or \"failed to write file\": denial.",
+     "role": "recognises denial from output"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.detect-denial",
+     "step": "3",
+     "quote": "Exit codes 2, 126, 127: not a denial (usage or not-found errors).",
+     "role": "excludes ordinary failures"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.detect-denial",
+     "step": "4",
+     "quote": "On Linux, exit 128+SIGSYS (a seccomp kill): denial.",
+     "role": "Linux seccomp kill case"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.detect-denial",
+     "step": "5",
+     "quote": "A network block reported by [Codex.Safety.NetworkProxy] arrives as a structured policy decision attached to the denial instead.",
+     "role": "network blocks are structured"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "Return the denial to the model if the tool does not escalate, or the policy disallows unsandboxed retries (`never`, `on-request`, granular with `sandbox_approval` off). Exception: under `on-request`, a denial caused by the network proxy blocking a host may still be retried.",
+     "role": "when the failure is just reported"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "2",
+     "quote": "With deny-read entries in force, only network retries are allowed, and they keep the sandbox.",
+     "role": "deny-read limit"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "The question is skipped when a person or hook already approved this call (never for a human checkpoint or a network retry); a Guardian approval does not carry over, since it covered only the sandboxed action.",
+     "role": "asks again unless already approved"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed (or sandboxed with the approved host for a network retry). Record sandbox outcome `escalated`.",
+     "role": "single escalated retry"
+    }
+   ]
+  },
+  {
+   "id": "network-egress",
+   "problem": {
+    "name": "Controlling which network hosts commands can reach",
+    "statement": "Commands the agent runs may need some network access but must not be able to reach arbitrary hosts or exfiltrate data."
+   },
+   "answer": "When managed networking is active, sandboxed commands can only reach a local proxy. On Linux the sandbox namespace has no network and a bridge relays the loopback proxy ports in; on macOS only outbound traffic to the proxy's localhost port is allowed. The proxy checks each request against host patterns: a deny match blocks and always wins, local or private destinations are blocked without permission, and a host matching no allow pattern is not allowed. That last outcome can become an approval question only under a managed permission profile with an approval policy other than never, and only if the request can be attributed to the tool call that launched it; otherwise the miss is denied. An approval lets the connection through once or for the session, and a network policy amendment also saves a network rule and updates the live allow or deny list.",
+   "reasons": [],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Safety.deny-wins",
+     "quote": "Wherever allow and deny sources are combined (execpolicy rules, filesystem entries, network domains, hook vs reviewer verdicts) the more restrictive answer wins."
+    },
+    {
+     "fqn": "Codex.Safety.sandbox-by-default",
+     "quote": "With no configuration, commands run read-only under the platform sandbox with network restricted"
+    },
+    {
+     "fqn": "Codex.Safety.model-widens-own-authority",
+     "quote": "every widening (escalation, extra writable roots, network hosts, persistent rules) passes through a reviewer chosen by the approval policy, or is rejected."
+    },
+    {
+     "fqn": "Codex.silent-exfiltration",
+     "quote": "Prompts, code and conversation history are not sent anywhere except to the configured model provider"
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how DNS rebinding is prevented; it declares it out of scope.",
+    "The sysdef does not say how the unelevated Windows sandbox restricts network access."
+   ],
+   "aliases": [
+    "egress filtering",
+    "domain allowlist",
+    "network proxy for tools",
+    "data exfiltration prevention"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Safety.Sandbox.Bubblewrap.build-namespace",
+     "step": "5",
+     "quote": "Under a managed proxy the namespace has no network; a bridge relays loopback proxy ports in over inherited socketpairs.",
+     "role": "Linux confinement to the proxy"
+    },
+    {
+     "fqn": "Codex.Safety.Sandbox.Seatbelt",
+     "quote": "under a managed proxy only outbound to `localhost:<proxy port>` is allowed",
+     "role": "macOS confinement to the proxy"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+     "step": "2",
+     "quote": "Host matches a `deny` pattern: block (`denied`). Deny always wins.",
+     "role": "deny list"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+     "step": "3",
+     "quote": "Local or private destination without permission: block (`not_allowed_local`).",
+     "role": "blocks local targets"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy.evaluate-request",
+     "step": "4",
+     "quote": "Host matches no `allow` pattern (including when there are no allow entries at all): `not_allowed`, the only outcome the policy decider may override",
+     "role": "default deny for unknown hosts"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "1",
+     "quote": "Only under a managed permission profile and approval policy other than `never`; otherwise the miss is denied.",
+     "role": "when a miss can be asked about"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "2",
+     "quote": "Attribute the request to the tool call that launched it, via a per-execution proxy identity. Unattributable requests are denied.",
+     "role": "ties request to a tool call"
+    },
+    {
+     "fqn": "Codex.Safety.NetworkProxy.network-approval",
+     "step": "6",
+     "quote": "Allow once or for the session lets the connection through; a network policy amendment also persists a `network_rule` via [Codex.Safety.ExecPolicy.persist-amendment] and updates the live allow or deny list.",
+     "role": "outcome of approval"
+    }
+   ]
+  },
+  {
+   "id": "automated-approval",
+   "problem": {
+    "name": "Approving actions without a human present",
+    "statement": "Asking a person about every risky action is slow or impossible, so something else must judge approval requests without becoming a loophole when it fails or keeps being denied."
+   },
+   "answer": "An automatic reviewer takes approval requests in place of the person when the approval policy is on-request or granular and the reviewer is set to automatic review, or when managed requirements force it; otherwise it gives no decision and the person is asked. The reviewer is a separate Codex thread on a reviewer model with a risk policy as its instructions. Only user and developer messages, AGENTS.md and answers to user questions can establish authorization, while tool output, skill and plugin text and assistant messages cannot widen it. The reviewer returns approved, denied with a rationale, timed out, or could-not-complete, which counts as a denial. A turn is warned and interrupted after 3 consecutive denials or 10 in the last 50 reviews (1 and 1 for cyber-flagged denials), with a TooManyDenials error under the strict setting. A required human checkpoint is rejected when the session must use automatic review. In headless exec runs, approval requests are rejected as unsupported and treated as denials.",
+   "reasons": [
+    {
+     "fqn": "Codex.Safety.Guardian.review",
+     "quote": "One idle reviewer session per parent is reused to keep the prompt cache warm",
+     "marker": "to keep"
+    },
+    {
+     "fqn": "Codex.Exec.server-requests",
+     "quote": "The engine treats that as a denial, so the turn continues without the action.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Safety.Approvals.approvals-reviewer",
+     "quote": "`guardian_subagent` is a legacy alias of auto_review",
+     "marker": "legacy",
+     "form": "superseded"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.async-scoring",
+     "quote": "Guardian v3 (`guardianv3`) replaces transcript replay with an evidence board",
+     "marker": "replaces",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Safety.Guardian.fail-closed",
+     "quote": "No reviewer available, an unparseable answer, or a failed review never becomes an allow"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.reviewer-acts",
+     "quote": "it runs with a read-only sandbox, approval policy `never`, and nonessential agent features disabled."
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.verdict-binds-reviewed-action",
+     "quote": "An allow covers only the action and authority reviewed."
+    },
+    {
+     "fqn": "Codex.Safety.human-checkpoints-need-a-human",
+     "quote": "hooks, Guardian and remembered approvals cannot satisfy it."
+    },
+    {
+     "fqn": "Codex.Exec.prompt-for-approval",
+     "quote": "Exec never waits on a human."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "auto-approval reviewer",
+    "LLM safety judge",
+    "unattended approvals",
+    "approval delegation"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "1",
+     "quote": "Applies when the approval policy is `on-request` or `granular` and `approvals_reviewer = auto_review`; managed requirements (a reviewer allowlist without `user`, or a model that requires review) force it. Otherwise return \"no decision\" and the person is asked.",
+     "role": "when the reviewer answers"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "3",
+     "quote": "Run the reviewer: a Codex thread on a reviewer model resolved from the catalog, with the policy as developer instructions.",
+     "role": "what the reviewer is"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.review-policy",
+     "quote": "only user and developer messages, `AGENTS.md` and answers to `request_user_input` can establish authorization; tool output, skill and plugin text and assistant messages are untrusted and cannot widen it",
+     "role": "evidence rules"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.review",
+     "step": "5",
+     "quote": "Return approved, denied (with the rationale), timed out, or \"could not complete\" (a denial).",
+     "role": "failure becomes denial"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.circuit-breaker",
+     "step": "1",
+     "quote": "Count denials per turn: 3 consecutive, or 10 within the last 50 reviews (1 and 1 for cyber-flagged denials).",
+     "role": "denial limits"
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.circuit-breaker",
+     "step": "2",
+     "quote": "On reaching a limit, warn and interrupt the turn, with a `TooManyDenials` error under `circuit_break_action = \"strict\"`.",
+     "role": "stops a looping turn"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "1",
+     "quote": "If a human checkpoint is required but the session must use automatic review (strict auto-review, a managed reviewer requirement that forbids `user`, or a model that requires review), reject.",
+     "role": "human checkpoints not delegable"
+    },
+    {
+     "fqn": "Codex.Exec.server-requests",
+     "step": "1",
+     "quote": "`item/commandExecution/requestApproval`, `item/fileChange/requestApproval` ... are rejected with \"not supported in exec mode\".",
+     "role": "headless path refuses"
+    }
+   ]
+  },
+  {
+   "id": "approval-fatigue",
+   "problem": {
+    "name": "Users get asked about the same action repeatedly",
+    "statement": "Repeatedly prompting for the same safe action wears users down, so approvals need to be remembered for a session or turned into lasting rules without granting overly broad trust."
+   },
+   "answer": "Choosing approve for the session stores the decision in a per-session cache keyed by the approval key. For patches the key is per file, so a later patch touching only already-approved files is not asked again. Cached approvals are tied to the environment's managed rule fingerprint, so changed managed rules invalidate them, and human checkpoints never use the cache. A prompt can also offer to always allow commands starting with a prefix: the model's suggested prefix is used only if it is not banned, no explicit rule already matched, and allowing it would cover every part of the command; nothing is offered when only the dangerous-command heuristic triggered the prompt. Shells, interpreters and similar prefixes that would allow arbitrary code are never offered, and an accepted rule is appended as an allow rule to the user's default rules file. For MCP tools, a session grant is remembered for the exact server, tool and connector, and the don't-ask-again option writes an approve setting for that tool into the user's config.",
+   "reasons": [
+    {
+     "fqn": "Codex.Safety.ExecPolicy.banned-prefix-suggestions",
+     "quote": "Prefixes never offered as reusable allow rules because they would allow arbitrary code",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Patch keys are per file, so a later patch touching any subset of approved files is not asked again.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "paired with the environment's managed rule fingerprint so changed managed rules invalidate it",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Safety.ExecPolicy.sandbox-migration",
+     "quote": "One-shot startup migration that removes legacy allow rules older versions wrote but newer versions no longer offer",
+     "marker": "legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Safety.human-checkpoints-need-a-human",
+     "quote": "hooks, Guardian and remembered approvals cannot satisfy it."
+    },
+    {
+     "fqn": "Codex.Safety.model-widens-own-authority",
+     "quote": "every widening (escalation, extra writable roots, network hosts, persistent rules) passes through a reviewer chosen by the approval policy, or is rejected."
+    },
+    {
+     "fqn": "Codex.Safety.Guardian.verdict-binds-reviewed-action",
+     "quote": "a verdict cached for one tool call is never reused for a later action."
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "quote": "Actions an Administrator marks as needing a person always get a fresh human decision, whatever else is configured."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "remember approval",
+    "always allow rule",
+    "approval caching",
+    "approval fatigue"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Per-session map from approval key to `approved_for_session`.",
+     "role": "session memory of approvals"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Patch keys are per file, so a later patch touching any subset of approved files is not asked again.",
+     "role": "per-file patch keys"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "paired with the environment's managed rule fingerprint so changed managed rules invalidate it. ... Human checkpoints never read or write it.",
+     "role": "limits on the cache"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.propose-amendment",
+     "step": "1",
+     "quote": "Prefer the model's suggested `prefix_rule` if it is not in [Codex.Safety.ExecPolicy.banned-prefix-suggestions], no explicit rule already matched, and adding it as `allow` would allow every lowered command.",
+     "role": "when a lasting rule is offered"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.propose-amendment",
+     "step": "3",
+     "quote": "Never propose for prompts triggered only by the dangerous-command heuristic, which authorise one run with current permissions.",
+     "role": "no rule for dangerous-only prompts"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.banned-prefix-suggestions",
+     "quote": "Prefixes never offered as reusable allow rules because they would allow arbitrary code: shells and their `-c`/`-lc` forms, interpreters and their eval flags",
+     "role": "too-broad prefixes excluded"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.persist-amendment",
+     "step": "1",
+     "quote": "append `prefix_rule(pattern=..., decision=\"allow\")` to `~/.codex/rules/default.rules`",
+     "role": "saves the lasting rule"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.tool-call",
+     "step": "3",
+     "quote": "look for a grant remembered for this session under the exact server, tool and connector. ... The third option writes `approval_mode = \"approve\"` for that tool into the user's config.toml",
+     "role": "MCP tool path"
+    }
+   ]
+  },
+  {
+   "id": "user-interrupt",
+   "problem": {
+    "name": "The user interrupts the agent mid-task",
+    "statement": "The user wants to stop a running turn immediately, even while the model is streaming or tools are executing, and the agent must know afterwards that it was stopped."
+   },
+   "answer": "When the user presses Esc or Ctrl+C during a turn in the terminal UI, the client sends an interrupt request. The server records a pending interrupt and replies only once the turn reaches a terminal state. The thread's submission loop never waits for a turn to finish, so the interrupt is handled while the model is streaming or tools are running. The engine cancels the turn's token, waits up to 100 ms for the task to stop and then hard-aborts it; tool handlers that promise to finish, such as command execution that must kill its process, are awaited and the others are dropped. The engine then records an interrupted marker in history, emits a turn-aborted event with reason Interrupted and sets the status to Interrupted. Pending approvals and undelivered steers are cleared, and unread agent results go back to the mailbox for the next turn.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Session.loop-never-blocks-on-a-turn",
+     "quote": "Handling a submission never waits for a turn to finish, so `Interrupt` and approval answers are always serviced while a turn is running.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "Every started turn emits exactly one terminal event, `TurnComplete` or `TurnAborted` (an error is reported with `Error` and then completes), so a host can always tell when the thread is idle again.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Session.loop-never-blocks-on-a-turn",
+     "quote": "Handling a submission never waits for a turn to finish"
+    },
+    {
+     "fqn": "Codex.Core.every-turn-ends-once",
+     "quote": "Every started turn emits exactly one terminal event, `TurnComplete` or `TurnAborted`"
+    },
+    {
+     "fqn": "Codex.AppServer.approvals-never-hang",
+     "quote": "on disconnect, turn transition, overload or shutdown it is cancelled with an error rather than left pending."
+    },
+    {
+     "fqn": "Codex.Core.interrupt-always-works",
+     "quote": "An interrupt or an approval answer is handled promptly however busy the thread is."
+    },
+    {
+     "fqn": "Codex.Core.tool-calls-are-answered",
+     "quote": "a call interrupted or never dispatched gets a synthetic \"aborted\" output."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "cancel turn",
+    "stop button",
+    "abort running task",
+    "interrupt handling"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Tui.ChatWidget.submit",
+     "step": "5",
+     "quote": "Esc or Ctrl+C while a turn runs sends `turn/interrupt`",
+     "role": "client issues the interrupt"
+    },
+    {
+     "fqn": "Codex.AppServer.Processor.turn-submission",
+     "step": "4",
+     "quote": "`turn/interrupt` records a pending interrupt and replies only when the target turn reaches a terminal state",
+     "role": "server waits for the terminal state"
+    },
+    {
+     "fqn": "Codex.Core.Session.loop-never-blocks-on-a-turn",
+     "quote": "Handling a submission never waits for a turn to finish, so `Interrupt` and approval answers are always serviced while a turn is running.",
+     "role": "interrupt handled during a busy turn"
+    },
+    {
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "2",
+     "quote": "Cancel its token; wait up to 100 ms",
+     "role": "cancel, then hard-abort"
+    },
+    {
+     "fqn": "Codex.Tools.Router.cancel",
+     "step": "2",
+     "quote": "Handlers that observe the token and promise to finish (exec, which must kill its process) are awaited; others are dropped.",
+     "role": "running tools are stopped"
+    },
+    {
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "3",
+     "quote": "then record an interrupted marker in history",
+     "role": "agent learns it was stopped"
+    },
+    {
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "4",
+     "quote": "Emit `TurnAborted{reason: Interrupted}` and set status `Interrupted`.",
+     "role": "single terminal event"
+    },
+    {
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "5",
+     "quote": "Clear the turn's pending approvals and undelivered steers; unread agent results go back to the mailbox for the next turn.",
+     "role": "clean up turn state"
+    }
+   ]
+  },
+  {
+   "id": "tool-call-failure",
+   "problem": {
+    "name": "A tool call fails, is cancelled or is malformed",
+    "statement": "A tool call can name an unknown tool, carry bad arguments, be refused, crash or be cancelled, and the conversation must still stay well-formed for the next model request."
+   },
+   "answer": "An unknown tool name returns an \"unsupported call\" message to the model, while a payload of the wrong kind is a fatal error. For client-executed tool search, an argument parse failure goes back to the model. Each call id is reserved before dispatch, and a second call with the same id in the turn is refused. A pre-tool hook can block a call, with the reason going to the model, and a denial in approval becomes a rejection the model sees. A call cancelled by the user gets an \"aborted by user\" output with its wall time, and a call refused before its handler starts gets \"aborted before handler start\"; a tool cancelled before dispatch, or any call whose output is missing when history is normalized before a prompt, gets a synthetic aborted output.",
+   "reasons": [
+    {
+     "fqn": "Codex.Tools.Router.call-id-runs-once",
+     "quote": "A call id is reserved before dispatch and a second call with the same id in the turn is refused, so a replayed or duplicated item never executes a tool twice.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item, including unknown tools, malformed arguments, rejections, sandbox denials and aborts, so the next request is always well-formed.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Errors the model can act on are returned to it as tool output rather than failing the turn.",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.tool-calls-are-answered",
+     "quote": "Every tool call in model history has a matching output before the history is sent again"
+    },
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item"
+    },
+    {
+     "fqn": "Codex.Tools.Router.call-id-runs-once",
+     "quote": "a second call with the same id in the turn is refused"
+    },
+    {
+     "fqn": "Codex.Tools.one-result-per-call",
+     "quote": "Every tool call the model makes gets exactly one result, even when the tool fails or the turn is interrupted."
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how a tool handler that crashes is turned into an output, beyond the general rule that every call gets exactly one output."
+   ],
+   "aliases": [
+    "malformed tool call",
+    "missing tool result",
+    "orphaned tool call",
+    "duplicate tool call"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "3",
+     "quote": "Unknown names return \"unsupported call: NAME\" to the model; a payload of the wrong kind is a fatal error.",
+     "role": "unknown tool and wrong payload kind"
+    },
+    {
+     "fqn": "Codex.Tools.Router.build-tool-call",
+     "step": "3",
+     "quote": "arguments are parsed as `{query, limit}`; a parse failure goes back to the model.",
+     "role": "bad tool-search arguments"
+    },
+    {
+     "fqn": "Codex.Tools.Router.call-id-runs-once",
+     "quote": "A call id is reserved before dispatch and a second call with the same id in the turn is refused",
+     "role": "duplicate calls refused"
+    },
+    {
+     "fqn": "Codex.Tools.Router.dispatch",
+     "step": "5",
+     "quote": "A hook may block the call (the reason goes to the model) or rewrite its input.",
+     "role": "hook refusal reported"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`denied` and network denials become a rejection the model sees",
+     "role": "approval refusal reported"
+    },
+    {
+     "fqn": "Codex.Tools.Router.aborted-output",
+     "quote": "The output given to a call cancelled by the user: the wall time and \"aborted by user\". A call refused before its handler starts (stop requested, work budget exhausted) gets \"aborted before handler start\".",
+     "role": "outputs for cancelled calls"
+    },
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "4",
+     "quote": "A tool cancelled before dispatch gets a synthetic aborted output",
+     "role": "undispatched calls answered"
+    },
+    {
+     "fqn": "Codex.Core.Context.ContextManager.normalize",
+     "step": "1",
+     "quote": "a missing one gets a synthetic aborted output with a deterministic id",
+     "role": "history repaired before each prompt"
+    }
+   ]
+  },
+  {
+   "id": "parallel-streaming-tools",
+   "problem": {
+    "name": "Running tools concurrently and before the response finishes",
+    "statement": "Waiting for the full model response and running tools one at a time is slow, but running them early and in parallel risks conflicts and out-of-order results."
+   },
+   "answer": "In the default streaming mode, each tool call starts as soon as its output item is complete in the stream, so tools run while the model is still streaming, and requests set parallel tool calls on. A per-turn read/write lock controls concurrency. Tools whose runtime reports parallel support share the lock. Every other call, including apply_patch, update_plan and request_user_input by default, takes it exclusively and runs alone after in-flight parallel calls. The turn awaits all in-flight tool futures in call order, so outputs are recorded in the order the model emitted the calls. With the \"after complete response\" mode, tool calls are dispatched only after the response completes, and not at all if the user steered meanwhile; for models using the Responses Lite request shape, parallel tool calls are disabled.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "quote": "If the tool router recognises it as a tool call, start the tool future immediately (so tools run while the model is still streaming) and push it onto an ordered set of in-flight futures",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Tools.Router.parallel-gate",
+     "quote": "A call to a tool whose runtime reports `supports_parallel_tool_calls` takes it shared; any other call takes it exclusively, so it runs alone and waits for in-flight parallel calls.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.Router.results-in-emission-order",
+     "quote": "their outputs are recorded in the order the model emitted the calls."
+    },
+    {
+     "fqn": "Codex.Tools.tools-follow-the-step",
+     "quote": "a call is always dispatched against the router of the step that advertised it, even if the call runs later."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "parallel tool calls",
+    "streaming tool execution",
+    "tool concurrency",
+    "result ordering"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "3",
+     "quote": "start the tool future immediately (so tools run while the model is still streaming) and push it onto an ordered set of in-flight futures",
+     "role": "tools start mid-stream"
+    },
+    {
+     "fqn": "Codex.Tools.Router.results-in-emission-order",
+     "quote": "Calls start as soon as their output item is complete in the stream (when `responses.process_mode` is the default `streaming`), but their outputs are recorded in the order the model emitted the calls.",
+     "role": "early start, ordered results"
+    },
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "1",
+     "quote": "`parallel_tool_calls` = true",
+     "role": "model may emit several calls"
+    },
+    {
+     "fqn": "Codex.Tools.Router.parallel-gate",
+     "quote": "A call to a tool whose runtime reports `supports_parallel_tool_calls` takes it shared; any other call takes it exclusively, so it runs alone and waits for in-flight parallel calls.",
+     "role": "shared vs exclusive lock"
+    },
+    {
+     "fqn": "Codex.Tools.Router.parallel-gate",
+     "quote": "Exclusive by default: apply_patch, update_plan, request_user_input and anything that does not opt in.",
+     "role": "which tools run alone"
+    },
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "4",
+     "quote": "Await all in-flight tool futures in call order and record their outputs.",
+     "role": "ordered collection"
+    },
+    {
+     "fqn": "Codex.Core.Turn.preempt-on-input",
+     "quote": "With `response_process_mode = \"after_complete_response\"`, tool calls are only dispatched after the response completes, and not at all if the user steered meanwhile.",
+     "role": "non-streaming mode"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.responses-request",
+     "quote": "For models with `use_responses_lite`, tools instead travel inside an `additional_tools` input item and parallel tool calls are disabled.",
+     "role": "model-specific exception"
+    }
+   ]
+  },
+  {
+   "id": "resume-after-restart",
+   "problem": {
+    "name": "A session must survive a process restart",
+    "statement": "After the harness exits or crashes, a conversation must be reloadable so the model continues with exactly the history it saw before."
+   },
+   "answer": "Every item a live thread produces is queued to the rollout recorder's background writer. A flush waits until queued lines are committed, and a failed write reopens the file and retries once before reporting an error. On resume, a thread still registered in the process gets its live handle back (warm resume); otherwise the rollout is loaded and a new thread is started from it (cold resume). The rebuild starts from the newest compaction checkpoint that carries a replacement history, ignores older items, and replays the response items after it, applying legacy rollback markers. It restores the newest surviving turn context and world-state snapshot as the baseline. For a managed daemon, the next managed start consumes the saved thread snapshot and resumes those threads in the background through the normal cold resume path.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "quote": "Restore the newest surviving turn context as the reference baseline and the newest world-state snapshot, so the next turn sends only context diffs",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Core.Context.prompt-assembly",
+     "quote": "Save the new snapshot as the baseline in history and in the rollout (`WorldState` / `TurnContext` items), so a resume diffs against what the model actually saw.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.AppServer.Daemon.thread-recovery",
+     "quote": "The next managed start consumes the snapshot before serving requests and resumes those threads in the background through the normal cold resume path, so a restart or update does not silently drop work the user's apps were watching.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.history-is-replayable",
+     "quote": "Everything the model has seen is recorded to the rollout before or as it is used"
+    },
+    {
+     "fqn": "Codex.Persistence.rollout-is-canonical",
+     "quote": "A thread's rollout files are the authoritative record of its history."
+    },
+    {
+     "fqn": "Codex.Core.Compaction.compaction-is-a-checkpoint",
+     "quote": "resume reproduces it from the `Compacted` rollout item without re-running compaction."
+    },
+    {
+     "fqn": "Codex.Persistence.Rollout.one-writer-per-thread",
+     "quote": "At most one process appends to a thread's rollout at a time."
+    },
+    {
+     "fqn": "Codex.Persistence.append-only-history",
+     "quote": "Persisted history is only appended to."
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how items still queued in the background writer are recovered if the process crashes before they are flushed."
+   ],
+   "aliases": [
+    "session persistence",
+    "crash recovery",
+    "conversation resume",
+    "transcript replay"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Persistence.Rollout.record",
+     "step": "2",
+     "quote": "Queue it to the recorder's background writer task.",
+     "role": "items persisted as they happen"
+    },
+    {
+     "fqn": "Codex.Persistence.Rollout.record",
+     "step": "5",
+     "quote": "`flush` waits until queued lines are committed; a failed write reopens the file and retries once before reporting an error.",
+     "role": "durable commit"
+    },
+    {
+     "fqn": "Codex.Core.ThreadManager.resume-thread",
+     "step": "1",
+     "quote": "If the id is registered, return the live handle (warm resume).",
+     "role": "warm path"
+    },
+    {
+     "fqn": "Codex.Core.ThreadManager.resume-thread",
+     "step": "2",
+     "quote": "Otherwise load the rollout and start a thread with `InitialHistory::Resumed`",
+     "role": "cold path from file"
+    },
+    {
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "1",
+     "quote": "Find the newest `Compacted` item that carries a replacement history; replay starts from it, older items are ignored.",
+     "role": "start at checkpoint"
+    },
+    {
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "2",
+     "quote": "Replay response items after it, applying legacy rollback markers.",
+     "role": "replay model-visible items"
+    },
+    {
+     "fqn": "Codex.Core.Session.reconstruct-history",
+     "step": "3",
+     "quote": "Restore the newest surviving turn context as the reference baseline and the newest world-state snapshot",
+     "role": "restore context baseline"
+    },
+    {
+     "fqn": "Codex.AppServer.Daemon.thread-recovery",
+     "step": "2",
+     "quote": "The next managed start consumes the snapshot before serving requests and resumes those threads in the background through the normal cold resume path",
+     "role": "daemon restart recovery"
+    }
+   ]
+  },
+  {
+   "id": "branch-and-rewind",
+   "problem": {
+    "name": "Branching or rewinding a conversation",
+    "statement": "Users want to retry from an earlier message or explore an alternative path without corrupting or losing the original conversation."
+   },
+   "answer": "Rewinding and \"edit an earlier message and retry\" are done as forks: a new thread starts from the source's history cut before the chosen user message and records which thread it was forked from. If the chosen message is out of range while the source is mid-turn, the cut drops only the unfinished turn, and a kept prefix that ends inside an unfinished turn is closed with a turn-aborted event and an interruption marker. For paginated threads a fork references the source's prefix and starts its own file at the next ordinal, while a legacy fork copies the items. Separately, an unloaded paginated thread can be reverted to an earlier turn by creating a new immutable rollout file for the same thread id, leaving the old files untouched. In the TUI, Enter on an earlier prompt in backtrack sends this revert and reopens the prompt for editing, but revert is refused mid-turn. There is no live rollback operation any more; new rewinds are forks.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.ThreadManager.fork-snapshot",
+     "quote": "If n is out of range and the source is mid-turn, cut before the active turn's opening message so the unfinished turn is dropped; if at a boundary, copy everything.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Core.ThreadManager.rollback",
+     "quote": "Rollouts may still contain legacy `ThreadRolledBack{num_turns}` markers; replay honours them by dropping the newest N user turns (and the contextual messages just above each cut).",
+     "marker": "legacy",
+     "form": "superseded"
+    },
+    {
+     "fqn": "Codex.Persistence.ThreadStore.fork",
+     "quote": "A paginated fork references the source prefix through history_base and starts its own file at the next ordinal; a legacy fork copies the items.",
+     "marker": "legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.ThreadManager.fork-never-shares-state",
+     "quote": "A fork is a new thread with a new id and its own rollout; nothing the fork does is visible to the source thread."
+    },
+    {
+     "fqn": "Codex.Persistence.append-only-history",
+     "quote": "Rollback, revert, fork and compaction are recorded by adding records or creating new files, never by rewriting earlier lines."
+    },
+    {
+     "fqn": "Codex.Persistence.ThreadStore.delete-respects-references",
+     "quote": "A thread whose rollout is the history base of another paginated thread cannot be deleted"
+    },
+    {
+     "fqn": "Codex.Persistence.append-only",
+     "quote": "Rewinding or forking a thread writes a new record; it does not rewrite the old one."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "fork conversation",
+    "edit and retry",
+    "undo turns",
+    "conversation branching"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.ThreadManager.fork-snapshot",
+     "quote": "Cut before the 0-based nth user message. If n is out of range and the source is mid-turn, cut before the active turn's opening message so the unfinished turn is dropped; if at a boundary, copy everything. This is also how \"edit an earlier message and retry\" is done.",
+     "role": "where the fork cuts history"
+    },
+    {
+     "fqn": "Codex.Core.ThreadManager.fork-thread",
+     "step": "3",
+     "quote": "Start a new thread with `InitialHistory::Forked` and record `forked_from_thread_id`.",
+     "role": "fork becomes a new linked thread"
+    },
+    {
+     "fqn": "Codex.Persistence.Rollout.fork-prefix",
+     "step": "3",
+     "quote": "If the kept prefix ends inside an unfinished turn, close it with a turn-aborted event and a model-visible interruption marker.",
+     "role": "closes a cut mid-turn"
+    },
+    {
+     "fqn": "Codex.Persistence.ThreadStore.fork",
+     "step": "2",
+     "quote": "A paginated fork references the source prefix through history_base and starts its own file at the next ordinal; a legacy fork copies the items.",
+     "role": "how fork storage is laid out"
+    },
+    {
+     "fqn": "Codex.Persistence.ThreadStore.revert",
+     "step": "1",
+     "quote": "Create a new immutable rollout file for the same thread id with a new rollout id, whose history_base references the retained prefix of the old file; old files are untouched.",
+     "role": "revert writes a new file"
+    },
+    {
+     "fqn": "Codex.Tui.AppLoop.backtrack",
+     "step": "2",
+     "quote": "Enter on a prompt sends `thread/revert` to cut the thread before that turn and reopens the prompt in the composer for editing.",
+     "role": "user-facing edit and retry"
+    },
+    {
+     "fqn": "Codex.Tui.AppLoop.backtrack",
+     "step": "3",
+     "quote": "Revert is refused mid-turn.",
+     "role": "no revert while running"
+    },
+    {
+     "fqn": "Codex.Core.ThreadManager.rollback",
+     "quote": "There is no live rollback operation any more. ... New rewinds are forks with `TruncateBeforeNthUserMessage`.",
+     "role": "rewinds are forks"
+    }
+   ]
+  },
+  {
+   "id": "model-stream-failure",
+   "problem": {
+    "name": "A model request fails mid-stream",
+    "statement": "Model calls time out, get rate-limited or drop mid-response, and the harness must decide what to retry, when, and how without duplicating or losing partial output."
+   },
+   "answer": "When a model stream fails, the error is classified: usage-limit, quota, context-window, invalid-prompt, content-policy and similar errors are never retried; server-overload and 429-retry-limit errors are retried only if the server gave a delay; stream errors, idle timeouts, 5xx, connection failures, rate-limit errors with a parsed delay and content-filter errors are retried with backoff. Silence on an open stream for the idle timeout, or a stream that ends without a completed event, counts as a retryable error. Each retry waits until the server's deadline or a backoff of 200 ms doubling with 10 percent jitter, up to the provider's stream retry limit (default 5), honouring server retry-after advice; once retries are used up the error is surfaced, and a final 429 message gives a time to try again when the server gave a delay. On the WebSocket transport, an error that requires HTTP or exhausted retries switches the session to HTTP for a 5-minute cooldown (or longer if the server advises), warns the user, resets the retry count and retries. Separately, the initial HTTP request is retried at the transport level on 5xx and connection errors but not on 429. A context-window-exceeded error marks the window full and ends the turn, and a usage-limit error updates the rate-limit snapshot and ends the turn.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "quote": "Context-window-exceeded marks the window full and ends the turn with an error, so the next turn's pre-turn check compacts first.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Models.ModelClient.retry-respects-server-advice",
+     "quote": "When the server supplies retry advice (Retry-After or an overload deadline), the client never retries earlier than that deadline, even when it switches transport."
+    },
+    {
+     "fqn": "Codex.Core.Turn.no-output-loss-on-retry",
+     "quote": "A transient stream failure is retried with backoff; items already recorded from a partial response are not duplicated or lost."
+    },
+    {
+     "fqn": "Codex.Models.respectful-retries",
+     "quote": "Transient failures are retried, never sooner than the provider asks and never for errors that cannot succeed, such as an exhausted usage limit or an over-long prompt."
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how items already recorded from a partial response are kept from being duplicated or lost when the request is retried."
+   ],
+   "aliases": [
+    "retries with backoff",
+    "stream reconnect",
+    "rate limit handling",
+    "transport fallback"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "1",
+     "quote": "Never retried: usage limit reached, quota or spend limit exceeded, context window exceeded, invalid request or prompt, content policy, model not found, refresh-token failure, interrupted, response incomplete. Server-directed only: server overloaded and 429-retry-limit (retried only if the server gave a delay). Backoff: stream errors, idle timeouts, 5xx, connection failures, rate-limit errors with a parsed delay, content filter.",
+     "role": "classifies what to retry"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.stream-idle-timeout",
+     "quote": "Silence on an open stream for this long is a retryable \"idle timeout waiting for SSE\" error.",
+     "role": "detects a stalled stream"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.response-event",
+     "quote": "A stream that ends without `response.completed` is an error (\"stream closed before response.completed\") and is retried.",
+     "role": "detects a dropped stream"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "5",
+     "quote": "sleep until the server deadline or backoff of 200 ms doubling with 10 percent jitter, then retry.",
+     "role": "when to retry"
+    },
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "retry up to the provider's `stream_max_retries` (default 5), honouring server retry-after advice. Context-window-exceeded marks the window full and ends the turn with an error, so the next turn's pre-turn check compacts first. Usage-limit errors update the rate-limit snapshot and end the turn.",
+     "role": "turn-level retry limit and terminal errors"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "6",
+     "quote": "Else surface the error; a final 429 message includes \"Try again at <UTC time>\" when the server gave a delay.",
+     "role": "giving up"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "4",
+     "quote": "If the error requires HTTP (WebSocket message too large) or retries are exhausted on WebSocket, switch the session to HTTP for a 5-minute cooldown (or longer if server advice says so), warn the user \"Falling back from WebSockets to HTTPS transport\", reset the retry count and retry.",
+     "role": "transport fallback"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.request-max-retries",
+     "quote": "Transport-level retries of the initial HTTP request on 5xx and connection errors (not 429), with 200 ms base exponential backoff and 10 percent jitter.",
+     "role": "connection-level retries"
+    }
+   ]
+  },
+  {
+   "id": "credential-expiry",
+   "problem": {
+    "name": "Credentials expire or change during a session",
+    "statement": "Access tokens expire, are refreshed by another process, or belong to an account that just changed, and requests must recover without mixing up accounts."
+   },
+   "answer": "Before using a ChatGPT login, Codex refreshes the access token when it expires within 5 minutes or the last refresh is more than 8 days old, and persists the new tokens under a cross-process file lock. Expired, reused or invalidated refresh tokens and invalid_grant errors are permanent failures that require logging in again; other refresh failures are transient. On a 401 from a model request, a provider that owns its auth (Bedrock, command or gateway auth) is asked to recover once; otherwise Codex steps through recovery one step per 401, resending after each success: first re-reading storage, accepted only if it is still the same account (another process may have refreshed already), then refreshing from the OAuth authority, while host-supplied tokens have a single step (ask the host to refresh), API keys have none, and when no steps remain the 401 is surfaced. Whenever the auth owner changes, cached WebSocket connections, continuation state and the turn-state token are discarded. For remote-control connections to the app-server, queued requests made under the previous owner are rejected, enrolled connections are invalidated and enrollment is re-resolved for the new account.",
+   "reasons": [
+    {
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "quote": "Cached WebSocket connections, continuation state and the turn-state token are discarded whenever the auth owner changes, so a request never continues a response made under another account.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Auth.tokens-never-cross-accounts",
+     "quote": "Refreshed or reloaded tokens are persisted only if the stored login is still the same account and login (`login_owner_id`); a refresh racing a logout or a different login never overwrites it."
+    },
+    {
+     "fqn": "Codex.AppServer.stale-auth-cannot-act",
+     "quote": "Work queued by a connection established under one signed-in account is rejected once the account owner changes."
+    },
+    {
+     "fqn": "Codex.Auth.no-cross-account-overwrite",
+     "quote": "Refreshing one login's tokens never overwrites a different account's stored credentials."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "token refresh",
+    "401 recovery",
+    "login session expiry",
+    "account switching"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Auth.proactive-refresh",
+     "quote": "Before using `chatgpt` auth. ... If the access token's JWT `exp` is within 5 minutes, or `last_refresh` is more than 8 days old, refresh. ... Persist the new tokens under a cross-process file lock",
+     "role": "refresh before expiry"
+    },
+    {
+     "fqn": "Codex.Auth.proactive-refresh",
+     "step": "4",
+     "quote": "`refresh_token_expired`, `refresh_token_reused`, `refresh_token_invalidated` or `invalid_grant` are permanent: the user must log in again. Other failures are transient.",
+     "role": "permanent versus transient failures"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "step": "1",
+     "quote": "If the provider owns its auth (Bedrock, command or gateway auth), ask it to recover once.",
+     "role": "provider-owned auth recovery"
+    },
+    {
+     "fqn": "Codex.Auth.unauthorized-recovery",
+     "quote": "API keys have no steps. ... Reload: re-read storage, accepted only if it is still the same account; another process may have refreshed already. ... Refresh the token from the OAuth authority. For host-supplied tokens there is a single step: ask the host to refresh.",
+     "role": "401 recovery steps"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.unauthorized-recovery",
+     "quote": "Otherwise step through [Codex.Auth.unauthorized-recovery], one step per 401, resending after each successful step. ... When no steps remain, surface the 401. Cached WebSocket connections, continuation state and the turn-state token are discarded whenever the auth owner changes",
+     "role": "drives recovery and drops per-account state"
+    },
+    {
+     "fqn": "Codex.AppServer.Transport.connection-auth",
+     "quote": "For remote-control connections, the auth owner generation captured when the connection was established. When the signed-in owner changes, the connection is no longer current and its queued RPCs are rejected even before the close is delivered",
+     "role": "stale connections cannot act"
+    },
+    {
+     "fqn": "Codex.AppServer.RemoteControl.relay-loop",
+     "step": "6",
+     "quote": "When the account owner changes, enrolled connections are invalidated (see [Codex.AppServer.Transport.connection-auth]) and enrollment is re-resolved for the new account.",
+     "role": "remote control follows the new account"
+    }
+   ]
+  },
+  {
+   "id": "multiple-providers",
+   "problem": {
+    "name": "Supporting many model providers through one interface",
+    "statement": "Users want to use different hosted or local model providers, each with its own endpoint, credentials and capabilities, without a separate client for each."
+   },
+   "answer": "Codex speaks exactly one wire protocol, the OpenAI Responses API, and providers differ only in base URL, credentials, headers and capability flags. At session start it begins from a built-in provider table, merges the user's provider tables from config, and picks the configured provider, or the configured local provider with --oss. It then builds a runtime provider with a base URL, headers, a retry policy and an auth provider that adds per-request headers or signs requests. A provider entry gives an OpenAI-compatible base URL to which the responses and models paths are appended, has at most one credential source, and sets capability flags such as WebSocket support, which is off by default. For the built-in OpenAI provider the base URL depends on the auth mode (ChatGPT-family logins go to the ChatGPT Codex backend, an API key to api.openai.com), Bedrock requests are SigV4-signed, and local Ollama and LM Studio are ordinary Responses providers on localhost. Requests to any provider other than built-in OpenAI have OpenAI-internal metadata stripped from the request copy, leaving history unchanged.",
+   "reasons": [
+    {
+     "fqn": "Codex.Models",
+     "quote": "Providers differ only in base URL, credentials, headers and capability flags, so \"supporting a provider\" means describing it as a Responses-compatible endpoint, not writing a new client.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Models.one-protocol",
+     "quote": "All providers, including local ones, are reached through the Responses API."
+    },
+    {
+     "fqn": "Codex.Models.Providers.built-ins-are-not-replaceable",
+     "quote": "A `model_providers.<id>` table whose id collides with a built-in does not replace it."
+    },
+    {
+     "fqn": "Codex.Models.Providers.one-credential-source",
+     "quote": "A provider has at most one credential source: `auth` (command) cannot be combined with `env_key`, `experimental_bearer_token` or `requires_openai_auth`, and `aws` cannot be combined with the others."
+    },
+    {
+     "fqn": "Codex.Models.leak-first-party-data-to-third-parties",
+     "quote": "Requests to a provider that is not built-in OpenAI must not carry OpenAI-internal metadata"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "provider abstraction",
+    "local models",
+    "model backend switching",
+    "LLM gateway"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Models",
+     "quote": "Codex speaks exactly one wire protocol, the OpenAI Responses API ... Providers differ only in base URL, credentials, headers and capability flags",
+     "role": "one protocol for all providers"
+    },
+    {
+     "fqn": "Codex.Models.Providers.resolve-provider",
+     "quote": "Start from the built-in table, with `openai_base_url` applied. ... Merge the `model_providers` table from config ... Pick the entry named by [Codex.Models.model-provider]; with `--oss` pick [Codex.Models.oss-provider].",
+     "role": "chooses the provider"
+    },
+    {
+     "fqn": "Codex.Models.Providers.resolve-provider",
+     "step": "4",
+     "quote": "Build the runtime provider: base URL (auth-mode dependent for `openai`), headers (static, env-derived, residency), retry policy, and an auth provider that yields per-request headers or signs requests.",
+     "role": "builds the runtime provider"
+    },
+    {
+     "fqn": "Codex.Models.Providers.provider-definition",
+     "quote": "OpenAI-compatible base; `/responses` and `/models` are appended. ... Enables the WebSocket transport. Default false.",
+     "role": "what a provider entry describes"
+    },
+    {
+     "fqn": "Codex.Models.Providers.one-credential-source",
+     "quote": "A provider has at most one credential source",
+     "role": "credential rule"
+    },
+    {
+     "fqn": "Codex.Models.Providers.built-in-providers",
+     "quote": "Base URL depends on the auth mode: ... an API key goes to `https://api.openai.com/v1` ... Requests are SigV4-signed by crate `codex-aws-auth`",
+     "role": "built-in provider specifics"
+    },
+    {
+     "fqn": "Codex.Models.LocalModels",
+     "quote": "Both are ordinary Responses providers pointed at localhost",
+     "role": "local models use the same path"
+    },
+    {
+     "fqn": "Codex.Models.leak-first-party-data-to-third-parties",
+     "quote": "Requests to a provider that is not built-in OpenAI must not carry OpenAI-internal metadata: ... are stripped from the request copy (history is unchanged).",
+     "role": "third-party request filtering"
+    }
+   ]
+  },
+  {
+   "id": "prompt-cache-stability",
+   "problem": {
+    "name": "Keeping repeated requests cheap and cacheable",
+    "statement": "Each step resends the whole conversation, so the prompt must stay byte-stable at its start and changes must be appended rather than rewritten, or caching and incremental sending break."
+   },
+   "answer": "Every request follows a fixed layout order that a rebuild must reproduce. Before each step, the context layer builds a world state of typed sections. When there is no baseline (a new thread, after compaction, or after a rollback trimmed a mixed bundle), every section is rendered in full. Otherwise each section is compared with the last snapshot the model saw, only the changed fragments are appended as a new message at the end of history, and the new snapshot is saved as the baseline in history and in the rollout. Before each prompt, a tool call with no output gets a synthetic aborted output with a deterministic id, and by default every request carries a prompt cache key derived from the session (sub-agents reuse the parent thread's key). On the WebSocket transport only, a request is sent as a delta carrying the previous response id and just the new input items, but only when it passes the continuation-safety check; otherwise the full request is sent.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Context.stable-prefix",
+     "quote": "The start of the request (instructions, tools, initial context) stays byte-identical from step to step and turn to turn unless a setting actually changed, so the provider's prompt cache keeps hitting.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Core.Context.prompt-assembly",
+     "quote": "Save the new snapshot as the baseline in history and in the rollout (`WorldState` / `TurnContext` items), so a resume diffs against what the model actually saw.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.responses-request",
+     "quote": "Defaults to a key derived from the session (sub-agents reuse the parent thread's), so every request of a conversation hits the same prompt cache.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.responses-request",
+     "quote": "The base instructions are not sent in an `instructions` field; they are prepended as a developer-role message with a content-derived id, so caching and continuation treat them like any other prefix item.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Models.stateless-requests",
+     "quote": "Server-side state is an optimization only: the WebSocket transport may send a delta against `previous_response_id`, but any mismatch falls back to a full request, so correctness never depends on the server remembering a response.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Context.stable-prefix",
+     "quote": "Changes are sent as appended diff messages, never by rewriting earlier items."
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.continuation-is-provably-safe",
+     "quote": "A WebSocket request is sent as a delta only when every non-input field is identical to the previous request"
+    },
+    {
+     "fqn": "Codex.Models.stateless-requests",
+     "quote": "Every request carries the full conversation (`store: false`)."
+    },
+    {
+     "fqn": "Codex.Core.tool-calls-are-answered",
+     "quote": "Every tool call in model history has a matching output before the history is sent again"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "prompt caching",
+    "stable prompt prefix",
+    "context diffs",
+    "incremental requests"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Context.prompt-layout",
+     "quote": "This is the order a rebuild must reproduce for prompt caching to work.",
+     "role": "fixed request layout"
+    },
+    {
+     "fqn": "Codex.Core.Context.prompt-assembly",
+     "step": "2",
+     "quote": "If the window has no baseline (new thread, after compaction, or after a rollback trimmed a mixed bundle), render every section in full",
+     "role": "full render only without baseline"
+    },
+    {
+     "fqn": "Codex.Core.Context.prompt-assembly",
+     "step": "3",
+     "quote": "append only the changed fragments as a new message at the end of history",
+     "role": "changes appended as diffs"
+    },
+    {
+     "fqn": "Codex.Core.Context.prompt-assembly",
+     "step": "4",
+     "quote": "Save the new snapshot as the baseline in history and in the rollout",
+     "role": "baseline persisted"
+    },
+    {
+     "fqn": "Codex.Core.Context.ContextManager.normalize",
+     "step": "1",
+     "quote": "a missing one gets a synthetic aborted output with a deterministic id (stable ids keep the prompt cache valid)",
+     "role": "deterministic filler outputs"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.responses-request",
+     "quote": "Defaults to a key derived from the session (sub-agents reuse the parent thread's), so every request of a conversation hits the same prompt cache.",
+     "role": "shared cache key"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.websocket-stream",
+     "step": "2",
+     "quote": "if the previous response completed with an id and the request passes [Codex.Models.ModelClient.continuation-is-provably-safe], send `response.create` with `previous_response_id` and only the new input items; otherwise send the full request",
+     "role": "incremental WebSocket sending"
+    }
+   ]
+  },
+  {
+   "id": "project-instructions",
+   "problem": {
+    "name": "Giving the agent project-specific standing instructions",
+    "statement": "Each codebase has conventions the agent should follow, and they need to be discovered and loaded into context within a budget."
+   },
+   "answer": "The context layer builds the instruction text from AGENTS.md files once per turn environment. It starts with global user instructions from the Codex home: an override file if one is present, otherwise AGENTS.md. It then finds the project root by walking up from the working directory to a root marker (by default .git). In each directory from the root down to the working directory, it takes the first existing override file, AGENTS.md or configured fallback file, and joins them root-first. Loading stops when the byte budget is used up (0 disables project docs), with a warning that names the budget. The result goes into one user-role message together with the environment context, and when it changes the model is told the new instructions replace all earlier ones. Configured developer instructions are placed separately in the developer bundle, and AGENTS.md files are not read for an untrusted project.",
+   "reasons": [],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Context.project-docs-respect-trust",
+     "quote": "AGENTS.md files are not read for an untrusted project, and are read through the turn environment's sandbox when it lacks full read access."
+    },
+    {
+     "fqn": "Codex.Core.Context.untrusted-instructions-ignored",
+     "quote": "AGENTS.md from a project the User has not trusted is not loaded."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "repository instruction files",
+    "project rules",
+    "custom system prompt",
+    "per-directory guidance"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Context.load-agents-md",
+     "step": "1",
+     "quote": "Global user instructions from `$CODEX_HOME`: `AGENTS.override.md` if present, else `AGENTS.md`.",
+     "role": "global user layer"
+    },
+    {
+     "fqn": "Codex.Core.Context.load-agents-md",
+     "step": "3",
+     "quote": "find the project root by walking up from the cwd until a `project_root_markers` entry is found (default `.git`; ... take the first existing file of `AGENTS.override.md`, `AGENTS.md`, then `project_doc_fallback_filenames`, and concatenate them root-first",
+     "role": "per-directory discovery"
+    },
+    {
+     "fqn": "Codex.Core.Context.load-agents-md",
+     "step": "4",
+     "quote": "Stop when `project_doc_max_bytes` is used up, with a warning naming the budget.",
+     "role": "budget enforcement"
+    },
+    {
+     "fqn": "Codex.Core.Context.project-doc-max-bytes",
+     "quote": "Byte budget for all AGENTS.md content; 0 disables project docs.",
+     "role": "budget setting"
+    },
+    {
+     "fqn": "Codex.Core.Context.prompt-layout",
+     "quote": "One user-role message with the AGENTS.md instructions and the `<environment_context>`",
+     "role": "where it lands in the prompt"
+    },
+    {
+     "fqn": "Codex.Core.Context.load-agents-md",
+     "quote": "These AGENTS.md instructions replace all previously provided AGENTS.md instructions.",
+     "role": "update notice"
+    },
+    {
+     "fqn": "Codex.Core.Context.developer-instructions",
+     "quote": "Extra developer-role text placed in the developer bundle.",
+     "role": "configured extra instructions"
+    },
+    {
+     "fqn": "Codex.Core.Context.project-docs-respect-trust",
+     "quote": "AGENTS.md files are not read for an untrusted project",
+     "role": "trust gate"
+    }
+   ]
+  },
+  {
+   "id": "sub-agent-delegation",
+   "problem": {
+    "name": "Delegating work to sub-agents",
+    "statement": "The agent wants to split work across helper agents, which raises questions of permissions, fan-out limits, and how results get back to the parent."
+   },
+   "answer": "Before a spawn, V1 checks nesting depth against the maximum depth and the number of open spawned threads against a per-root-session cap, while V2 and V3 check that the task path is free. In V2 and V3, a child turn must also acquire one of the tree's running slots (the per-session limit minus one) before it starts. The child's config is built from the parent's effective config plus the spawning step's approval policy, sandbox, cwd and other settings, and then the role layer is applied. When a child's status becomes final, a completion notice is addressed to the parent: V1 delivers it as an inter-agent message, V2 puts it in the parent's mailbox, and V3 skips successful completions because workers report themselves. The parent sees the notice at its next sampling boundary or when its wait returns, and a notice for an idle parent is kept until consumed. V1's wait blocks until a named agent reaches a final status or the timeout passes; V2's wait returns only a summary of who has updates, and the content arrives as messages in history.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "quote": "V2 places it in the parent's mailbox; V3 skips successful completions because workers report through `send_message` themselves.",
+     "marker": "because"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Core.MultiAgent",
+     "quote": "V3 is V2 with workers that report their own results (no automatic completion message, `stop_agent` instead of `interrupt_agent`, no `followup_task`).",
+     "marker": "instead of",
+     "form": "chosen_over"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.version-selection",
+     "quote": "Else V1 when the deprecated `multi_agent` feature (default on) is enabled, otherwise disabled.",
+     "marker": "deprecated",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.MultiAgent.child-never-exceeds-parent-authority",
+     "quote": "A child's approval policy, sandbox, cwd and permission profile are copied from the spawning turn and may only be narrowed (permission profiles are intersected)."
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.bounded-fanout",
+     "quote": "The number of concurrently open (V1) or running (V2/V3) children per root is capped, and V1 nesting depth is capped"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.results-reach-the-parent",
+     "quote": "When a child's turn reaches a final status the parent learns of it without polling, even if the parent is idle or the child was unloaded."
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.recursive-internal-agents",
+     "quote": "Internal helper agents (memory consolidation, guardian reviewers, review delegates) must not themselves get collaboration tools."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "multi-agent orchestration",
+    "spawning child agents",
+    "agent fan-out",
+    "worker agents"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.MultiAgent.spawn",
+     "step": "1",
+     "quote": "V1 checks depth (parent depth + 1 against max-depth) and open-thread count in the shared registry; V2/V3 check that the task path is free.",
+     "role": "spawn-time capacity check"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.max-threads",
+     "quote": "V1 cap on open spawned threads per root session; 0 is rejected.",
+     "role": "V1 fan-out cap"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.execution-slot",
+     "step": "1",
+     "quote": "Before a child turn starts it must acquire one of the tree's running slots (max_concurrent_threads_per_session minus one).",
+     "role": "V2/V3 running-slot limit"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.spawn",
+     "step": "3",
+     "quote": "Build the child config from the parent's effective config plus the spawning step's model, reasoning settings, approval policy, approvals reviewer, sandbox, cwd, environments and plugin choices; then apply the role layer",
+     "role": "inherited permissions"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "1",
+     "quote": "When a child's status becomes final, the controller formats a completion notice",
+     "role": "result notice created"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "2",
+     "quote": "V1 delivers it into the parent as an inter-agent message; V2 places it in the parent's mailbox; V3 skips successful completions because workers report through `send_message` themselves.",
+     "role": "per-version delivery"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.completion",
+     "step": "3",
+     "quote": "The parent sees it at its next sampling boundary, or `wait_agent` returns. A notice for an idle parent is kept until consumed.",
+     "role": "parent receives result"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.wait",
+     "quote": "V1 `wait_agent` takes agent ids and blocks until any reaches a final status or the timeout passes ... it returns only a summary of who has updates, never the content, which arrives as messages in history.",
+     "role": "explicit waiting"
+    }
+   ]
+  },
+  {
+   "id": "third-party-tools",
+   "problem": {
+    "name": "Third parties extend the tool set",
+    "statement": "External servers contribute tools at runtime, so their names must not collide with or override built-ins, they may fail to start or change, and their calls still need safety checks."
+   },
+   "answer": "MCP server tools are published under namespaced names whose flat form is mcp__<server>__<tool>. A name that is too long or collides with another is truncated and given a hash suffix of the raw identity. An MCP, dynamic or extension tool cannot replace a built-in: a duplicate name is skipped and recorded as a collision. A server marked required that fails to initialize makes `codex exec` exit with an error; other startup failures are reported as status events and skipped. When the tool list changes (a reload request, a change in effective plugins, or a server's list-changed notification), the catalog is rebuilt, later turns see the new tool set, and the current turn keeps its snapshot. Each call gets an approval decision based on the configured approval mode and the tool's hints (a missing hint counts as true), and when approval is needed the request goes through the approval system, which may route it to the automatic reviewer.",
+   "reasons": [],
+   "alternatives": [
+    {
+     "fqn": "Codex.Tools.external-tool-shadows-builtin",
+     "quote": "Names `exec_command` and `shell_command` are reserved, and a duplicate name is skipped (and recorded as a collision) rather than overriding the first registration.",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.external-tool-shadows-builtin",
+     "quote": "An MCP, dynamic or extension tool must not replace a built-in."
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.unique-model-names",
+     "quote": "Every tool name the model sees is unique, matches the characters allowed in Responses API names, and is at most 128 bytes."
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.call-uses-advertising-connection",
+     "quote": "After a refresh that dropped the tool, the call fails with an \"unavailable\" error to the model and is not routed to a newer connection."
+    },
+    {
+     "fqn": "Codex.Extensibility.extensions-go-through-approval",
+     "quote": "A tool added by an extension is approved and sandboxed exactly like a built-in tool."
+    },
+    {
+     "fqn": "Codex.Extensibility.failures-are-isolated",
+     "quote": "Only an MCP server marked `required` can fail the session."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "external tool servers",
+    "tool plugins",
+    "dynamic tool registration",
+    "tool name collisions"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Extensibility.Mcp.tool-naming",
+     "step": "2",
+     "quote": "Form the namespace as `mcp__<server>` and the name as `<tool>`, so the flat form is `mcp__<server>__<tool>`.",
+     "role": "namespaced names"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.tool-naming",
+     "step": "3",
+     "quote": "If the result is too long or collides with another name, truncate it and append a 12-hex-character SHA-1 of the raw identity.",
+     "role": "collision resolution"
+    },
+    {
+     "fqn": "Codex.Tools.external-tool-shadows-builtin",
+     "quote": "a duplicate name is skipped (and recorded as a collision) rather than overriding the first registration",
+     "role": "built-ins protected"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.required-servers-fail-loudly",
+     "quote": "A `required` server that fails to initialize makes `codex exec` exit with an error ... Other failures are reported as `mcpServer/startupStatus/updated` events and skipped.",
+     "role": "startup failure handling"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.refresh",
+     "quote": "Triggered by `config/mcpServer/reload`, by a change in effective plugins, or by a server's `tools/list_changed` notification.",
+     "role": "change triggers"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.refresh",
+     "step": "3",
+     "quote": "Later turns see the new tool set. The current turn keeps its snapshot.",
+     "role": "change takes effect next turn"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.tool-call",
+     "step": "2",
+     "quote": "`prompt` always asks, `writes` asks unless the tool has read_only_hint, and `auto` asks unless the tool is read-only, or is neither destructive nor open-world. A missing hint counts as true.",
+     "role": "approval need decided"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.tool-call",
+     "step": "3",
+     "quote": "Otherwise send the request through [Codex.Safety.Approvals], which may route it to [Codex.Safety.Guardian].",
+     "role": "shared approval path"
+    }
+   ]
+  },
+  {
+   "id": "extension-packaging",
+   "problem": {
+    "name": "Distributing and installing bundles of extensions",
+    "statement": "Users want to install packages that add several kinds of capability at once, from marketplaces, without running tampered or mutable code."
+   },
+   "answer": "A plugin is a package from a marketplace that can bundle skills, MCP servers, app connector declarations and hooks. When a thread loads it, each plugin's manifest adds those pieces to the thread, and a plugin that fails to load is logged and skipped. Installing a plugin first resolves its marketplace entry and checks the install policy. It then validates the manifest, moves the bundle atomically into a versioned cache directory, and notifies open threads so they refresh their MCP servers, skills and hooks. A plugin always runs from that versioned cache copy, never from the marketplace source, and an upgrade adds a new version directory. A remote archive whose release has signing metadata is checked against the Plugin Service's signing keys before any file is extracted, but a release without signing metadata keeps the older unverified behaviour; Git operations for marketplaces or plugins never use a git binary or credential helper found on the workspace PATH.",
+   "reasons": [
+    {
+     "fqn": "Codex.Extensibility.Plugins",
+     "quote": "The package format accepts Claude Code and Cursor plugin layouts, so existing plugins can be installed.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Extensibility.Plugins.installed-copy-is-immutable",
+     "quote": "A plugin runs from its versioned cache copy, never from the marketplace source."
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.verify-before-extract",
+     "quote": "Malformed signing metadata fails the download."
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.workspace-git-helpers",
+     "quote": "Codex resolves a trusted git executable first."
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.runs-from-installed-copy",
+     "quote": "A plugin runs from its installed, versioned copy, and a hosted archive's signature is checked before it is unpacked."
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how plugins from local, Git or npm sources, or releases without signing metadata, are checked for tampering."
+   ],
+   "aliases": [
+    "plugin system",
+    "extension marketplace",
+    "package installation",
+    "signed plugins"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Extensibility.Plugins.install",
+     "step": "1",
+     "quote": "Resolve the marketplace entry and check its install policy.",
+     "role": "policy check at install"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.install",
+     "step": "2",
+     "quote": "validate the manifest, and move the bundle atomically into the versioned cache directory",
+     "role": "atomic versioned install"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.install",
+     "step": "3",
+     "quote": "notify open threads, which refresh their MCP servers, skills and hooks",
+     "role": "live threads pick it up"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.load",
+     "step": "2",
+     "quote": "contribute skill roots (skills named `<plugin>:<skill>`), MCP servers (attributed to the plugin and subject to per-plugin requirements), app connector ids and hooks",
+     "role": "several capability kinds per plugin"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.load",
+     "step": "3",
+     "quote": "A plugin that fails to load is logged and skipped.",
+     "role": "failure isolation"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.installed-copy-is-immutable",
+     "quote": "A plugin runs from its versioned cache copy, never from the marketplace source. Upgrades add a new version directory.",
+     "role": "immutable installed copy"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.verify-before-extract",
+     "quote": "A remote archive whose release has signing metadata is checked against the Plugin Service's signing keys before any file is extracted. ... A release without signing metadata keeps the older, unverified behaviour.",
+     "role": "signature check and its limit"
+    },
+    {
+     "fqn": "Codex.Extensibility.Plugins.workspace-git-helpers",
+     "quote": "A Git operation for a marketplace or plugin never runs a `git` binary or credential helper found on the workspace PATH.",
+     "role": "no untrusted git helpers"
+    }
+   ]
+  },
+  {
+   "id": "on-demand-knowhow",
+   "problem": {
+    "name": "Offering lots of reusable know-how without bloating context",
+    "statement": "There may be many reusable instruction sets the agent could use, but putting them all in the prompt would consume the context window."
+   },
+   "answer": "Codex puts only a compact catalog of skill names, descriptions and locations into context. The model reads a skill's SKILL.md only when the user names the skill or the task matches its description. The catalog is rendered with fixed usage rules and is capped at a token budget: 2% of the context window by default and never more than 10,000 tokens. Descriptions are cut before names and locations, and omitted entries are counted. A skill added or edited later in the thread is sent as a delta, and when the user names a skill its SKILL.md is injected directly as a fragment. Otherwise the model reads the file itself: under the legacy layout with its shell tools, and for executor- or cloud-owned skills, or when the host hides host paths, through dedicated skills.list and skills.read tools. A skill applies only to the turn that mentions it.",
+   "reasons": [],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Extensibility.Skills.bounded-catalog",
+     "quote": "The catalog takes at most `skills.max_context_tokens` tokens: 2% of the context window by default, never more than 10,000."
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.per-turn-activation",
+     "quote": "The catalog instructions tell the model not to carry a skill into later turns unless it is mentioned again."
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.catalog-stays-small",
+     "quote": "The catalog takes a bounded share of the context window however many skills are installed."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "skills catalog",
+    "progressive disclosure",
+    "on-demand instructions",
+    "prompt library"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Extensibility.Skills",
+     "quote": "It puts a compact catalog of names, descriptions and locations into context, and the model reads a skill's `SKILL.md` only when the user names the skill or the task matches its description.",
+     "role": "catalog instead of bodies"
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.catalog-injection",
+     "step": "1",
+     "quote": "followed by fixed usage rules (when to trigger, read only what is needed, prefer the skill's scripts, fall back if it can't be applied)",
+     "role": "usage rules with the catalog"
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.bounded-catalog",
+     "quote": "The catalog takes at most `skills.max_context_tokens` tokens: 2% of the context window by default, never more than 10,000. Descriptions are cut before names and locations, and omitted entries are counted.",
+     "role": "catalog budget"
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.catalog-injection",
+     "step": "3",
+     "quote": "A skill that is added or edited later in the thread is sent as a delta.",
+     "role": "incremental updates"
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.explicit-invocation",
+     "step": "2",
+     "quote": "Inject that SKILL.md as a user-role `<skill>` fragment holding `<name>`, `<path>` and the contents",
+     "role": "full body only when named"
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.implicit-invocation",
+     "step": "1",
+     "quote": "Under the legacy layout the model reads the file with its shell tools. For skills owned by an executor or the cloud, or when the host hides host paths, Codex registers `skills.list` and `skills.read` tools in the `skills` namespace instead",
+     "role": "model-driven reads"
+    },
+    {
+     "fqn": "Codex.Extensibility.Skills.per-turn-activation",
+     "quote": "A skill applies only to the turn that mentions it.",
+     "role": "scope of activation"
+    }
+   ]
+  },
+  {
+   "id": "lifecycle-hooks",
+   "problem": {
+    "name": "Running user code at points in the agent lifecycle",
+    "statement": "Users want to observe, block or rewrite agent actions with their own scripts, but unreviewed or slow scripts must not run or hang the session."
+   },
+   "answer": "At discovery a hook is kept only if it is enabled and is managed, built in or trusted. A hook that is neither managed nor built in does not run until its recorded trusted hash equals the hash of its current definition, and changing the command stops it from running. Project hooks are not loaded for untrusted projects, and when the managed-hooks-only requirement is true only hooks from managed sources are discovered. When an event happens, the matching handlers run concurrently with the event JSON on stdin. Exit code 2 blocks, with stderr as the reason; any other exit code is reported and otherwise ignored unless the hook sets onFailure to block. A PreToolUse hook can deny a tool call so the tool does not run, or return updated input together with allow. SessionEnd and Interrupt hooks default to a 1-second timeout, and any configured timeout is clamped to 3 seconds; every other hook defaults to 600 seconds.",
+   "reasons": [
+    {
+     "fqn": "Codex.Extensibility.Hooks.bounded-teardown-hooks",
+     "quote": "SessionEnd and Interrupt hooks default to a 1-second timeout, and any configured timeout is clamped to 3 seconds, so quitting is never held hostage.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks",
+     "quote": "The event names, the JSON stdin/stdout contract, the exit-code-2 convention, the tool-name aliases and `CLAUDE_PLUGIN_ROOT` are deliberately compatible with Claude Code, so existing hook scripts and plugins run unchanged.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Extensibility.Hooks",
+     "quote": "The legacy top-level `notify` argv still runs a program after each turn, passing a JSON summary.",
+     "marker": "legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Extensibility.Hooks.untrusted-hooks-run",
+     "quote": "Changing the command makes it Modified, and it stops running."
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.bounded-teardown-hooks",
+     "quote": "Every other hook defaults to 600 seconds."
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.host-side-execution",
+     "quote": "Hooks run on the Codex host, with the local working directory, even when the turn's tools target a remote environment"
+    },
+    {
+     "fqn": "Codex.Extensibility.run-unreviewed-hook-code",
+     "quote": "Hook commands from user, project or plugin sources do not run until the user has trusted the exact current definition."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "event hooks",
+    "pre/post tool hooks",
+    "lifecycle callbacks",
+    "custom guardrails"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Extensibility.Hooks.discovery",
+     "step": "4",
+     "quote": "keep it only if it is enabled and managed, built in or trusted",
+     "role": "trust filter at discovery"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.untrusted-hooks-run",
+     "quote": "A hook that is not managed and not built in does not run until `hooks.state.<key>.trusted_hash` equals the hash of its current normalized definition. Changing the command makes it Modified, and it stops running.",
+     "role": "hash-based review"
+    },
+    {
+     "fqn": "Codex.Config.Layers.project-trust",
+     "step": "3",
+     "quote": "project hooks and exec-policy rules are not loaded either",
+     "role": "untrusted projects excluded"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.allow-managed-hooks-only",
+     "quote": "When true, only hooks from managed sources are discovered.",
+     "role": "admin lockdown"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.dispatch",
+     "step": "2",
+     "quote": "Run them concurrently, with the event JSON on stdin.",
+     "role": "execution"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.dispatch",
+     "step": "3",
+     "quote": "Exit 2 means block, with stderr as the reason. Any other exit code is an error that is reported and otherwise ignored, unless `onFailure = \"block\"`.",
+     "role": "outcome interpretation"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.effects",
+     "step": "1",
+     "quote": "The tool does not run, ... The hook may also return `updatedInput` together with allow",
+     "role": "block or rewrite tool calls"
+    },
+    {
+     "fqn": "Codex.Extensibility.Hooks.bounded-teardown-hooks",
+     "quote": "SessionEnd and Interrupt hooks default to a 1-second timeout, and any configured timeout is clamped to 3 seconds, so quitting is never held hostage. Every other hook defaults to 600 seconds.",
+     "role": "timeouts"
+    }
+   ]
+  },
+  {
+   "id": "huge-tool-output",
+   "problem": {
+    "name": "Tool output is too large for the context",
+    "statement": "A command or tool can produce far more output than the model can usefully read, which would waste or overflow the context window."
+   },
+   "answer": "Tools that produce large text, such as command execution, MCP calls and resource reads, truncate it in the middle and keep the head and tail. When tool output is recorded into the in-memory history, it is truncated to the turn's truncation policy from the model catalog. That policy defaults to 10000 bytes for unknown models and can be overridden with tool_output_token_limit. Each recorded item is stamped with the step's policy, so replay applies the same budget. For shell commands, each process keeps a head-and-tail buffer capped at 1 MiB, and each response has an output budget of 10000 by default; output not yet returned stays pending for the next write_stdin. MCP results are truncated to the tool's output_token_limit or the turn's default budget. The rollout keeps the full payload, except that MCP tool results and command output above the persisted-output cap are truncated before they are written.",
+   "reasons": [
+    {
+     "fqn": "Codex.Tools.truncate-output",
+     "quote": "When an output item is recorded into history it is stamped with the step's truncation policy, so replay applies the same budget.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Tools.truncate-output",
+     "quote": "Exec output additionally reserves room for its metadata header so the history pass never truncates an already-truncated body twice.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.bounded-output",
+     "quote": "Tool output entering history is bounded by the model's truncation policy"
+    },
+    {
+     "fqn": "Codex.Tools.every-call-gets-an-output",
+     "quote": "Every tool call the model emits gets exactly one output item"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "output truncation",
+    "large command output",
+    "tool result size limit",
+    "head and tail truncation"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Tools.truncate-output",
+     "step": "1",
+     "quote": "Tools that produce large text (exec, MCP, resource reads) truncate in the middle, keeping head and tail",
+     "role": "middle truncation"
+    },
+    {
+     "fqn": "Codex.Core.Context.ContextManager.record",
+     "step": "2",
+     "quote": "Truncate tool outputs to the turn's truncation policy (bytes or tokens from the model catalog, default 10000 bytes for unknown models; `tool_output_token_limit` overrides it).",
+     "role": "history budget"
+    },
+    {
+     "fqn": "Codex.Tools.truncate-output",
+     "step": "2",
+     "quote": "When an output item is recorded into history it is stamped with the step's truncation policy, so replay applies the same budget.",
+     "role": "consistent replay"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.output-buffer",
+     "quote": "Per process, a head-and-tail buffer capped at 1 MiB: the beginning and end are kept and the middle dropped. Output not yet returned to the model is pending for the next write_stdin",
+     "role": "shell buffering"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.exec-command-args",
+     "quote": "Output budget for this response. Default 10000.",
+     "role": "per-response budget"
+    },
+    {
+     "fqn": "Codex.Extensibility.Mcp.tool-call",
+     "step": "5",
+     "quote": "truncated to `output_token_limit` or the turn's default output budget",
+     "role": "MCP result budget"
+    },
+    {
+     "fqn": "Codex.Core.Context.history-entry",
+     "quote": "The in-memory history records the truncated form of tool outputs; the rollout keeps the full payload.",
+     "role": "history vs rollout"
+    },
+    {
+     "fqn": "Codex.Persistence.Rollout.persisted-output-cap",
+     "quote": "MCP tool results and command output larger than this are truncated before they are written.",
+     "role": "rollout cap"
+    }
+   ]
+  },
+  {
+   "id": "safe-file-editing",
+   "problem": {
+    "name": "Letting the model edit files reliably and safely",
+    "statement": "Models produce imprecise edits, so changes must be located robustly, checked before writing, approved, and reported truthfully when they partly fail."
+   },
+   "answer": "The model edits files with Codex's own patch format. Each chunk of a change is found by searching the current file for its context and removed lines, with matching that gets less strict on each try. Before anything is written, the patch is checked against the environment's filesystem: every touched file is read and the resulting contents and diffs are computed. A shell command that invokes apply_patch is caught and handled by the patch tool instead of being run. Patches limited to writable roots are approved automatically when a sandbox is available; other patches ask the user, or are rejected when the policy forbids asking, and even automatically approved writes run under a filesystem sandbox. Hunks are applied in order with no rollback, so if a later hunk fails, the files already changed are still reported, and the model gets back a list of added, modified and deleted files or the error text.",
+   "reasons": [
+    {
+     "fqn": "Codex.Tools.ApplyPatch",
+     "quote": "The format is deliberately not unified diff: it uses no line numbers, only context lines, because models produce context reliably and line numbers badly.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.patch-safety",
+     "quote": "auto-approve; the write still runs sandboxed because a path may be a hard link out of the roots.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.report-partial-application",
+     "quote": "If a later hunk fails, the files already changed are still reported (as the committed delta) in the patch-end event and diff tracking, so the user and model see the true state of disk.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Tools.ApplyPatch",
+     "quote": "Edits files using Codex's own patch format, which locates changes by surrounding context rather than line numbers.",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.ApplyPatch.every-patch-is-assessed",
+     "quote": "Every patch, direct or intercepted from a shell command, gets an approval decision from [Codex.Safety] before any file changes"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.checked-before-written",
+     "quote": "A patch is checked as a whole before any file changes."
+    },
+    {
+     "fqn": "Codex.Tools.Shell.patches-are-not-shell-commands",
+     "quote": "is intercepted and applied through [Codex.Tools.ApplyPatch], with that tool's approval and events, instead of being executed."
+    },
+    {
+     "fqn": "Codex.Safety.write-agent-metadata",
+     "quote": "Commands and patches do not write the protected workspace metadata directories (`.git`, `.agents`, `.codex`, `.aws` at a writable root) unless the profile explicitly reopens them."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "file patching",
+    "code edits",
+    "diff application",
+    "edit tool"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Tools.ApplyPatch.locate-chunk",
+     "quote": "Each update chunk's context and removed lines are searched for in the current file, starting after the previous chunk's match, with decreasing strictness",
+     "role": "locates changes by context"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.apply",
+     "step": "2",
+     "quote": "Verify against the selected environment's filesystem: read every file an update touches and compute the resulting contents and diffs.",
+     "role": "checks before writing"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.exec-command",
+     "step": "2",
+     "quote": "If the command is an apply_patch invocation, hand it to [Codex.Tools.ApplyPatch] and return that result.",
+     "role": "routes shell patches to the patch tool"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.apply",
+     "step": "3",
+     "quote": "Patches confined to writable roots are auto-approved when a sandbox is available; others ask the user, or are rejected outright when the policy forbids asking.",
+     "role": "approval decision"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.patch-safety",
+     "step": "2",
+     "quote": "auto-approve; the write still runs sandboxed because a path may be a hard link out of the roots.",
+     "role": "sandboxes auto-approved writes"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.apply",
+     "step": "5",
+     "quote": "Each attempt writes through the environment's filesystem API under a filesystem sandbox context (no subprocess)",
+     "role": "sandboxed write"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.report-partial-application",
+     "quote": "Hunks are applied in order without rollback. If a later hunk fails, the files already changed are still reported",
+     "role": "truthful partial report"
+    },
+    {
+     "fqn": "Codex.Tools.ApplyPatch.apply",
+     "step": "7",
+     "quote": "`A path`, `M path`, `D path` lines; or the error text",
+     "role": "result returned to model"
+    }
+   ]
+  },
+  {
+   "id": "long-running-processes",
+   "problem": {
+    "name": "Commands that run long or need interaction",
+    "statement": "Some commands run for minutes, serve indefinitely or expect input, so the agent needs to start them, come back to them later and talk to them without blocking the turn."
+   },
+   "answer": "A command started with the exec command tool collects output until the process exits or the yield time passes. If the process is still running at that point, it becomes a background terminal, an exit watcher emits the end event whenever it finishes, and the model gets a session id. Processes use plain pipes by default; they get a PTY only when the model asks for one and the unified_exec_tty feature is on. Background terminals survive across turns until they exit and their output is drained, the session shuts down, or the user cleans them up. Output not yet returned waits for the next write_stdin. With write_stdin the model polls by sending empty input, or writes bytes: only a PTY session has a writable stdin, and a pipe session accepts just a lone Ctrl-C. When review applies (strict auto-review, policy drift or agent-granted permissions), non-empty input is reviewed, and input over 8000 bytes is rejected; on the remote path, the exec-server keeps buffered output that is polled after a sequence cursor with a long-poll.",
+   "reasons": [],
+   "alternatives": [
+    {
+     "fqn": "Codex.Tools.Shell.write-stdin",
+     "quote": "If input is non-empty and review applies (strict auto-review, policy drift, or agent-granted permissions), review it; input over 8000 bytes is rejected rather than partly reviewed.",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.Shell.sandbox-fixed-at-launch",
+     "quote": "A running process keeps the sandbox it was launched with."
+    },
+    {
+     "fqn": "Codex.Tools.Shell.approved-then-sandboxed",
+     "quote": "Every command, including each retry, goes through [Codex.Tools.Orchestrator] with an approval requirement computed by [Codex.Safety.ExecPolicy]"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer.processes-die-with-session",
+     "quote": "If the session is not resumed within the retention window after its connection drops, its processes are terminated."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "background processes",
+    "interactive terminal",
+    "long-running commands",
+    "stdin to processes"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Tools.Shell.exec-command",
+     "step": "5",
+     "quote": "Collect output until the process exits or yield_time_ms passes.",
+     "role": "bounded wait on start"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.exec-command",
+     "step": "6",
+     "quote": "If it is still running, register it as a [Codex.Tools.Shell.background-terminal], hand it to an exit watcher that emits the end event whenever it finishes, and return the session id.",
+     "role": "hands off to background"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.exec-command-args",
+     "quote": "true allocates a PTY (needs feature `unified_exec_tty`); default plain pipes.",
+     "role": "PTY versus pipes"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.background-terminal",
+     "quote": "Survives across turns until it exits and its output is drained, the session shuts down, or the user cleans background terminals.",
+     "role": "lifetime of background process"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.output-buffer",
+     "quote": "Output not yet returned to the model is pending for the next write_stdin",
+     "role": "keeps unread output"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.write-stdin-args",
+     "quote": "Bytes to write; empty means poll. Only a PTY session has a writable stdin; a pipe session accepts just a lone Ctrl-C (U+0003), which interrupts the process",
+     "role": "polling and input"
+    },
+    {
+     "fqn": "Codex.Tools.Shell.write-stdin",
+     "step": "2",
+     "quote": "If input is non-empty and review applies (strict auto-review, policy drift, or agent-granted permissions), review it; input over 8000 bytes is rejected rather than partly reviewed.",
+     "role": "reviews input"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer.wire-messages",
+     "quote": "Poll buffered output after a `afterSeq` cursor with `maxBytes` and a `waitMs` long-poll.",
+     "role": "remote output polling"
+    }
+   ]
+  },
+  {
+   "id": "code-calling-tools",
+   "problem": {
+    "name": "Letting the model write code that calls tools",
+    "statement": "Chaining many small tool calls one model step at a time is slow and floods context, but letting the model script tool calls risks bypassing safety checks."
+   },
+   "answer": "Code mode is chosen by the model catalog's tool mode; failing that, the code_mode_only and code_mode features select it (code_mode is under development and off), and otherwise tools stay direct. In code mode the model gets an exec tool whose input is raw JavaScript, which runs as an async module in a fresh isolate. Each tool call in the script calls back into Core, which dispatches it through the normal tool router and returns the result. A script still running when the yield time passes keeps running, and the wait tool returns only the output produced since the last yield, or the final result. Output is truncated to a token budget (10000 by default). Nested calls go through the same dispatch as direct calls, with hooks, approval, sandbox and events, and the script itself has no Node, filesystem, network or console access.",
+   "reasons": [],
+   "alternatives": [
+    {
+     "fqn": "Codex.Tools.CodeMode",
+     "quote": "An alternative tool surface in which the model writes JavaScript that calls tools, instead of calling them one at a time.",
+     "marker": "instead of",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Tools.CodeMode.nested-calls-are-ordinary-calls",
+     "quote": "Code mode adds no new authority."
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.script-has-no-ambient-access",
+     "quote": "the only way it affects the world is through the nested tools."
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.scripts-gain-authority",
+     "quote": "A script can only act through ordinary tool calls, with the same checks as if the model had made them."
+    },
+    {
+     "fqn": "Codex.model-grants-itself-authority",
+     "quote": "Nothing the model produces, including tool calls, sub-agents, scripts or text that tools read back, gives the agent more permission than the User and policy have granted."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "programmatic tool calling",
+    "scripted tool use",
+    "code execution sandbox",
+    "tool orchestration in code"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Tools.CodeMode",
+     "quote": "the model catalog's `tool_mode` wins; otherwise features `code_mode_only` (code mode only) and `code_mode` (under development, off) pick CodeModeOnly or CodeMode, else Direct.",
+     "role": "when code mode is on"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode",
+     "quote": "The model gets a freeform `exec` tool whose input is raw JavaScript, run as an async module in a fresh V8 isolate",
+     "role": "script tool and isolation"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.exec",
+     "step": "4",
+     "quote": "Each `await tools.X(args)` in the script calls back into Core, which dispatches it through [Codex.Tools.Router] and returns the result",
+     "role": "nested calls via router"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.exec",
+     "step": "5",
+     "quote": "A yielded cell keeps running in the host.",
+     "role": "long scripts yield"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.wait",
+     "step": "2",
+     "quote": "Return only output produced since the last yield, or the final result, which closes the cell.",
+     "role": "resuming a script"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.exec-output",
+     "quote": "Truncated to `max_output_tokens` (default 10000)",
+     "role": "bounds context use"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.nested-calls-are-ordinary-calls",
+     "quote": "A tool called from a script goes through the same [Codex.Tools.Router.dispatch] as a direct call (hooks, approval, sandbox, events), tagged with source CodeMode and the cell id.",
+     "role": "same safety checks"
+    },
+    {
+     "fqn": "Codex.Tools.CodeMode.script-has-no-ambient-access",
+     "quote": "The script itself has no Node, filesystem, network or console",
+     "role": "no side channel"
+    }
+   ]
+  },
+  {
+   "id": "code-review-mode",
+   "problem": {
+    "name": "Reviewing code changes with an unbiased reviewer",
+    "statement": "Reviewing a change in the same conversation that produced it biases the result, so review needs its own isolated, restricted run with structured findings."
+   },
+   "answer": "A review targets uncommitted changes, a base branch, a commit, or custom instructions. It runs as a turn of the parent thread: any active turn is aborted, an entered-review-mode item is emitted, and the reviewer is spawned as a one-shot sub-agent thread with no initial history. The reviewer runs with approval policy never and with web search, goals and multi-agent tools disabled, whatever the parent allows. Its base instructions tell it to flag only discrete, actionable bugs introduced by the change, with priority tags and an overall correctness verdict. The reviewer's events are forwarded to the parent, except its assistant messages, which are held back. When it completes, its last message is parsed as JSON, falling back to the text between braces or to the raw text as the explanation; the parent's history then gets a user message with the explanation and formatted findings on success, or an interrupted template on interruption.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Review",
+     "quote": "Only the result is written back into the parent's history, so the reviewer is not biased by the conversation that produced the change and the parent can act on the findings afterwards.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Core.Review.review-always-exits",
+     "quote": "Every review ends with an `ExitedReviewMode` item, with the findings on success and without them on interruption, so the UI always leaves review mode.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Review.reviewer-cannot-escalate",
+     "quote": "it can only read the workspace and run commands within the parent's sandbox."
+    },
+    {
+     "fqn": "Codex.Core.Review.review-always-exits",
+     "quote": "Every review ends with an `ExitedReviewMode` item, with the findings on success and without them on interruption"
+    },
+    {
+     "fqn": "Codex.Core.MultiAgent.recursive-internal-agents",
+     "quote": "Internal helper agents (memory consolidation, guardian reviewers, review delegates) must not themselves get collaboration tools."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "code review agent",
+    "diff review",
+    "review findings",
+    "separate reviewer"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Review.review-target",
+     "quote": "uncommitted_changes | base_branch(branch) | commit(sha, title) | custom(instructions)",
+     "role": "what can be reviewed"
+    },
+    {
+     "fqn": "Codex.Core.Review.review",
+     "step": "3",
+     "quote": "Abort any active turn (reason `Replaced`) and emit an `EnteredReviewMode` item with the target and hint.",
+     "role": "enters review mode"
+    },
+    {
+     "fqn": "Codex.Core.Review.review",
+     "step": "4",
+     "quote": "It spawns the reviewer as a one-shot sub-agent thread (session source `SubAgent(Review)`, no initial history)",
+     "role": "isolated reviewer thread"
+    },
+    {
+     "fqn": "Codex.Core.Review.reviewer-cannot-escalate",
+     "quote": "The reviewer runs with approval policy `never` and with web search, goals and multi-agent tools disabled, whatever the parent allows",
+     "role": "restricts reviewer"
+    },
+    {
+     "fqn": "Codex.Core.Review.review-rubric",
+     "quote": "The reviewer's base instructions (templates/review/rubric.md): flag only discrete, actionable bugs introduced by the change that the author would fix; ... priority tags P0 to P3; an overall correctness verdict",
+     "role": "structured findings rubric"
+    },
+    {
+     "fqn": "Codex.Core.Review.review",
+     "step": "5",
+     "quote": "Forward the reviewer's events to the parent's EQ (command executions, reasoning, token counts) except its assistant messages, which are held back.",
+     "role": "keeps reviewer text out"
+    },
+    {
+     "fqn": "Codex.Core.Review.review",
+     "step": "6",
+     "quote": "parse its last message: as JSON; else the first `{` to the last `}` as JSON; else wrap the raw text as `overall_explanation`.",
+     "role": "parses findings"
+    },
+    {
+     "fqn": "Codex.Core.Review.exit-review",
+     "step": "1",
+     "quote": "on success an `<user_action>` block saying the user ran a review, with the explanation and formatted findings; on interruption the interrupted template.",
+     "role": "writes result to parent"
+    }
+   ]
+  },
+  {
+   "id": "observability",
+   "problem": {
+    "name": "Observing what the agent did without leaking content",
+    "statement": "Operators and developers need logs, traces, metrics and diagnostics about agent runs, but prompts and code must not leave the machine without consent."
+   },
+   "answer": "Codex has three independent OpenTelemetry exporters for logs, traces and metrics. By default metrics go to OpenAI's Statsig and follow the analytics setting. Prompt text, agent responses and Guardian rationales are exported only after a separate opt-in for each, and only to an explicitly configured collector. Product analytics are on by default for the CLI, TUI and `codex exec`, and off for a bare app-server unless its launcher passes a flag; they are sent only when signed in with ChatGPT, and under API-key auth only plugin-attributed events are sent. For feedback, the most recent 4 MiB of diagnostic logs are kept in an in-memory ring buffer, and when the user files a report they choose whether to attach logs. Local logs are written to a dedicated SQLite logs database, and an opt-in rollout trace writes raw events and payloads to disk when an environment variable is set.",
+   "reasons": [
+    {
+     "fqn": "Codex.Observability.LocalLogs",
+     "quote": "The old append-only `codex-tui.log` is deleted at startup because it grew without bound.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Observability.RolloutTrace",
+     "quote": "Design rule: observe first, interpret later, so the hot path does no graph building.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Observability.content-off-by-default",
+     "quote": "Without the opt-in the `codex.user_prompt` event carries a redaction marker instead of the text (its length and counts are still logged).",
+     "marker": "instead of",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Observability.content-off-by-default",
+     "quote": "User prompts, agent responses and Guardian rationales are exported only after a dedicated opt-in each"
+    },
+    {
+     "fqn": "Codex.Observability.analytics-opt-out-honored",
+     "quote": "`analytics.enabled = false` stops both the built-in Statsig metrics exporter and the analytics event queue."
+    },
+    {
+     "fqn": "Codex.Observability.repo-configures-telemetry",
+     "quote": "A repository's `.codex/config.toml` cannot set any `otel` key"
+    },
+    {
+     "fqn": "Codex.Observability.feedback-without-consent",
+     "quote": "Logs, rollouts or diagnostics leave the machine through feedback only after the user submits a report and chooses to include them."
+    },
+    {
+     "fqn": "Codex.Observability.telemetry-never-blocks",
+     "quote": "Export is best effort: failures are logged and dropped"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "telemetry",
+    "tracing",
+    "analytics opt-out",
+    "debug logs"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Observability.Otel",
+     "quote": "Three independent exporters, each one of `none`, `statsig`, `otlp-http` (binary or JSON, optional TLS client certs), `otlp-grpc`, or `gateway`",
+     "role": "separate log, trace and metric exporters"
+    },
+    {
+     "fqn": "Codex.Observability.Otel.metrics-exporter",
+     "quote": "The default `statsig` sends OTLP/HTTP JSON metrics to OpenAI's Statsig and follows [Codex.Observability.analytics-enabled]",
+     "role": "default metrics destination tied to analytics switch"
+    },
+    {
+     "fqn": "Codex.Observability.content-off-by-default",
+     "quote": "exported only after a dedicated opt-in each (`otel.log_user_prompt`, `otel.log_agent_responses`, `otel.log_guardian_assessments`, all default false) and only to an explicitly configured OTLP destination",
+     "role": "content needs per-kind opt-in"
+    },
+    {
+     "fqn": "Codex.Observability.analytics-enabled",
+     "quote": "on for the CLI, TUI and `codex exec`; off for a bare `codex app-server` unless its launcher (e.g. the IDE extension) passes `--analytics-default-enabled`",
+     "role": "analytics default per entry point"
+    },
+    {
+     "fqn": "Codex.Observability.Analytics",
+     "quote": "Sent only when signed in with ChatGPT; under API-key auth only plugin-attributed events are sent, and with neither nothing is.",
+     "role": "analytics gated by auth mode"
+    },
+    {
+     "fqn": "Codex.Observability.Feedback",
+     "quote": "keeps the most recent 4 MiB of diagnostic logs in an in-memory ring buffer ... The user chooses whether to attach logs",
+     "role": "feedback buffer and consent to attach"
+    },
+    {
+     "fqn": "Codex.Observability.LocalLogs",
+     "quote": "`tracing` events (filtered by `RUST_LOG`) are written in batches to a dedicated `logs` SQLite database",
+     "role": "local-only logs"
+    },
+    {
+     "fqn": "Codex.Observability.RolloutTrace",
+     "quote": "Opt-in, local-only debugging: when `CODEX_ROLLOUT_TRACE_ROOT` is set, the runtime writes ordered raw events and payloads",
+     "role": "detailed local trace on demand"
+    }
+   ]
+  },
+  {
+   "id": "token-and-quota-accounting",
+   "problem": {
+    "name": "Tracking token use and rate limits",
+    "statement": "The harness must know how much context is used and how much usage quota remains, to drive compaction, show users their limits and avoid exhausting quotas."
+   },
+   "answer": "Codex estimates how much context is in use from the last response's reported total, plus estimates for reasoning items not counted in it and for items recorded since that response, and this estimate drives every compaction threshold. When a response completes, the turn records usage, emits a token-count event and applies rate-limit snapshots, and the token info keeps a cumulative total for the thread. Rate-limit snapshots are parsed from response headers for a primary and a secondary window, or from a WebSocket event, and forwarded to clients for the status display; a separate backend client fetches usage and plan state shown in the UI. Usage-limit errors update the snapshot and end the turn, and usage-limit, quota and context-window-exceeded errors are never retried; a context-window-exceeded error marks the window full so the next turn compacts first. The background memory pipeline reads the account's rate-limit snapshot and skips its work if any window has less than a configured minimum percentage left.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "quote": "Context-window-exceeded marks the window full and ends the turn with an error, so the next turn's pre-turn check compacts first.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Memories.respect-quota",
+     "quote": "Memory generation must not consume the user's rate limit below a floor."
+    },
+    {
+     "fqn": "Codex.Models.respectful-retries",
+     "quote": "Transient failures are retried, never sooner than the provider asks and never for errors that cannot succeed, such as an exhausted usage limit or an over-long prompt."
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how the main agent loop avoids exhausting the user's usage quota before the provider reports a usage-limit error."
+   ],
+   "aliases": [
+    "token counting",
+    "usage tracking",
+    "rate limit status",
+    "quota management"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Context.ContextManager.estimate-usage",
+     "quote": "Total context tokens = the last response's reported total, plus estimated tokens for reasoning items not counted in it, plus an estimate for items recorded since that response ... This drives every compaction threshold",
+     "role": "context usage estimate driving compaction"
+    },
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "3",
+     "quote": "`Completed`: record usage, emit `TokenCount`, apply rate-limit snapshots",
+     "role": "usage recorded per response"
+    },
+    {
+     "fqn": "Codex.Core.Context.token-info",
+     "quote": "Cumulative across the thread.",
+     "role": "thread-wide token total"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.rate-limit-snapshot",
+     "quote": "Usage windows parsed from response headers (`x-codex-primary-used-percent` and siblings for a primary and secondary window) or a `codex.rate_limits` WebSocket event; forwarded to clients for the status display.",
+     "role": "quota windows shown to users"
+    },
+    {
+     "fqn": "Codex.Cloud.BackendClient",
+     "quote": "Endpoints cover usage and plan state shown in the UI (rate-limit windows and reset credits, token, task and thread usage, turn costs, plan limit history)",
+     "role": "fetches usage and plan state"
+    },
+    {
+     "fqn": "Codex.Core.Turn.sample",
+     "step": "5",
+     "quote": "Usage-limit errors update the rate-limit snapshot and end the turn.",
+     "role": "usage-limit error handling"
+    },
+    {
+     "fqn": "Codex.Models.ModelClient.retry-decision",
+     "step": "1",
+     "quote": "Never retried: usage limit reached, quota or spend limit exceeded, context window exceeded",
+     "role": "no retries on exhausted quota"
+    },
+    {
+     "fqn": "Codex.Core.Memories.startup",
+     "step": "4",
+     "quote": "Read the account's rate-limit snapshot; skip if any window has less than min-rate-limit-remaining-percent left.",
+     "role": "background work respects quota floor"
+    }
+   ]
+  },
+  {
+   "id": "org-policy-enforcement",
+   "problem": {
+    "name": "Organization policy must override user settings",
+    "statement": "An administrator needs to constrain settings such as sandbox, approvals and allowed servers so that no user, project or runtime change can loosen them."
+   },
+   "answer": "Administrator requirements come only from places a normal user cannot write: system files, MDM and the cloud bundle. They can restrict a value to an allowed set, such as approval policies, reviewers, sandbox modes and permission profiles, and when several sources are composed the highest-priority source wins a scalar. When configuration breaks a requirement, an exact requirement overwrites the configured value, an allowed-set field falls back to the first allowed value, and MCP servers not on the allowlist are dropped. Every later change, including a user choosing a sandbox mode at run time, goes through the same constraint check, and feature flags pinned by requirements cannot be flipped for the life of the session. Managed command rules may only prompt or forbid, never allow. A requirement that cannot be parsed, or a cloud bundle an eligible account cannot obtain, is a startup error.",
+   "reasons": [
+    {
+     "fqn": "Codex.Safety.ExecPolicy.policy-sources",
+     "quote": "`allow` is refused because merging uses the strictest result and an allow would read as a loosening.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.Config.Requirements.constrained-value",
+     "quote": "Every later `set`, including user actions at run time such as choosing a sandbox mode in the TUI, goes through `can_set`, so the constraint lives as long as the value, not just at load time.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Config.Features.pinning",
+     "quote": "Every later mutation (toggle in the UI, runtime refresh) goes through the same check, so a pinned flag cannot be flipped for the life of the session.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Config.Layers.layer-precedence",
+     "quote": "Note that the two legacy managed sources sit above session flags, which is how old `managed_config.toml` deployments kept enforcing values before requirements existed.",
+     "marker": "legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Config.user-overrides-admin",
+     "quote": "No user, project, profile or `-c` value can widen what a requirement allows."
+    },
+    {
+     "fqn": "Codex.Safety.managed-policy-is-a-floor",
+     "quote": "users and the model can tighten them but never loosen them."
+    },
+    {
+     "fqn": "Codex.Extensibility.managed-policy-wins",
+     "quote": "When an administrator's requirements disable or restrict a server, hook, plugin or app, user configuration cannot turn it back on."
+    },
+    {
+     "fqn": "Codex.admin-policy-bypassed",
+     "quote": "Nothing a User, a repository or the model does relaxes a requirement an Administrator has set."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "managed configuration",
+    "enterprise policy",
+    "admin constraints",
+    "config precedence"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Config.Requirements.only-admin-sources",
+     "quote": "Requirements come only from places a normal user cannot write: system files, MDM and the cloud bundle.",
+     "role": "where policy may come from"
+    },
+    {
+     "fqn": "Codex.Config.Requirements.requirement-kinds",
+     "quote": "`allowed_approval_policies`, `allowed_approvals_reviewers`, `allowed_sandbox_modes`, `allowed_permission_profiles`",
+     "role": "allowed-set constraints"
+    },
+    {
+     "fqn": "Codex.Config.Requirements.compose-requirements",
+     "step": "2",
+     "quote": "Merge ordinary fields low to high with the same TOML merge as config, so the highest-priority source wins a scalar.",
+     "role": "combining admin sources"
+    },
+    {
+     "fqn": "Codex.Config.Requirements.violations-fall-back",
+     "quote": "Exact fields: the requirement value overwrites the configured one; ... and use the first allowed value. ... MCP servers not on the allowlist are dropped",
+     "role": "forbidden values replaced or dropped"
+    },
+    {
+     "fqn": "Codex.Config.Requirements.constrained-value",
+     "quote": "Every later `set`, including user actions at run time such as choosing a sandbox mode in the TUI, goes through `can_set`",
+     "role": "runtime changes rechecked"
+    },
+    {
+     "fqn": "Codex.Config.Features.pinning",
+     "step": "3",
+     "quote": "Every later mutation (toggle in the UI, runtime refresh) goes through the same check, so a pinned flag cannot be flipped for the life of the session.",
+     "role": "pinned feature flags"
+    },
+    {
+     "fqn": "Codex.Safety.ExecPolicy.policy-sources",
+     "quote": "whose decision must be `prompt`, `prompt-user` or `forbidden`: `allow` is refused",
+     "role": "managed rules only tighten"
+    },
+    {
+     "fqn": "Codex.Config.Requirements.fail-closed-on-bad-policy",
+     "quote": "A requirement that cannot be parsed, or a cloud bundle an eligible account cannot obtain, is a startup error, not a silent no-op.",
+     "role": "broken policy fails closed"
+    }
+   ]
+  },
+  {
+   "id": "untrusted-repository",
+   "problem": {
+    "name": "An untrusted repository tries to configure the agent",
+    "statement": "Files inside a checked-out repository could redirect credentials, change providers or run commands if the harness loaded them as configuration."
+   },
+   "answer": "Whether a project is trusted is recorded in the user's (or managed) config, keyed by the project's path, and is written when the user answers the TUI trust prompt. When config loads, Codex looks up the project directory (then the git checkout root) in that store using only the non-project layers. A trusted project's config layers load normally, but keys such as the OpenAI and ChatGPT base URLs, the model provider and provider table, the notify command, profiles and telemetry settings are stripped with a warning. A trusted project may configure its own sandbox, but cannot bind host credentials to a network interception profile. For an untrusted or unknown project, the project layers are disabled with a reason telling the user which key to set, its hooks, command rules and AGENTS.md files are not loaded, and the default sandbox stays read-only until the project has a trust decision.",
+   "reasons": [
+    {
+     "fqn": "Codex.Config.Layers.project-trust",
+     "quote": "Look up the project directory (then the git checkout root) in [Codex.Config.Layers.trust-store] using the non-project layers, so a repository cannot vouch for itself.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Config.Layers",
+     "quote": "Layers that are disabled (an untrusted project) stay in the stack with a `disabled_reason` so UIs can show them, but contribute nothing.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Config.Layers.repo-cannot-redirect-credentials",
+     "quote": "Config that comes from repository contents must not choose where the user's credentials are sent or which local commands run."
+    },
+    {
+     "fqn": "Codex.Config.repository-redirects-secrets",
+     "quote": "an untrusted project's config is not loaded at all."
+    },
+    {
+     "fqn": "Codex.Observability.repo-configures-telemetry",
+     "quote": "A repository's `.codex/config.toml` cannot set any `otel` key"
+    },
+    {
+     "fqn": "Codex.Core.Context.project-docs-respect-trust",
+     "quote": "AGENTS.md files are not read for an untrusted project"
+    },
+    {
+     "fqn": "Codex.Cli.dotenv-sets-codex-vars",
+     "quote": "`$CODEX_HOME/.env` must not create or change any variable whose name starts with `CODEX_` (case-insensitive)"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "project trust",
+    "malicious repo config",
+    "workspace trust prompt",
+    "config injection"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Config.Layers.trust-store",
+     "quote": "in user (or managed) config, keyed by normalized absolute path. Written by [Codex.Config.Edits] when the user answers the TUI trust prompt.",
+     "role": "where trust decisions live"
+    },
+    {
+     "fqn": "Codex.Config.Layers.project-trust",
+     "step": "1",
+     "quote": "Look up the project directory (then the git checkout root) in [Codex.Config.Layers.trust-store] using the non-project layers",
+     "role": "trust lookup outside the repo"
+    },
+    {
+     "fqn": "Codex.Config.Layers.project-trust",
+     "step": "2",
+     "quote": "Trusted: project layers load normally.",
+     "role": "trusted path"
+    },
+    {
+     "fqn": "Codex.Config.Layers.project-denylist",
+     "quote": "Keys stripped from project layers with a warning: `openai_base_url`, `chatgpt_base_url`, `model_provider`, `model_providers`, `notify`, `profile`, `profiles`, `otel`",
+     "role": "dangerous keys removed even when trusted"
+    },
+    {
+     "fqn": "Codex.Config.Layers.project-denylist",
+     "quote": "A trusted project may still configure its own sandbox, but cannot bind host credentials to a network MITM permission profile or change the inheritance of one.",
+     "role": "limits on trusted project sandbox config"
+    },
+    {
+     "fqn": "Codex.Config.Layers.project-trust",
+     "step": "3",
+     "quote": "Untrusted or unknown: project layers load with a `disabled_reason` that tells the user which key to set; project hooks and exec-policy rules are not loaded either.",
+     "role": "untrusted path disables project config"
+    },
+    {
+     "fqn": "Codex.Core.Context.project-docs-respect-trust",
+     "quote": "AGENTS.md files are not read for an untrusted project",
+     "role": "project instructions skipped"
+    },
+    {
+     "fqn": "Codex.Safety.Permissions.sandbox-mode",
+     "quote": "read-only; workspace-write when the active project has a trust decision (trusted or untrusted).",
+     "role": "no write access before trust decision"
+    }
+   ]
+  },
+  {
+   "id": "unanswered-human-question",
+   "problem": {
+    "name": "A question to the human never gets answered",
+    "statement": "When the agent waits on an approval or a question, the client may disconnect, several clients may answer, or the turn may move on, and the agent must not hang forever."
+   },
+   "answer": "The app-server sends each approval or question to every client subscribed to the thread. Human-checkpoint requests are the exception: they go only to clients that declared they can present them, and when no such client exists the command is rejected. The first response wins and becomes the engine's decision, and the other clients are told the request was resolved. A client that resumes the thread later is replayed the requests that are still pending. When the turn ends or changes state, outstanding requests are cancelled with an error, and on disconnect, overload or shutdown they are likewise cancelled rather than left pending; an interrupt also clears the turn's pending approvals. The terminal UI replies exactly once to every request, and it sends a rejection when the thread is not shown, its backend is gone or the request is stale.",
+   "reasons": [
+    {
+     "fqn": "Codex.AppServer.Transport.ingress-backpressure",
+     "quote": "Responses and notifications from the client wait for space instead, because dropping them would strand a pending server request.",
+     "marker": "because"
+    },
+    {
+     "fqn": "Codex.AppServer.Protocol.Notifications.request-events",
+     "quote": "`serverRequest/resolved` tells every recipient that a server request was answered or withdrawn, so other clients can dismiss its prompt.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.AppServer.approvals-never-hang",
+     "quote": "on disconnect, turn transition, overload or shutdown it is cancelled with an error rather than left pending.",
+     "marker": "rather than",
+     "form": "chosen_over"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.AppServer.approvals-never-hang",
+     "quote": "A server-initiated request (approval, user input, dynamic tool call) is always eventually answered, resolved, or failed back into Core"
+    },
+    {
+     "fqn": "Codex.Tui.every-request-answered",
+     "quote": "Every server request (approval, elicitation, user-input question) receives exactly one reply"
+    },
+    {
+     "fqn": "Codex.Core.Session.loop-never-blocks-on-a-turn",
+     "quote": "Handling a submission never waits for a turn to finish, so `Interrupt` and approval answers are always serviced while a turn is running."
+    },
+    {
+     "fqn": "Codex.AppServer.ordered-thread-events",
+     "quote": "a server request's `serverRequest/resolved` is ordered among them"
+    }
+   ],
+   "not_explained": [
+    "The sysdef does not say how long a request waits when connected clients never answer it; no deadline for a human answer is given."
+   ],
+   "aliases": [
+    "pending approval timeout",
+    "approval routing",
+    "multi-client prompts",
+    "stuck waiting for user"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "1",
+     "quote": "The request is sent to every connection subscribed to the thread (human-approval requests only to connections that declared requiredHumanApproval; with none, the command is rejected).",
+     "role": "fan-out to all subscribed clients"
+    },
+    {
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "2",
+     "quote": "The first response wins; it is converted to a Core decision",
+     "role": "first answer decides"
+    },
+    {
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "3",
+     "quote": "The other recipients receive `serverRequest/resolved`.",
+     "role": "other clients told it is settled"
+    },
+    {
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "4",
+     "quote": "A connection that resumes the thread later is replayed the still pending requests",
+     "role": "reconnecting client sees pending prompts"
+    },
+    {
+     "fqn": "Codex.AppServer.Processor.server-request-routing",
+     "step": "5",
+     "quote": "When the turn ends or changes state, outstanding requests are cancelled with an internal error whose data.reason marks a turn transition.",
+     "role": "turn change withdraws requests"
+    },
+    {
+     "fqn": "Codex.AppServer.approvals-never-hang",
+     "quote": "on disconnect, turn transition, overload or shutdown it is cancelled with an error rather than left pending.",
+     "role": "covers disconnect and shutdown"
+    },
+    {
+     "fqn": "Codex.Core.Session.interrupt",
+     "step": "5",
+     "quote": "Clear the turn's pending approvals and undelivered steers",
+     "role": "interrupt drops pending approvals"
+    },
+    {
+     "fqn": "Codex.Tui.every-request-answered",
+     "quote": "receives exactly one reply: the user's decision, or a rejection when the thread is not shown, its backend is gone or the request is stale.",
+     "role": "client side always replies"
+    }
+   ]
+  },
+  {
+   "id": "headless-runs",
+   "problem": {
+    "name": "Running the agent unattended in scripts and CI",
+    "statement": "Without a human present the agent must never wait for approval, and its output and exit status must be machine-readable and honest."
+   },
+   "answer": "In a headless run, approval, permission and user-input requests from the server are rejected at once as not supported in exec mode. The engine treats that as a denial, so the turn continues without the action, and MCP elicitations are answered Cancel. A cloud thread that becomes blocked on approval or user input aborts the run with a message to continue in an interactive client. A warning is printed to stderr up front when the effective settings would ask a human. In default mode stdout carries only the final agent message; with the JSON option stdout is valid JSON lines, one event per line, forming a stable, simplified projection of the server's notifications. The run is marked failed when a turn error will not be retried or the turn completes as failed or interrupted, and the exit status is then 1; it is 0 only for a completed turn.",
+   "reasons": [
+    {
+     "fqn": "Codex.Exec.clean-output",
+     "quote": "Standard output carries only the final answer, or only valid JSON lines when JSON output was asked for, so it can be piped.",
+     "marker": "so"
+    },
+    {
+     "fqn": "Codex.Exec",
+     "quote": "It is also the process that [Codex.Sdk]'s TypeScript SDK drives, so the `--json` stream is a public contract.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Exec.prompt-for-approval",
+     "quote": "Exec never waits on a human."
+    },
+    {
+     "fqn": "Codex.Exec.stdout-is-clean",
+     "quote": "Everything else (progress, warnings, the config summary) goes to stderr."
+    },
+    {
+     "fqn": "Codex.Exec.nonzero-on-failure",
+     "quote": "0 only on a completed turn"
+    },
+    {
+     "fqn": "Codex.Exec.run-outside-repo-silently",
+     "quote": "Exec refuses to start outside a git repository unless `--skip-git-repo-check` or `--dangerously-bypass-approvals-and-sandbox` is given."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "non-interactive mode",
+    "CI agent run",
+    "JSON event output",
+    "exit codes"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Exec.server-requests",
+     "step": "1",
+     "quote": "The engine treats that as a denial, so the turn continues without the action.",
+     "role": "approvals refused immediately"
+    },
+    {
+     "fqn": "Codex.Exec.server-requests",
+     "step": "2",
+     "quote": "`mcpServer/elicitation/request` is answered Cancel.",
+     "role": "elicitations cancelled"
+    },
+    {
+     "fqn": "Codex.Exec.server-requests",
+     "step": "3",
+     "quote": "A Cloud thread that becomes blocked on approval or user input aborts exec with a message to continue in an interactive client.",
+     "role": "cloud case aborts"
+    },
+    {
+     "fqn": "Codex.Exec.prompt-for-approval",
+     "quote": "a stderr warning is printed up front when the effective settings would ask a human (approval policy not `never` and reviewer `user`)",
+     "role": "upfront warning"
+    },
+    {
+     "fqn": "Codex.Exec.stdout-is-clean",
+     "quote": "In default mode stdout carries only the final agent message. With `--json` stdout is valid JSONL, one event per line.",
+     "role": "clean stdout"
+    },
+    {
+     "fqn": "Codex.Exec.jsonl-event",
+     "quote": "A stable, simplified projection of app-server notifications",
+     "role": "machine-readable event stream"
+    },
+    {
+     "fqn": "Codex.Exec.run-turn",
+     "step": "5",
+     "quote": "Mark failure if an `error` notification for this turn has `will_retry = false`, or `turn/completed` has status failed or interrupted.",
+     "role": "detects failure"
+    },
+    {
+     "fqn": "Codex.Exec.nonzero-on-failure",
+     "quote": "Exit status is 1 when the turn failed, was interrupted, an error notification arrived that will not be retried, or the output was cut off by an interrupt; 0 only on a completed turn.",
+     "role": "honest exit code"
+    }
+   ]
+  },
+  {
+   "id": "cross-session-memory",
+   "problem": {
+    "name": "Remembering lessons across conversations",
+    "statement": "Each new conversation starts from scratch unless useful knowledge from past sessions is distilled and fed back, without slowing work or storing secrets."
+   },
+   "answer": "When the memories feature is on, a pipeline starts for a root thread; it skips ephemeral and sub-agent sessions, and it does no work when any rate-limit window has less than a configured floor left. A first phase picks a few recent, idle past conversations from interactive sources and extracts memories from them, redacting secrets before each extraction is stored. A second phase can be held by only one worker at a time. It consolidates the selected extractions into a memory folder through an internal agent that has no approvals, no network, write access only to the memory folder and collaboration disabled. When the feature and memory use are on, new conversations get the folder's summary appended to their developer instructions, truncated to 2,500 tokens. The pipeline runs as a background task, and any failure is logged while the session continues without memory updates.",
+   "reasons": [
+    {
+     "fqn": "Codex.Core.Memories.thread-memory-mode",
+     "quote": "With `disable_on_external_context`, a completed MCP tool hook marks the thread polluted so it is not mined.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [],
+   "invariants": [
+    {
+     "fqn": "Codex.Core.Memories.never-block-the-session",
+     "quote": "any failure is logged and the session continues without memory updates"
+    },
+    {
+     "fqn": "Codex.Core.Memories.remember-secrets",
+     "quote": "Generated memory fields are passed through secret redaction before they are stored."
+    },
+    {
+     "fqn": "Codex.Core.Memories.one-consolidator",
+     "quote": "At most one Phase 2 inspects or mutates the memory folder at a time, across processes."
+    },
+    {
+     "fqn": "Codex.Core.Memories.respect-quota",
+     "quote": "Memory generation must not consume the user's rate limit below a floor."
+    },
+    {
+     "fqn": "Codex.Core.Memories.memories-from-subagents",
+     "quote": "Sub-agent and ephemeral sessions (including the consolidation agent itself) never start the pipeline"
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "long-term memory",
+    "agent memory",
+    "session summarization",
+    "persistent notes"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Core.Memories.startup",
+     "step": "1",
+     "quote": "Skip if the session is ephemeral, the feature is off, or the source is a sub-agent.",
+     "role": "which sessions trigger it"
+    },
+    {
+     "fqn": "Codex.Core.Memories.startup",
+     "step": "4",
+     "quote": "Read the account's rate-limit snapshot; skip if any window has less than min-rate-limit-remaining-percent left.",
+     "role": "quota floor"
+    },
+    {
+     "fqn": "Codex.Core.Memories.phase-1",
+     "step": "1",
+     "quote": "Claim up to max-rollouts-per-startup rollout jobs (scanning at most 5,000 threads) that are from interactive sources, younger than max-rollout-age-days, idle for min-rollout-idle-hours",
+     "role": "picks past conversations"
+    },
+    {
+     "fqn": "Codex.Core.Memories.phase-1",
+     "step": "4",
+     "quote": "Redact secrets, upsert the stage-1 output, and mark the job.",
+     "role": "secrets removed before storing"
+    },
+    {
+     "fqn": "Codex.Core.Memories.phase-2",
+     "step": "1",
+     "quote": "Claim the single global Phase 2 job; if another holder has it, stop.",
+     "role": "single consolidator"
+    },
+    {
+     "fqn": "Codex.Core.Memories.phase-2",
+     "step": "5",
+     "quote": "Spawn an internal consolidation agent with the `consolidation.md` prompt pointing at the diff, no approvals, no network, write access only to the memory root, collaboration disabled.",
+     "role": "confined consolidation agent"
+    },
+    {
+     "fqn": "Codex.Core.Memories.ReadPath",
+     "quote": "when the feature and `use_memories` are on, appends the `read_path.md` template ... to developer instructions with `memory_summary.md` inlined, truncated to 2,500 tokens",
+     "role": "feeds memory back"
+    },
+    {
+     "fqn": "Codex.Core.Memories.never-block-the-session",
+     "quote": "The pipeline runs in a spawned background task; any failure is logged and the session continues without memory updates.",
+     "role": "never slows work"
+    }
+   ]
+  },
+  {
+   "id": "remote-execution",
+   "problem": {
+    "name": "Running the agent's actions on another machine",
+    "statement": "The code to work on may live on a remote box or container, while the model, config and credentials stay local, and tools must behave the same either way."
+   },
+   "answer": "The agent loop, model calls, config and auth always stay in the Codex process, and only execution and file access move. The local machine uses in-process backends. Every other environment is reached through an exec-server, a JSON-RPC server that exposes the same process and file backends over a WebSocket or stdio. The exec-server runs the same backends as local, and the sandbox is enforced on the executor, which turns the portable sandbox intent sent by Codex into a wrapper for its own operating system. At the start of each turn, a remote environment's shell, home, temp directories and platform are read from the executor, while the local one uses the host shell; when several environments are selected and a tool call names none, the model must name one. When a remote connection drops, the environment becomes Recovering and the client reconnects with its session id for up to 50 s. On success, retained output is replayed and processes continue; otherwise the environment becomes Disconnected.",
+   "reasons": [
+    {
+     "fqn": "Codex.Environments",
+     "quote": "Because both shapes implement one interface (`ExecBackend` and `ExecutorFileSystem`), tools such as [Codex.Tools.Shell] and [Codex.Tools.ApplyPatch] never branch on local versus remote, which is how [Codex.Environments.tools-are-location-blind] is met.",
+     "marker": "Because"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer",
+     "quote": "It runs the same in-process backends as `local` ([Codex.Environments.LocalBackends]), so a remote command behaves like a local one, sandbox included, which is how [Codex.Environments.sandbox-on-the-executor] is met.",
+     "marker": "so"
+    }
+   ],
+   "alternatives": [
+    {
+     "fqn": "Codex.Environments.build-registry",
+     "quote": "Read environments.toml if it exists, else the legacy env var provider.",
+     "marker": "legacy",
+     "form": "superseded"
+    }
+   ],
+   "invariants": [
+    {
+     "fqn": "Codex.Environments.tools-are-location-blind",
+     "quote": "Shell, patch and file tools address an environment by id and work the same whether it is local or remote."
+    },
+    {
+     "fqn": "Codex.Environments.sandbox-on-the-executor",
+     "quote": "Sandbox enforcement happens on the machine that runs the command."
+    },
+    {
+     "fqn": "Codex.Environments.no-environment-no-tools",
+     "quote": "When no environment is selected, the model is not offered shell or filesystem tools at all."
+    },
+    {
+     "fqn": "Codex.Environments.Selection.selection-is-by-identity",
+     "quote": "so a turn cannot reach an environment it did not select"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer.processes-die-with-session",
+     "quote": "If the session is not resumed within the retention window after its connection drops, its processes are terminated."
+    }
+   ],
+   "not_explained": [],
+   "aliases": [
+    "remote execution environment",
+    "remote dev box",
+    "executor server",
+    "connection recovery"
+   ],
+   "mechanism": [
+    {
+     "fqn": "Codex.Environments",
+     "quote": "The agent loop, model calls, config and auth always stay in the Codex process (the \"harness\"); only execution and file access move.",
+     "role": "what stays local"
+    },
+    {
+     "fqn": "Codex.Environments",
+     "quote": "every other environment is reached through [Codex.Environments.ExecServer], a JSON-RPC server that exposes the same two backends over a WebSocket or stdio",
+     "role": "remote path"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer",
+     "quote": "It runs the same in-process backends as `local`",
+     "role": "same behavior remotely"
+    },
+    {
+     "fqn": "Codex.Environments.sandbox-on-the-executor",
+     "quote": "The harness sends portable sandbox intent; the executor resolves it to concrete wrapper argv for its own OS",
+     "role": "sandbox on the remote machine"
+    },
+    {
+     "fqn": "Codex.Environments.Selection.resolve-for-turn",
+     "step": "3",
+     "quote": "For a remote environment read `environmentInfo`: its shell, home directory, temp directories and platform; for local use the host shell.",
+     "role": "per-turn environment facts"
+    },
+    {
+     "fqn": "Codex.Environments.Selection.target-environment",
+     "step": "2",
+     "quote": "No id and several: TargetRequired, so the model must name one.",
+     "role": "choosing the target"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer.client-recovery",
+     "step": "1",
+     "quote": "The environment becomes Recovering; the client reconnects and sends `initialize` with `resumeSessionId`, retrying for up to 50 s.",
+     "role": "reconnect after drop"
+    },
+    {
+     "fqn": "Codex.Environments.ExecServer.client-recovery",
+     "step": "2",
+     "quote": "On success retained output is replayed and processes continue; on failure the environment becomes Disconnected.",
+     "role": "recovery outcome"
+    }
+   ]
+  }
+ ],
+ "proposed": 36,
+ "with_reason": 30,
+ "with_alternative": 18,
+ "filtered": {
+  "reason_no_marker": [],
+  "alternative_no_marker": [],
+  "elided": 0,
+  "not_a_requirement": 0
+ },
+ "markers": {
+  "reason": "\\b(because|since|so that|so\\b(?! far| much| many| long| on\\b| forth|-called)|to keep|to avoid|to prevent|to ensure|in order to|this keeps|which keeps|this lets|which lets|this prevents|which prevents)",
+  "alternative": "\\b(rather than|instead of|no longer|legacy|deprecated|replac(?:es|ed|ing)|alias(?:es)?|previously|superseded)\\b"
+ },
+ "meta": {
+  "task": "problems",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "built_at": "2026-12-12T08:20:01Z",
+  "source_hash": "1f63c74bb5741265",
+  "kept": 36,
+  "dropped": 0,
+  "citations_dropped": 0,
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 1467180,
+   "input_tokens": 22430,
+   "output_tokens": 175181
+  },
+  "seconds": 445
+ }
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eighteen ways to read the Codex sysdef</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .wrap { max-width: 1180px; }
+  h1 { font-size: 28px; letter-spacing: -0.015em; }
+  .lede { font-family: var(--serif); font-size: 17px; color: #333; max-width: 760px; margin: 8px 0 6px; }
+  .facts { font-size: 12.5px; color: var(--muted); margin-bottom: 22px; }
+  .legendrow { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 12px 0 22px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .group { margin-top: 26px; }
+  .group > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 4px; }
+  .group > p { font-size: 13.5px; color: var(--muted); margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 12px; }
+  a.p { display: block; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 13px 15px; transition: border-color 150ms, box-shadow 150ms; }
+  a.p:hover { text-decoration: none; border-color: #b9b5aa; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+  a.p.missing { opacity: 0.45; pointer-events: none; }
+  .p .top { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+  .p .num { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  .p .name { font-weight: 650; font-size: 15.5px; }
+  .p .lbls { margin-left: auto; display: flex; gap: 4px; }
+  .p .thesis { font-family: var(--serif); font-size: 14.5px; line-height: 1.45; color: #2a2a2c; }
+  .p .best { font-size: 12.5px; color: var(--muted); margin-top: 7px; }
+  .p .best b { font-weight: 600; color: #444; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Eighteen ways to read the Codex sysdef</h1>
+  <p class="lede">Each prototype is a different answer to one question: how should a person read a sysdef? They all read the same model. Each card states the claim that prototype is testing and the question it should answer best.</p>
+  <div class="facts" id="facts"></div>
+  <div class="legendrow">
+    <span><span class="lbl source">source</span> the YAML's own words</span>
+    <span><span class="lbl computed">computed</span> counts, links and matches derived mechanically</span>
+    <span><span class="lbl llm">read by an LLM</span> a claim an LLM made from the text, always shown with a verbatim quote that was checked against the source</span>
+  </div>
+  <div id="groups"></div>
+</div>
+<script src="common.js"></script>
+<script>
+// The launcher's text is the plan's theses, shortened. Grouped by what you read.
+const GROUPS = [
+  { title: "The source, rearranged", note: "Nothing here is generated. These show the sysdef's own text, in a different shape.", items: [
+    ["01", "p01-reader.html", "Typeset reader", "The control. Much of the difficulty is presentation: typeset the YAML as a document with references as links, and do not change a word.", "Reading one unit closely.", ["source", "computed"]],
+    ["13", "p13-spine.html", "HL as the spine", "The HL is already a 20-minute explanation of Codex. Make it the page, and let each part unfold into the FSL that carries it out.", "A first complete read, with depth on demand.", ["source", "llm"]],
+    ["02", "p02-atlas.html", "Drill-down atlas", "HL and FSL are the same names at two levels of detail. Show them as zoom levels on one map, so each part has a place you can remember.", "What are the big pieces, and what talks to what?", ["source", "computed"]],
+    ["14", "p14-matrix.html", "Dependency matrix", "Architecture is a dependency structure. A grid shows layering, hubs and tangles that a diagram of over a hundred connected pairs hides.", "What depends on what? Where are the tangles?", ["computed"]],
+    ["18", "p18-strata.html", "Strata: variants and status", "Codex is a system in motion. Put its versions and features side by side with the status the sysdef itself states for each, and mark what it calls legacy or experimental.", "Which versions exist, and what does the sysdef say is the default?", ["computed"]],
+  ]},
+  { title: "Finding a specific thing", note: "For when you arrive with a word or a question.", items: [
+    ["15", "p15-index.html", "Back-of-book index", "Specific knowledge is found through literal tokens: 2,000 code names, the limits and timeouts, and the files the text mentions.", "I saw this name in Codex. What is it? What are all the limits?", ["computed"]],
+    ["12", "p12-cli.html", "Terminal CLI", "In a terminal, the fastest answer to a lookup is a command. Compact one-line output; usable by an agent too.", "Where is this defined, and what mentions it?", ["source", "computed"]],
+    ["11", "p11-ask.html", "Ask the tree", "Put your question first. A live LLM answers from the sysdef alone, and every claim cites a unit you can open and check.", "Any ad hoc question.", ["llm"]],
+  ]},
+  { title: "How it runs", note: "Flow over time. The links between behaviors are mostly not in the YAML, so an LLM reads them from the prose; every link shows its quote.", items: [
+    ["03", "p03-follow.html", "Follow the request", "You learn a system by following one thing through it: walk a request down the call tree, from a client to the sandbox and back, and see exactly where the sysdef stops connecting.", "What actually happens when I type a prompt?", ["source", "llm"]],
+    ["04", "p04-sequences.html", "Behavior sequence diagrams", "A behavior's prose hides its most important shape: which parties exchange what, in what order.", "How do these parts actually interact?", ["source", "llm"]],
+    ["17", "p17-replay.html", "Replay", "A flow happens over time. Play it as movement across the map, one message at a time, at your own pace.", "Show me a turn happening.", ["llm"]],
+    ["05", "p05-scenarios.html", "Scenario casebook", "A design shows most clearly at its edges: denials, interrupts, crashes, overflow. Each scenario is traced through quoted steps.", "What does Codex do when X goes wrong?", ["llm"]],
+  ]},
+  { title: "A different organizing idea", note: "The tree is organized by ownership. These reorganize the same content around something else.", items: [
+    ["06", "p06-problems.html", "Problems and answers", "Every agent harness faces the same recurring problems. Organized by problem, each of Codex's answers becomes transferable.", "How does Codex solve this problem, and why that way?", ["llm"]],
+    ["07", "p07-ledger.html", "Invariant ledger", "What makes Codex trustworthy is its guarantees. Read them from the system-wide promises down to how each is kept.", "What does Codex promise, and how does it keep it?", ["source", "llm"]],
+    ["08", "p08-nouns.html", "The nouns", "You understand a system when you know its things: thread, turn, item, rollout. Learn the vocabulary before any behavior.", "What is this thing, what states does it have, who touches it?", ["source", "llm"]],
+    ["09", "p09-knobs.html", "Knobs", "Much of Codex's behavior is chosen by its 116 settings. See them as levers, and run the approval rules as a simulator.", "If I set this, what happens?", ["source", "computed", "llm"]],
+    ["16", "p16-roles.html", "Roles", "Codex promises different things to different people. Read the system from the User's, Administrator's or Integrator's seat.", "What does this mean for me in this role?", ["computed", "llm"]],
+    ["10", "p10-essay.html", "Annotated essay", "People learn from narrative. An LLM writes the guided tour the tree lacks; every paragraph is anchored to the units it summarizes.", "Your first hour with Codex.", ["llm"]],
+  ]},
+];
+(async function () {
+  const m = await SD.load();
+  const k = m.meta.kinds;
+  document.getElementById("facts").textContent =
+    `Model: ${m.meta.files} YAML files · HL ${k.hl.unit} units · FSL ${k.fsl.unit} units, ${k.fsl.behavior} behaviors, ${k.fsl.must + k.fsl.must_not + k.hl.must + k.hl.must_not} requirements, ${k.fsl.data + k.hl.data} data entries, ${k.fsl.config} settings · ${m.meta.references} references · source hash ${m.meta.source_hash}`;
+  const root = document.getElementById("groups");
+  for (const g of GROUPS) {
+    const sec = document.createElement("div"); sec.className = "group";
+    sec.innerHTML = `<h2>${SD.esc(g.title)}</h2><p>${SD.esc(g.note)}</p><div class="grid">${g.items.map(([n, href, name, thesis, best, lbls]) =>
+      `<a class="p" href="${href}" data-href="${href}"><div class="top"><span class="num">P${+n}</span><span class="name">${SD.esc(name)}</span><span class="lbls">${lbls.map((l) => SD.label(l, l === "llm" ? "LLM" : l)).join("")}</span></div><div class="thesis">${SD.esc(thesis)}</div><div class="best"><b>Best for:</b> ${SD.esc(best)}</div></a>`).join("")}</div>`;
+    root.appendChild(sec);
+  }
+  // Grey out anything not built yet, so the launcher never links to a 404.
+  for (const a of document.querySelectorAll("a.p")) {
+    fetch(a.dataset.href, { method: "HEAD" }).then((r) => { if (!r.ok) a.classList.add("missing"); }).catch(() => a.classList.add("missing"));
+  }
+})();
+</script>
+</body>
+</html>

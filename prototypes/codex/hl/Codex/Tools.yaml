@@ -1,0 +1,57 @@
+component: Codex.Tools
+description: >
+  What the model can do. Before every model call the set of available
+  tools is rebuilt from the built-in tools, MCP servers, extensions, the
+  client's own tools and the sub-agent tools. When the model calls a
+  tool, the call is routed to its handler and the result is recorded for
+  the model's next step. Tools start while the model's answer is still
+  streaming, and several can run at once.
+
+must:
+  one-result-per-call: >
+    Every tool call the model makes gets exactly one result, even when
+    the tool fails or the turn is interrupted.
+  bounded-output: >
+    Tool output given back to the model is truncated to a budget.
+
+must_not:
+  shadow-built-ins: >
+    A tool from outside Codex never replaces a built-in tool of the same
+    name.
+
+components:
+  Router:
+    description: >
+      Turns the model's tool calls into handler invocations, passing each
+      through the User's hooks and the automatic reviewer, and records
+      results in the order the model asked for them.
+  Shell:
+    description: >
+      Runs commands in long-lived terminal processes that the model can
+      read from and write to across steps, locally or on a remote
+      environment.
+    must:
+      approved-and-sandboxed: >
+        Every command passes [Codex.Safety] before it runs, and keeps the
+        sandbox it started with.
+  ApplyPatch:
+    description: >
+      Edits files using Codex's own patch format, which locates changes
+      by surrounding context rather than line numbers.
+    must:
+      checked-before-written: >
+        A patch is checked as a whole before any file changes.
+  CodeMode:
+    description: >
+      Lets the model write a JavaScript program that calls other tools,
+      run in an isolated script engine, to do many small steps in one go.
+    must_not:
+      scripts-gain-authority: >
+        A script can only act through ordinary tool calls, with the same
+        checks as if the model had made them.
+
+connects_to:
+  Codex.Safety: Gets each command and edit allowed, sandboxed, approved or refused.
+  Codex.Environments: Runs commands and file operations where the thread's environment is.
+  Codex.Extensibility.Mcp: Calls tools on MCP servers.
+  Codex.Extensibility.Hooks: Runs the User's hooks before and after tool calls.

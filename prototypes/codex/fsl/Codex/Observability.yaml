@@ -1,0 +1,150 @@
+component: Codex.Observability
+description: >
+  Everything Codex records about its own operation, split by destination:
+  OpenTelemetry logs, traces and metrics to a configurable collector
+  ([Codex.Observability.Otel]); OpenAI product analytics
+  ([Codex.Observability.Analytics]); explicit user feedback reports
+  ([Codex.Observability.Feedback]); and purely local diagnostics
+  ([Codex.Observability.LocalLogs], [Codex.Observability.RolloutTrace],
+  [Codex.Observability.Doctor]). The organizing rule is that content (prompts,
+  responses, tool output) is never sent off the machine by default; each path
+  that could carry it needs its own explicit opt-in, and identifiers and
+  metadata travel separately from content.
+
+must:
+  content-off-by-default: >
+    User prompts, agent responses and Guardian rationales are exported only
+    after a dedicated opt-in each (`otel.log_user_prompt`,
+    `otel.log_agent_responses`, `otel.log_guardian_assessments`, all default
+    false) and only to an explicitly configured OTLP destination. Without the
+    opt-in the `codex.user_prompt` event carries a redaction marker instead of
+    the text (its length and counts are still logged).
+  analytics-opt-out-honored: >
+    `analytics.enabled = false` stops both the built-in Statsig metrics exporter
+    and the analytics event queue. Explicit OTLP collectors the user or admin
+    configured are independent of this switch.
+  telemetry-never-blocks: >
+    Export is best effort: failures are logged and dropped, and shutdown flushes
+    within a bounded timeout (500 ms in the TUI).
+
+must_not:
+  repo-configures-telemetry: >
+    A repository's `.codex/config.toml` cannot set any `otel` key; see
+    [Codex.Config.Layers.project-denylist].
+  feedback-without-consent: >
+    Logs, rollouts or diagnostics leave the machine through feedback only after
+    the user submits a report and chooses to include them.
+
+config:
+  analytics-enabled:
+    description: >
+      `analytics.enabled`. When unset, the default is chosen by the entry point:
+      on for the CLI, TUI and `codex exec`; off for a bare `codex app-server`
+      unless its launcher (e.g. the IDE extension) passes
+      `--analytics-default-enabled`.
+    type: boolean
+  feedback-enabled:
+    description: >
+      `feedback.enabled`. False disables feedback uploads and background
+      Guardian review retention; explicit local exports remain available.
+      Admins can pin it via requirements.
+    type: boolean
+    default: true
+
+components:
+  Otel:
+    description: >
+      Crate `codex-otel`, wired by `codex-core/src/otel_init.rs` into the
+      process's `tracing` subscriber. Three independent exporters, each one of
+      `none`, `statsig`, `otlp-http` (binary or JSON, optional TLS client
+      certs), `otlp-grpc`, or `gateway` (the managed enterprise gateway,
+      `/v1/logs|metrics|traces` under the enrolled URL with the gateway OAuth
+      session, header delivery only, one refresh-and-replay on 401).
+      `SessionTelemetry` stamps every event with conversation id, model,
+      originator, auth mode and account, and emits business events such as
+      `codex.conversation_starts`, `codex.api_request`, `codex.sse_event`,
+      `codex.user_prompt`, `codex.tool_decision`, `codex.sandbox_outcome`,
+      `codex.turn_ttft`, `codex.turn_cost`, `codex.skill_invocation`, plus
+      opt-in `codex.agent_response` and `codex.guardian_assessment` whose text
+      is capped at 65,536 bytes and is excluded from trace export, local logs
+      and the feedback buffer. Metrics default to delta temporality. W3C trace
+      context is propagated, with configurable span attributes and tracestate
+      members. A `headers_helper` command (run from codex home every 29 minutes
+      by default) can supply OTLP auth headers.
+      Admins can set any `otel` field through requirements, which then
+      replaces the user's value.
+    config:
+      exporter:
+        description: Log exporter, `otel.exporter`.
+        default: none
+      trace-exporter:
+        description: Trace exporter, `otel.trace_exporter`.
+        default: none
+      metrics-exporter:
+        description: >
+          `otel.metrics_exporter`. The default `statsig` sends OTLP/HTTP JSON
+          metrics to OpenAI's Statsig and follows
+          [Codex.Observability.analytics-enabled]; `none` disables metrics.
+        default: statsig
+      environment:
+        description: Environment tag on all telemetry, `otel.environment`.
+        default: dev
+    connects_to:
+      Codex.TelemetryCollector: Exports OTLP logs, traces and metrics.
+  Analytics:
+    description: >
+      Crate `codex-analytics`. A bounded in-process queue ingests typed facts
+      (thread and turn lifecycle, tool, MCP, plugin, skill, hook and app use,
+      compaction, Guardian reviews, goals), reduces them into
+      `TrackEventRequest`s and posts batches to
+      `<chatgpt_base_url>/codex/analytics-events/events`, attributed per
+      product SKU. Sent only when signed in with ChatGPT; under API-key auth
+      only plugin-attributed events are sent, and with neither nothing is.
+      Debug builds can redirect events to a local file
+      (`CODEX_ANALYTICS_EVENTS_CAPTURE_FILE`), which disables network delivery.
+    connects_to:
+      Codex.ChatGptBackend: Posts analytics event batches.
+      Codex.Auth: Reads the auth mode to decide whether and what to send.
+  Feedback:
+    description: >
+      Crate `codex-feedback`. A `tracing` layer keeps the most recent 4 MiB of
+      diagnostic logs in an in-memory ring buffer, always, at no network cost.
+      When the user files feedback (TUI `/feedback`, app-server
+      `feedback/upload`) a report with a classification and optional reason is
+      sent to OpenAI's Sentry project (300 s timeout). The user chooses whether
+      to attach logs; consented attachments may include the thread rollout
+      from [Codex.Persistence.Rollout], connectivity diagnostics, the redacted
+      `codex doctor --json` report and caches. Limits: 64 MiB per attachment,
+      200 MiB per decoded upload. The same report can instead be saved to a
+      local file (`feedback/save`).
+  LocalLogs:
+    description: >
+      Logs that stay on the machine. `tracing` events (filtered by `RUST_LOG`)
+      are written in batches to a dedicated `logs` SQLite database owned by
+      [Codex.Persistence.StateDb]; `log_dir` defaults to `$CODEX_HOME/log` and
+      may be pinned by requirements. The old append-only `codex-tui.log` is
+      deleted at startup because it grew without bound.
+  RolloutTrace:
+    description: >
+      Crate `codex-rollout-trace`. Opt-in, local-only debugging: when
+      `CODEX_ROLLOUT_TRACE_ROOT` is set, the runtime writes ordered raw events
+      and payloads (model requests, tool calls, code-mode cells, terminal
+      operations, multi-agent messages) into a bundle on disk; an offline
+      reducer turns it into `state.json`, a graph explaining how each output
+      came about. Design rule: observe first, interpret later, so the hot path
+      does no graph building. Only the exact binary that recorded a bundle can
+      reduce it. Never uploaded, but bundles contain prompts and outputs and
+      are as sensitive as the session itself.
+  Doctor:
+    description: >
+      `codex doctor` (`cli/src/doctor`). A read-mostly report on installation,
+      config layers, auth, terminal, state paths, sandbox, git, network
+      reachability and the app-server daemon. Checks never repair or mutate
+      state and never execute programs found on PATH; every row is redacted
+      and serializable so `--json` can be attached to feedback.
+
+connects_to:
+  Codex.Config: >
+    Reads `otel`, `analytics` and `feedback` settings and their requirement
+    overrides at startup; the app-server rebuilds the OTEL provider when they
+    change.

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P10 · Annotated essay</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: 270px minmax(0, 1fr); height: calc(100vh - 43px); }
+  nav.toc { border-right: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 16px 14px 40px; font-size: 13.5px; }
+  nav.toc .cap { font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 0 0 2px; }
+  nav.toc .capnote { font-size: 11.5px; color: var(--faint); margin-bottom: 8px; }
+  .ch { display: grid; grid-template-columns: 22px 1fr; gap: 0 4px; padding: 4px 6px; border-radius: 6px; cursor: pointer; color: var(--ink); }
+  .ch:hover { background: var(--line-soft); text-decoration: none; }
+  .ch.cur { background: var(--accent-soft); font-weight: 600; }
+  .ch .num { color: var(--faint); font-variant-numeric: tabular-nums; }
+  .ch .sub { grid-column: 2; font-size: 11.5px; color: var(--faint); font-weight: 400; }
+  .side { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+  .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 2px 0; }
+  .bar > i { display: block; height: 100%; background: var(--computed); }
+
+  main { overflow: auto; transition: margin-right 150ms ease; }
+  .inner { max-width: 1060px; margin: 0 auto; padding: 30px 40px 120px; }
+  .kicker { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  h1.ct { font-family: var(--serif); font-size: 34px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.15; margin-bottom: 8px; max-width: 18em; }
+  .limit { font-size: 13px; color: var(--muted); max-width: 44em; margin-bottom: 4px; }
+  .tools { display: flex; gap: 8px; align-items: baseline; margin: 12px 0 22px; font-size: 12.5px; color: var(--faint); flex-wrap: wrap; }
+
+  /* One row per paragraph: the essay at a ~68 character measure, each sentence's evidence in the margin. */
+  .para { display: grid; grid-template-columns: minmax(0, 31.5em) minmax(0, 330px); column-gap: 40px; align-items: start; font-size: 17.5px; }
+  .para .prose { font-size: 17.5px; line-height: 1.62; }
+  .para .prose p { margin: 0 0 1em; }
+  .s { border-radius: 2px; }
+  .s.hot, .s.pin { background: #fff1a8; }
+  /* computed: a sentence the writer gave no quote for. Nothing was checked. */
+  .s.nq { text-decoration: underline dotted #b9b4a6; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .sgap { font-family: var(--sans); font-size: 11.5px; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 1px 5px; }
+  .margin { font-size: 15px; padding: 5px 0 14px 12px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--line-soft); min-width: 0; }
+  .mg { display: flex; flex-direction: column; gap: 3px; margin-bottom: 5px; border-radius: 4px; }
+  .mg.hot { background: #fff6c4; box-shadow: 0 0 0 3px #fff6c4; }
+  .mc { position: relative; max-width: 100%; display: flex; gap: 7px; align-items: baseline; min-width: 0; }
+  .mc a.ref { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* A one-line taste of the quote, so several citations of one unit are told apart. */
+  .mc .snip { flex: 1 1 0; min-width: 0; font-family: var(--serif); font-size: 12.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mc .snip.tiny { display: none; }
+  .mc .q { display: none; position: absolute; right: 0; top: 100%; z-index: 30; width: 340px; margin-top: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,0.12); padding: 9px 12px; font-family: var(--serif); font-size: 14px; line-height: 1.45; color: #333; pointer-events: none; white-space: normal; }
+  .mc .q .w { display: block; font-family: var(--sans); font-size: 10.5px; color: var(--faint); margin-top: 5px; }
+  .mc:hover .q { display: block; }
+  /* "Show quotes": the quotes sit in the margin permanently instead of on hover. */
+  body.quotes .mc, .para.open .mc { flex-wrap: wrap; }
+  body.quotes .mc .q, .para.open .mc .q { display: block; position: static; flex-basis: 100%; width: auto; box-shadow: none; border: 0; border-left: 3px solid #cfcabb; border-radius: 0; padding: 1px 0 1px 9px; margin: 2px 0 4px; font-size: 13.5px; color: #555; background: none; }
+  body.quotes .mc .q .w, .para.open .mc .q .w, body.quotes .mc .snip, .para.open .mc .snip { display: none; }
+
+  /* Source panel open: hide the contents and narrow the page so claim and evidence sit side by side. */
+  body.panel-open .layout { grid-template-columns: minmax(0, 1fr); }
+  body.panel-open nav.toc { display: none; }
+  body.panel-open main { margin-right: min(620px, 92vw); }
+  body.panel-open .inner { padding: 30px 22px 120px; }
+  body.panel-open .para { grid-template-columns: minmax(0, 31.5em) minmax(0, 170px); column-gap: 20px; }
+  body.panel-open .mc .snip, body.panel-open .tools { display: none; }
+
+  .deeper { margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line); max-width: 31.5em; }
+  .deeper h3, .cov h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+  .deeper .row { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px; align-items: baseline; padding: 4px 0; font-size: 13.5px; }
+  .deeper .row .d { font-family: var(--serif); color: #444; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deeper .row .n { color: var(--faint); font-size: 12px; white-space: nowrap; }
+  .deeper a.go { font-family: var(--mono); font-size: 12.5px; }
+  .pager { display: flex; justify-content: space-between; gap: 20px; margin-top: 34px; max-width: 31.5em; font-size: 14px; }
+  .cov .grp { margin: 18px 0; max-width: 60em; }
+  .cov .grp .gh { font-weight: 600; font-size: 13.5px; margin-bottom: 4px; }
+  .cov .grp .gh .n { color: var(--faint); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .cov .u { display: grid; grid-template-columns: 250px 1fr; gap: 12px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line-soft); }
+  .cov .u .d { font-family: var(--serif); font-size: 14.5px; color: #444; }
+  .cov p.note { max-width: 46em; color: var(--muted); font-size: 13.5px; }
+  @media (max-width: 1100px) { .para { grid-template-columns: minmax(0, 1fr); } .margin { border-left: 0; padding: 0 0 12px; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" id="toc"></nav>
+  <main id="main"><div class="inner" id="content"></div></main>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P10 · Annotated essay", "An LLM writes the guided tour the tree lacks; every sentence is anchored to quotes from the units it summarizes.", ["llm", "source", "computed"]);
+  const d = await SD.derived("essay");
+  const content = document.getElementById("content"), toc = document.getElementById("toc"), main = document.getElementById("main");
+  if (!d || !d.items?.length || !d.items[0].paragraphs?.[0]?.sentences) { content.innerHTML = '<p class="empty">derived/essay.json is not built (or is an older shape). Run: uv run derive.py essay</p>'; return; }
+  const chapters = d.items;
+  const sents = (c) => c.paragraphs.flatMap((p) => p.sentences.filter((s) => s.text));
+  const cites = (c) => sents(c).flatMap((s) => s.cites);
+
+  // ---- computed: coverage. "Quoted": a citation points at the unit or one of its own
+  // entries. "Named by its parent": a quote taken from the parent unit (or the parent's
+  // entries) contains this unit's FQN or its name as written. Anything else is never quoted.
+  const fslUnits = Object.values(SD.E).filter((e) => e.layers.fsl?.kind === "unit").map((e) => e.fqn);
+  const byUnit = {};
+  for (const c of chapters) for (const x of cites(c)) { const u = SD.unitOf(x.fqn); if (u) (byUnit[u] ||= []).push(x); }
+  const named = (u) => { const e = SD.E[u]; const qs = byUnit[e.owner] || []; const re = new RegExp("\\b" + e.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i"); return qs.some((x) => x.quote.includes(u) || re.test(x.quote)); };
+  const quoted = fslUnits.filter((u) => byUnit[u]);
+  const viaParent = fslUnits.filter((u) => !byUnit[u] && named(u));
+  const missing = fslUnits.filter((u) => !byUnit[u] && !named(u));
+  const nCov = quoted.length + viaParent.length, pct = Math.round((100 * nCov) / fslUnits.length);
+  const words = chapters.reduce((n, c) => n + c.words, 0);
+  const nDropped = (d.citations_dropped || []).length;
+
+  const drawToc = (cur) => {
+    toc.innerHTML = `<div class="cap">Contents</div><div class="capnote">${SD.label("llm", "titles by an LLM")} titles carry no quote</div>` +
+      chapters.map((c) => `<a class="ch ${cur === c.n ? "cur" : ""}" href="#ch${c.n}"><span class="num">${c.n}</span><span>${SD.esc(c.title)}</span><span class="sub">${c.words} words · ${Math.max(1, Math.round(c.words / 230))} min</span></a>`).join("") +
+      `<a class="ch ${cur === "coverage" ? "cur" : ""}" href="#coverage"><span class="num">·</span><span>Units the essay never quotes</span><span class="sub">${missing.length} of ${fslUnits.length} units</span></a>` +
+      `<div class="side"><div>${SD.label("computed")} coverage: ${nCov} of ${fslUnits.length} FSL units (${pct}%)</div><div class="bar"><i style="width:${pct}%"></i></div>
+        <div>${quoted.length} quoted directly, ${viaParent.length} named in a quote from their parent. <a href="#coverage">The ${missing.length} never quoted</a>.</div></div>` +
+      `<div class="side">${SD.provenance(d)}
+        <div>Items are chapters. Inside them: ${d.sentences_kept} sentences kept, of which ${d.sentences_cited} carry a quote and ${d.sentences_connective} are connectives with none; <b>${d.sentences_dropped}</b> removed because every quote failed the check. ${d.citations_kept} citations kept, ${nDropped} deleted.</div>
+        <div>${words.toLocaleString()} words. Chapters were written in order, each given the ones before it. The only input was the sysdef.</div></div>`;
+  };
+
+  const snippet = (q) => SD.esc(q.replace(/[\[\]`]/g, ""));
+  const marginCite = (c) => `<div class="mc">${SD.cite(c)}<span class="snip">“${snippet(c.quote)}</span><span class="q">“${SD.inline(c.quote)}”<span class="w">verbatim from the sysdef · click the chip to see it in place</span></span></div>`;
+  const NOQ = "No quote (computed): the writer cited nothing for this sentence, so nothing was checked. It should be a connective that states no fact.";
+
+  // A collapsed snippet that shows fewer than ~25 characters tells nothing: hide it.
+  const fitSnippets = () => { for (const el of content.querySelectorAll(".snip")) { el.classList.remove("tiny"); } for (const el of content.querySelectorAll(".snip")) { if (el.clientWidth < 150 && el.scrollWidth > el.clientWidth) el.classList.add("tiny"); } };
+
+  const drawChapter = (n) => {
+    const i = Math.max(0, chapters.findIndex((c) => c.n === n)), c = chapters[i];
+    const tally = {};
+    for (const x of cites(c)) { const u = SD.unitOf(x.fqn); if (u) tally[u] = (tally[u] || 0) + 1; }
+    const top = Object.entries(tally).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6);
+    const body = c.paragraphs.map((p) => {
+      const text = p.sentences.map((s, k) => s.gap
+        ? `<span class="sgap" title="A sentence was written here and removed: none of its quotes passed the check.">sentence removed</span>`
+        : `<span class="s ${s.cites.length ? "" : "nq"}" data-s="${k}" ${s.cites.length ? "" : `title="${NOQ}"`}>${SD.esc(s.text)}</span>`).join(" ");
+      const marg = p.sentences.map((s, k) => s.text && s.cites.length ? `<div class="mg" data-s="${k}">${s.cites.map(marginCite).join("")}</div>` : "").join("");
+      return `<div class="para"><div class="prose"><p>${text}</p></div><div class="margin">${marg}</div></div>`;
+    }).join("");
+    content.innerHTML = `
+      <div class="kicker"><span>Chapter ${c.n} of ${chapters.length}</span>${SD.label("llm", "title and prose written by an LLM")}<span>titles carry no quote ·</span>${SD.label("source")}<span>quotes in the margin</span></div>
+      <h1 class="ct">${SD.esc(c.title)}</h1>
+      <div class="limit">The check confirms each quote is in the sysdef. It does not confirm that the sentence follows from it.</div>
+      <div class="tools"><span class="pill ${document.body.classList.contains("quotes") ? "on" : ""}" id="tq">show quotes in the margin</span><span>hover a sentence to see its quotes · click a chip to read the source beside it · <span class="s nq">dotted</span> = a sentence with no quote (${c.connective} here)${c.dropped ? ` · ${c.dropped} removed by the check` : ""}</span></div>
+      ${body}
+      <div class="deeper"><h3>Go deeper ${SD.label("computed", "most quoted in this chapter")}</h3>
+        ${top.map(([u, k]) => `<div class="row"><a class="go" href="p01-reader.html#${encodeURIComponent(u)}"><span class="dot" style="--sub:${SD.color(u)}"></span>${SD.esc(SD.short(u))} ↗</a><span class="d">${SD.inline(SD.firstSentence(SD.describe(u, "hl") || SD.describe(u)))}</span><span class="n">quoted ${k}×</span></div>`).join("")}
+        <div class="small muted" style="margin-top:6px">Opens the unit's full text in the typeset reader (P1). This chapter quotes ${Object.keys(tally).length} units in all.</div></div>
+      <div class="pager"><span>${i > 0 ? `<a href="#ch${chapters[i - 1].n}">← ${SD.esc(chapters[i - 1].title)}</a>` : ""}</span><span>${i < chapters.length - 1 ? `<a href="#ch${chapters[i + 1].n}">${SD.esc(chapters[i + 1].title)} →</a>` : `<a href="#coverage">Units the essay never quotes →</a>`}</span></div>`;
+    drawToc(c.n);
+    document.title = "P10 · " + c.title;
+    fitSnippets();
+  };
+
+  const drawCoverage = () => {
+    const first = (u) => SD.inline(SD.firstSentence(SD.describe(u, "hl") || SD.describe(u)) || "(no description)");
+    const rows = (list) => list.map((u) => `<div class="u">${SD.refChip(u)}<span class="d">${first(u)}</span></div>`).join("");
+    const group = (list) => { const g = {}; for (const u of list) (g[SD.subsystem(u) || "(root)"] ||= []).push(u); return Object.entries(g).sort((a, b) => b[1].length - a[1].length); };
+    const total = (sub) => fslUnits.filter((u) => (SD.subsystem(u) || "(root)") === sub).length;
+    content.innerHTML = `<div class="cov">
+      <div class="kicker">${SD.label("computed")}<span>counted from the essay's citations ·</span>${SD.label("source")}<span>each unit's own first sentence</span></div>
+      <h1 class="ct">Units the essay never quotes</h1>
+      <p class="note">Of the ${fslUnits.length} units in the detailed layer, ${quoted.length} are quoted directly (the unit or one of its own requirements, behaviors, data or config entries) and ${viaParent.length} more are named in a quote taken from their parent unit: ${pct}% covered. The ${missing.length} below are neither, so nothing in the essay rests on them. Limit of this count: "named" means the quote contains the unit's FQN or its name exactly as written; a parent quote that describes a child in other words does not count.</p>
+      ${group(missing).map(([g, list]) => `<div class="grp"><div class="gh"><span class="dot" style="--sub:${SD.color("Codex." + g)}"></span>${SD.esc(g)}<span class="n">${list.length} of ${total(g)} units never quoted</span></div>${rows(list)}</div>`).join("")}
+      ${viaParent.length ? `<h3 style="margin-top:30px">Named only in a quote from their parent · ${viaParent.length}</h3>${rows(viaParent)}` : ""}
+    </div>`;
+    drawToc("coverage");
+    document.title = "P10 · never quoted";
+  };
+
+  const route = () => {
+    const h = location.hash.slice(1);
+    if (h === "coverage") drawCoverage(); else drawChapter(parseInt(h.replace("ch", ""), 10) || chapters[0].n);
+    main.scrollTop = 0;
+  };
+
+  // The shared panel slides over the page. Locally: note when it is open so the CSS can
+  // make room, and keep the sentence being checked in view and marked.
+  const pOpen = SD.panel.open.bind(SD.panel), pClose = SD.panel.close.bind(SD.panel);
+  let pinned = null;
+  SD.panel.open = (fqn, opts) => { pOpen(fqn, opts); document.body.classList.add("panel-open"); if (pinned) setTimeout(() => pinned.scrollIntoView({ block: "center" }), 170); };
+  SD.panel.close = () => { pClose(); document.body.classList.remove("panel-open"); content.querySelectorAll(".s.pin").forEach((e) => e.classList.remove("pin")); pinned = null; setTimeout(fitSnippets, 170); };
+
+  SD.wire();
+  const link = (el, on) => {
+    const para = el.closest(".para"); if (!para || el.dataset.s == null) return;
+    para.querySelectorAll(`[data-s="${el.dataset.s}"]`).forEach((x) => x.classList.toggle("hot", on));
+  };
+  content.addEventListener("mouseover", (ev) => {
+    const t = ev.target.closest(".s[data-s], .mg[data-s]"); if (t) link(t, true);
+    // In the margin, a chip's hover shows the cited quote (ours), not the target's first sentence (SD's card).
+    if (ev.target.closest(".margin")) ev.stopPropagation();
+  });
+  content.addEventListener("mouseout", (ev) => { const t = ev.target.closest(".s[data-s], .mg[data-s]"); if (t && !t.contains(ev.relatedTarget)) link(t, false); });
+  // Capture phase: runs before SD's document handler opens the panel.
+  content.addEventListener("click", (ev) => {
+    const chip = ev.target.closest(".margin a.ref");
+    if (chip) { content.querySelectorAll(".s.pin").forEach((e) => e.classList.remove("pin")); const mg = chip.closest(".mg"); pinned = mg.closest(".para").querySelector(`.s[data-s="${mg.dataset.s}"]`); pinned?.classList.add("pin"); return; }
+    if (ev.target.id === "tq") { document.body.classList.toggle("quotes"); ev.target.classList.toggle("on"); return; }
+    if (ev.target.closest("a")) return;
+    const p = ev.target.closest(".para"); if (p) p.classList.toggle("open");
+  }, true);
+  window.addEventListener("resize", fitSnippets);
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+component: Codex.AppServer.Processor
+description: >
+  The server proper (`MessageProcessor` in `message_processor.rs`, with one
+  request processor per method family under `request_processors/`). A single
+  event loop task in `lib.rs` owns the connection table and reads, with
+  priority, transport events, shutdown signals, thread-created broadcasts and
+  remote-control status. Requests are dispatched to typed handlers after the
+  initialize gate and the experimental gate
+  ([Codex.AppServer.Protocol.initialize-first],
+  [Codex.AppServer.Protocol.experimental-opt-in]). Handlers translate v2
+  params into Core operations on a loaded thread ([Codex.Core.Session]) and
+  reply through an `OutgoingMessageSender`, which also owns pending server
+  requests and per-request trace contexts.
+
+config:
+  thread-unload-delay-secs:
+    description: >
+      Config key `thread_unload_delay_secs`. How long a loaded thread stays in
+      memory after its last subscriber leaves; the timer restarts if an
+      observer comes back. Unloading shuts down the thread runtime and its MCP
+      connections and emits `thread/closed`. Zero unloads immediately.
+    type: integer seconds
+    default: 60
+  connection-rpc-drain-timeout:
+    description: How long a closing connection waits for its started handlers.
+    type: duration
+    default: 30 s
+
+data:
+  connection-session:
+    description: One per open connection.
+    fields:
+      origin: From the transport.
+      initialized: Set by a successful `initialize`.
+      policy: The [Codex.AppServer.Transport.delivery-policy] plus client name and version.
+      rpc-gate: >
+        Admission gate for this connection's handlers. Closing it stops
+        queued handlers from starting while letting started ones finish.
+      disconnect: Cancellation token observed by long-running work for this connection.
+  request-queues:
+    description: >
+      How concurrent requests are ordered. Each request method declares a
+      serialization scope; requests with the same key run FIFO, different keys
+      run concurrently, and shared reads of a global key run together but
+      never overtake a queued write. Methods with no scope run immediately.
+    fields:
+      thread: >
+        Keyed by thread id (about 50 methods, including `turn/start`,
+        `turn/steer`, `turn/interrupt`, resume and archive). This is what makes
+        operations on one thread observe each other in arrival order.
+      thread-path: For resume-by-path when no id is given.
+      global: >
+        Named global keys such as `config` (22 methods), `account-auth`,
+        `projects`, `mcp-registry`, `memory`, `remote-control`, with shared-read
+        variants for their readers.
+      per-connection: Command, process and fs-watch handles are keyed by connection plus handle.
+  thread-state:
+    description: >
+      One per loaded thread. The active turn snapshot and per-turn summaries,
+      pending interrupts (answered when the turn ends), network-approval
+      bookkeeping, the live projection of in-flight items used for replay, the
+      subscriber set, and the listener's command channel.
+  running-turn-count: >
+    A watch of how many assistant turns are running across all threads; with
+    the turn-admission count it decides when a drain may finish.
+
+behavior:
+  thread-listener: |
+    One task per loaded thread, the only consumer of that thread's Core event
+    stream, which is how [Codex.AppServer.ordered-thread-events] is met.
+    1. Attach when a client starts, resumes or forks the thread, or when the
+       thread-created broadcast reports a thread Core created itself (all
+       initialized connections except the message-board client are subscribed).
+    2. For each Core event, update [Codex.AppServer.Processor.thread-state] and
+       translate it (`bespoke_event_handling.rs`) into v2 notifications:
+       turn started/complete/aborted to `turn/started` and `turn/completed`;
+       item started/completed to `item/started` and `item/completed`; content
+       deltas to the matching delta notifications; token counts, diffs, plan
+       updates, warnings and errors likewise.
+    3. Approval and input events become server requests
+       ([Codex.AppServer.Processor.server-request-routing]).
+    4. Resolution of a server request is also a listener command, so
+       `serverRequest/resolved` is emitted in sequence with the events.
+    5. Thread status changes (idle, active with waiting flags, systemError)
+       are published as `thread/status/changed`.
+    6. On Core shutdown-complete the listener stops; with no subscribers left
+       the unload timer starts.
+  server-request-routing: |
+    1. The request is sent to every connection subscribed to the thread
+       (human-approval requests only to connections that declared
+       requiredHumanApproval; with none, the command is rejected).
+    2. The first response wins; it is converted to a Core decision (for
+       example `Op::ExecApproval` with a review decision) and submitted.
+    3. The other recipients receive `serverRequest/resolved`.
+    4. A connection that resumes the thread later is replayed the still
+       pending requests, one at a time after its previous write completes.
+    5. When the turn ends or changes state, outstanding requests are cancelled
+       with an internal error whose data.reason marks a turn transition.
+       Together these meet [Codex.AppServer.approvals-never-hang].
+  turn-submission: |
+    1. `turn/start` validates input (1 MiB character cap, image URLs,
+       toolOutput exclusive with input) and resolves per-turn overrides
+       against config and requirements ([Codex.AppServer.ConfigService]).
+    2. It calls Core's start-or-steer: if the thread is idle a new turn starts
+       and the response returns the in-progress turn id; if a turn is already
+       running the input is steered into it instead.
+    3. `turn/steer` requires `expectedTurnId` to match the running turn.
+    4. `turn/interrupt` records a pending interrupt and replies only when the
+       target turn reaches a terminal state; an empty turn id interrupts
+       thread startup and replies at once.
+    5. Every new turn first passes turn admission; during a drain it fails
+       with the serverShuttingDown error.
+  resume-replay: |
+    After `thread/resume` returns, the joining connection receives
+    `item/started` for each unfinished item of the current turn missing from
+    the response (with streamed text and the last 20,000 characters of command
+    output), then pending server requests, before new live events. Replay is
+    best effort.
+  connection-close: |
+    1. Cancel the session's disconnect token and stop replays to it.
+    2. Close its RPC gate and discard its queued serialized requests.
+    3. Wait up to the drain timeout for handlers already running.
+    4. Release connection-scoped resources: spawned processes, command
+       sessions, fs watches, MCP event streams, pending verifications.
+    5. Remove it from every thread's subscribers; threads left with none arm
+       their unload timer. In stdio single-client mode the server exits.
+  shutdown-drain: |
+    Meets [Codex.AppServer.graceful-drain]. Not used for stdio.
+    1. First SIGTERM, Ctrl-C or SIGHUP (or daemonShutdown from the control
+       socket): close turn admission, so new turns get serverShuttingDown.
+    2. Wait until no assistant turns run and no admitted request is still
+       submitting work; for a managed daemon, also save the loaded-thread
+       snapshot ([Codex.AppServer.Daemon.thread-recovery]).
+    3. Disconnect all clients, stop acceptors, drain background tasks, shut
+       down threads, flush telemetry.
+    4. A second SIGTERM or Ctrl-C during the drain forces exit (SIGHUP never
+       forces); a forced managed daemon exits without waiting for I/O.
+
+connects_to:
+  Codex.Core.Session: Submits operations (turn input, approvals, interrupts) and consumes each thread's event stream.
+  Codex.Core.ThreadManager: Loads, creates and shuts down threads.
+  Codex.Persistence.ThreadStore: Lists, reads and pages stored threads for the thread-reading methods.
+  Codex.AppServer.Transport: Sends envelopes to the outbound router.

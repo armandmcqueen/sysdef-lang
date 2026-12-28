@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P15 · Back-of-book index</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 14px 28px 160px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .tab { font: inherit; font-size: 14.5px; padding: 8px 14px; border: 0; background: none; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab .c { font-size: 12px; color: var(--faint); margin-left: 5px; }
+  .tab.on { color: var(--ink); font-weight: 650; border-bottom-color: var(--ink); }
+  .method { font-size: 13px; color: var(--muted); margin: 0 0 6px; line-height: 1.5; }
+  .method code { font-size: 12px; }
+  /* The toolbar stays under the shared top bar so the filter is always reachable. */
+  .bar { position: sticky; top: 42px; z-index: 10; background: var(--bg); padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
+  .bar .search { width: 300px; flex: none; }
+  .bar .sep { color: var(--faint); font-size: 12px; margin-left: 6px; }
+  .bar .stat { font-size: 12.5px; color: var(--muted); margin-left: auto; }
+  .bar .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
+  .bar label { font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; cursor: pointer; }
+  .az { display: flex; flex-wrap: wrap; gap: 2px; width: 100%; }
+  .az a { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 4px; cursor: pointer; color: var(--ink); }
+  .az a:hover { background: var(--line-soft); text-decoration: none; }
+  .az a.off { color: var(--line); pointer-events: none; }
+  .note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
+  .note a { cursor: pointer; }
+
+  h3.let { font-size: 13px; color: var(--faint); margin: 16px 0 4px; padding-bottom: 2px; border-bottom: 1px solid var(--line-soft); scroll-margin-top: 170px; font-family: var(--mono); }
+  .tk { content-visibility: auto; contain-intrinsic-size: auto 25px; }
+  .tk-h { display: flex; gap: 10px; align-items: baseline; padding: 2px 6px; border-radius: 5px; cursor: pointer; }
+  .tk-h:hover { background: var(--line-soft); }
+  .tk-h .tw { width: 14px; color: var(--ink); font-size: 14px; flex: none; }
+  .tk-h code { font-size: 13px; overflow-wrap: anywhere; }
+  .tk-h .n { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .tk-h .n b { color: var(--ink); font-weight: 600; }
+  .dots { display: inline-flex; gap: 2px; }
+  .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--sub); display: inline-block; }
+  .occ { margin: 2px 0 12px 26px; border-left: 2px solid var(--line); padding-left: 14px; }
+  .o { padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+  .o:last-child { border-bottom: 0; }
+  .o .w, .w { margin-bottom: 2px; font-size: 13.5px; }
+  .x { color: var(--faint); font-size: 12px; margin-left: 6px; white-space: nowrap; }
+  .see { font-size: 13px; color: var(--muted); padding: 6px 0; }
+  .see a { cursor: pointer; }
+  code.hit, mark { background: #ffe066; color: inherit; border-radius: 3px; padding: 0 2px; }
+  code.hit { outline: 1px solid #e6c200; }
+  /* A field's own name in front of its text: sans, so it is not read as the model's prose. */
+  .fn { font-family: var(--mono); font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .meta { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .meta code { font-size: 12px; }
+
+  .tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.03em; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; color: var(--muted); margin-right: 6px; white-space: nowrap; font-family: var(--sans); font-weight: 500; }
+  .tag.crate, .tag.fn-t { color: #7a3fc4; border-color: #dccbf3; }
+  .tag.code, .tag.en-t { color: #0b7285; border-color: #b9dfe6; }
+  .tag.dir, .tag.default { color: #2e7d32; border-color: #c5e1c6; }
+  .tag.cratelike, .tag.bare { color: var(--warn); border-color: #f0d5b5; }
+
+  table.nums { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  table.nums th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color: var(--faint); font-weight: 600; padding: 8px 10px 4px 0; }
+  table.nums td { vertical-align: top; padding: 7px 12px 7px 0; border-top: 1px solid var(--line-soft); }
+  table.nums td.v { font-family: var(--mono); font-size: 14px; font-weight: 650; max-width: 170px; }
+  table.nums td.eq { font-family: var(--mono); font-size: 12px; color: var(--muted); max-width: 150px; }
+  table.nums td.own { width: 250px; }
+  table.nums td.own a.ref, .cm a.ref { white-space: normal; overflow-wrap: anywhere; }
+  table.nums tr.grp td { border-top: 0; padding: 18px 0 2px; font-size: 13px; font-weight: 650; }
+  table.nums tr.grp .c { color: var(--faint); font-weight: 400; margin-left: 6px; }
+  .dropped { font-size: 13px; color: var(--muted); margin-top: 22px; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+  .cm { margin: 14px 0 20px; }
+  .cm-h { display: flex; gap: 10px; align-items: baseline; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .cm-h .n { font-size: 12px; color: var(--muted); }
+  .cm-h code.big { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .cm-r { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+  .cm-r .p { overflow-wrap: anywhere; }
+  .cm-r .p code { font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  const m = await SD.load();
+  SD.header("P15 · Back-of-book index", "Specific knowledge is found through literal tokens: enter the sysdef from a word you saw in Codex's code or docs.", ["source", "computed"]);
+  const esc = SD.esc, $ = (id) => document.getElementById(id);
+  const nf = (n) => n.toLocaleString("en-US");
+  const plural = (n, w) => `${nf(n)} ${w}${n === 1 ? "" : "s"}`;
+  // Index order ignores leading punctuation, so `--json` files under J and `/quit` under Q.
+  const sortKey = (s) => s.replace(/^[^A-Za-z0-9]+/, "").toLowerCase();
+  const bucket = (s) => { const k = sortKey(s)[0]; return !k ? "#" : /[0-9]/.test(k) ? "0–9" : k.toUpperCase(); };
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const unitOf = (f) => SD.unitOf(f) || f;
+  const subOf = (f) => SD.subsystem(f) || SD.root;
+  const pills = (attr, cur, items) => items.map(([k, l, c]) => `<a class="pill ${cur === k ? "on" : ""}" data-${attr}="${k}">${l}${c === undefined ? "" : " " + nf(c)}</a>`).join("");
+  const setOn = (el, attr, val) => el.querySelectorAll(`[data-${attr}]`).forEach((p) => p.classList.toggle("on", p.dataset[attr] === val));
+
+  // ---- text helpers -----------------------------------------------------------
+  const ticksIn = (str) => (str.match(/`/g) || []).length;
+  // A sentence with one match [s, e) highlighted. A match inside a backticked
+  // span highlights the whole span. Long text is clipped to a window around the match.
+  function ctx(sent, s, e) {
+    let code = false;
+    if (ticksIn(sent.slice(0, s)) % 2 === 1) {            // inside a code span: widen to it
+      const a = sent.lastIndexOf("`", s - 1), b = sent.indexOf("`", e);
+      if (b > -1) { s = a; e = b + 1; code = true; }
+    } else if (sent[s] === "`" && sent[e - 1] === "`" && e - s > 1) code = true;
+    let a = 0, b = sent.length;
+    if (sent.length > 380) {
+      if (s > 190) { a = sent.indexOf(" ", s - 190) + 1; if (a <= 0 || a > s) a = s; }
+      if (b - e > 190) { b = sent.lastIndexOf(" ", e + 190); if (b < e) b = e; }
+      // Do not start or end the window inside someone else's code span.
+      if (ticksIn(sent.slice(a, s)) % 2 === 1) a = sent.indexOf("`", a) + 1;
+      if (ticksIn(sent.slice(e, b)) % 2 === 1) b = sent.lastIndexOf("`", b - 1);
+    }
+    const hit = e <= s ? "" : code ? `<code class="hit">${esc(sent.slice(s + 1, e - 1))}</code>` : `<mark>${esc(sent.slice(s, e))}</mark>`;
+    return `${a > 0 ? "… " : ""}${SD.inline(sent.slice(a, s))}${hit}${SD.inline(sent.slice(e, b))}${b < sent.length ? " …" : ""}`;
+  }
+  const clipInline = (text, max = 320) => {
+    let t = String(text ?? "").replace(/\s+/g, " ").trim();
+    if (t.length <= max) return SD.inline(t);
+    let b = t.lastIndexOf(" ", max); if (b < 40) b = max;
+    if (ticksIn(t.slice(0, b)) % 2 === 1) b = t.lastIndexOf("`", b - 1);
+    return SD.inline(t.slice(0, b)) + " …";
+  };
+
+  // ---- fields of data/config entries -----------------------------------------
+  // A row's `path` ("fields.<name>.description", "default", …) resolved against
+  // the entity's entry. Field names can themselves contain dots, so each
+  // "fields." segment takes the longest matching key.
+  function fieldAt(fqn, layer, path) {
+    const entry = SD.E[fqn]?.layers[layer]?.entry;
+    if (!entry) return null;
+    let node = entry, rest = path || "", leaf = null; const names = [];
+    while (rest) {
+      if (rest.startsWith("fields.") && node.fields) {
+        rest = rest.slice(7);
+        const key = Object.keys(node.fields).filter((k) => rest === k || rest.startsWith(k + ".")).sort((x, y) => y.length - x.length)[0];
+        if (!key) break;
+        names.push(key); node = node.fields[key]; rest = rest.slice(key.length + 1);
+      } else { leaf = rest; break; }
+    }
+    return { entry, node, names, leaf };
+  }
+  // The field's (or entry's) own type and default, so the row reads without opening the panel.
+  const metaHtml = (node, skip, markDefault) => {
+    const parts = [];
+    if (node.type !== undefined && skip !== "type") parts.push(`type: ${clipInline(node.type, 160)}`);
+    if (node.default !== undefined && skip !== "default") parts.push(`default: ${markDefault ? `<mark>${clipInline(node.default, 160)}</mark>` : clipInline(node.default, 160)}`);
+    return parts.length ? `<div class="meta">${parts.join(" · ")}</div>` : "";
+  };
+  const fieldLabel = (f) => { const l = [...f.names, ...(f.leaf && f.leaf !== "description" ? [f.leaf] : [])]; return l.length ? `<span class="fn">${esc(l.join(" › "))}:</span> ` : ""; };
+
+  // ---- occurrences: every row's chip opens the source at what the row shows ----
+  const OCC = [];
+  // kind "match": a sentence with a match at [s, e). Other kinds supply their own html.
+  const occ = (o) => OCC.push(o) - 1;
+  const matchOcc = (r, s, e) => occ({ fqn: r.src, layer: r.layer, path: r.path, step: r.step, sentence: r.sentence, s, e, needle: r.sentence.slice(s, e).replace(/`/g, "") });
+  const chip = (i, label) => { const o = OCC[i]; return `<a class="ref" data-fqn="${esc(o.fqn)}" data-o="${i}" style="--sub:${SD.color(o.fqn)}">${esc(label || SD.short(o.fqn))}</a>${o.step ? ` <span class="x">step ${esc(o.step)}</span>` : ""}${o.layer === "hl" ? " " + SD.label("hl") : ""}`; };
+  const bodyHtml = (i) => {
+    const o = OCC[i];
+    if (o.html) return o.html();
+    const f = fieldAt(o.fqn, o.layer, o.path);
+    return `<div class="prose small">${f ? fieldLabel(f) : ""}${ctx(o.sentence, o.s, o.e)}</div>${f ? metaHtml(f.node, f.leaf) : ""}`;
+  };
+  const paint = (el) => { el.style.background = "#fff1a8"; el.scrollIntoView({ block: "center" }); return true; };
+  const smallestWith = (root, needle, sel = "p, li, td, div, span") => {
+    const els = [...root.querySelectorAll(sel)].filter((el) => el.textContent.includes(needle));
+    return els.sort((x, y) => x.textContent.length - y.textContent.length)[0];
+  };
+  function openAt(i) {
+    const o = OCC[i];
+    SD.panel.open(o.fqn, o.step ? { step: o.step } : {});
+    const body = SD.panel.el.querySelector(".body");
+    const scope = body.querySelector("#" + CSS.escape("e-" + o.fqn)) || body;
+    const f = fieldAt(o.fqn, o.layer, o.path);
+    if (f && o.path && o.path !== "description") {
+      // Inside a field, type or default: walk the fields table to that field's
+      // cell and highlight the smallest element holding the matched text.
+      let box = scope;
+      for (const name of f.names) {
+        const td = [...box.querySelectorAll("td.fn")].find((t) => t.textContent === name);
+        if (!td) break;
+        box = td.nextElementSibling || td;
+        if (o.kind === "field" && name === f.names[f.names.length - 1]) return paint(td.parentElement);
+      }
+      const want = f.leaf === "default" ? smallestWith(box, "default: " + o.needle, "div.default") : null;
+      return paint(want || (o.needle && smallestWith(box, o.needle)) || box);
+    }
+    if (o.sentence) {
+      // First the words right around the match (a reference chip renders a
+      // shortened name, so stay between brackets), then the sentence's opening.
+      let a = Math.max(0, o.s - 30), b = Math.min(o.sentence.length, o.s + 60);
+      const lb = Math.max(o.sentence.lastIndexOf("[", o.s), o.sentence.lastIndexOf("]", o.s));
+      if (lb >= a) a = lb + 1;
+      const rb = o.sentence.slice(o.e, b).search(/[\[\]]/);
+      if (rb > -1) b = o.e + rb;
+      if (SD.highlightQuote(scope, o.sentence.slice(a, b)) || SD.highlightQuote(scope, o.sentence)) return;
+    }
+    const el = o.needle && smallestWith(scope, o.needle);
+    if (el) paint(el);
+  }
+  SD.onRef = (fqn, a) => (a.dataset.o ? openAt(+a.dataset.o) : SD.panel.open(fqn));
+  SD.wire();
+
+  // ---- 1. identifiers ---------------------------------------------------------
+  // Three sources, kept apart by label: text between backticks, field keys of
+  // data/config entries, and the names of data/config entries themselves.
+  const SRC = [["bt", "backticked"], ["fn", "field name"], ["en", "entry name"]];
+  const tokMap = new Map();
+  const grp = (name) => { let g = tokMap.get(name); if (!g) tokMap.set(name, (g = { token: name, n: 0, occ: new Map(), units: new Set(), subs: new Set(), src: new Set() })); return g; };
+  const addOcc = (g, src, kind, key, data) => {
+    g.units.add(unitOf(src)); g.subs.add(subOf(src)); g.src.add(kind); g.n++;
+    const o = g.occ.get(key);
+    if (o) o.x++; else g.occ.set(key, { kind, src, x: 1, ...data });
+  };
+  for (const t of m.tokens) addOcc(grp(t.token), t.src, "bt", "bt\n" + t.src + "\n" + (t.path || t.step || "") + "\n" + t.sentence, { t });   // same token twice in one sentence = one row, ×2
+  for (const r of m.field_names)
+    // A key such as "enabled / required" names several fields: each part is indexed on its own.
+    for (const name of new Set(r.name.split(/\s+\/\s+/))) addOcc(grp(name), r.src, "fn", "fn\n" + r.src + "\n" + r.path, { r });
+  for (const e of Object.values(SD.E)) for (const [layer, rec] of Object.entries(e.layers)) if (rec.entry) addOcc(grp(e.name), e.fqn, "en", "en\n" + e.fqn + "\n" + layer, { layer });
+
+  const SHAPES = [["camel", "CamelCase"], ["snake", "snake_case"], ["flag", "flag"], ["path", "path"], ["method", "method-like a/b"], ["word", "plain word"], ["phrase", "phrase"], ["other", "other"]];
+  const shapeOf = (s) =>
+    /\s/.test(s) ? "phrase" : s.startsWith("-") ? "flag"
+    : /^[A-Za-z][\w$]*(\/[\w$*]+)+$/.test(s) ? "method" : s.includes("/") ? "path"
+    : /[a-z][A-Z]/.test(s) ? "camel" : s.includes("_") ? "snake"
+    : /^[A-Za-z][a-z0-9]*$|^[A-Z0-9]+$/.test(s) ? "word" : "other";
+  const TOK = [...tokMap.values()].map((g) => ({ ...g, key: sortKey(g.token), low: g.token.toLowerCase(), bucket: bucket(g.token), shape: shapeOf(g.token), norm: g.token.toLowerCase().replace(/[^a-z0-9]/g, "") }));
+  // Pure-punctuation tokens (`&&`, `|`) have no letter to file under: they go last, under #.
+  TOK.sort((a, b) => (a.key === "") - (b.key === "") || cmp(a.key, b.key) || cmp(a.token, b.token));
+  TOK.forEach((g, i) => (g.i = i));
+  // "See also": the same letters and digits written differently (stream_max_retries / stream-max-retries). Never merged.
+  const NORM = new Map();
+  for (const g of TOK) if (g.norm.length >= 3) (NORM.get(g.norm) || NORM.set(g.norm, []).get(g.norm)).push(g);
+  const subOrder = SD.subsystems();
+  const BUCKETS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0–9", "#"];
+  const idState = { q: "", sort: "az", shape: "all", source: "all", sentences: false, generic: false, open: new Set(), auto: new Set() };
+
+  const occRows = (g) => {
+    if (g.rows) return g.rows;
+    return (g.rows = [...g.occ.values()].sort((a, b) => cmp(a.src, b.src)).map((o) => {
+      if (o.kind === "bt") {
+        const t = o.t, s = t.sentence.indexOf("`" + t.token + "`");
+        return { kind: "bt", x: o.x, i: matchOcc(t, Math.max(0, s), s < 0 ? 0 : s + t.token.length + 2) };
+      }
+      if (o.kind === "fn") {
+        const r = o.r;
+        return { kind: "fn", x: 1, i: occ({ fqn: r.src, layer: r.layer, path: r.path, kind: "field", needle: r.name, html: () => {
+          const f = fieldAt(r.src, r.layer, r.path);
+          return `<div class="prose small"><span class="fn">${esc(f.names.join(" › ") || r.name)}:</span> ${f.node.description ? clipInline(f.node.description) : '<span class="empty">no text of its own</span>'}</div>${metaHtml(f.node)}${f.node.fields ? `<div class="meta">sub-fields: ${Object.keys(f.node.fields).map(esc).join(", ")}</div>` : ""}`;
+        } }) };
+      }
+      const en = SD.E[o.src].layers[o.layer].entry;
+      return { kind: "en", x: 1, i: occ({ fqn: o.src, layer: o.layer, html: () => `<div class="prose small">${en.description ? clipInline(en.description) : '<span class="empty">no description</span>'}</div>${metaHtml(en)}${en.fields ? `<div class="meta">fields: ${Object.keys(en.fields).map(esc).join(", ")}</div>` : ""}` }) };
+    }));
+  };
+  const srcTag = (k) => `<span class="tag ${k}-t">${SRC.find((x) => x[0] === k)[1]}</span>`;
+  const occHtml = (g) => {
+    const also = (NORM.get(g.norm) || []).filter((x) => x !== g);
+    return `<div class="occ">${occRows(g).map((r) => `<div class="o"><div class="w">${srcTag(r.kind)}${chip(r.i)}${r.x > 1 ? `<span class="x">×${r.x} in this sentence</span>` : ""}${r.kind === "en" ? `<span class="x">${esc(SD.kind(OCC[r.i].fqn, OCC[r.i].layer))} entry</span>` : ""}</div>${bodyHtml(r.i)}</div>`).join("")}${also.length ? `<div class="see">${SD.label("computed")} see also, same letters in another spelling: ${also.map((x) => `<a data-see="${x.i}"><code>${esc(x.token)}</code></a>`).join(" ")}</div>` : ""}</div>`;
+  };
+  const isOpen = (g) => idState.open.has(g.i) || idState.auto.has(g.i);
+  const tokRow = (g) => {
+    const open = isOpen(g);
+    const dots = subOrder.filter((s) => g.subs.has(s)).concat(g.subs.has(SD.root) ? [SD.root] : []);
+    return `<div class="tk" data-tk="${g.i}"><div class="tk-h"><span class="tw">${open ? "▾" : "▸"}</span><code>${esc(g.token)}</code><span class="n"><b>${g.n}</b>× in <b>${g.units.size}</b> unit${g.units.size === 1 ? "" : "s"}</span><span class="dots">${dots.map((s) => `<i style="--sub:${SD.color("Codex." + s)}" title="${esc(s)}"></i>`).join("")}</span><span>${["fn", "en"].filter((k) => g.src.has(k)).map(srcTag).join("")}</span></div>${open ? occHtml(g) : ""}</div>`;
+  };
+  const hay = (g) => g.hay || (g.hay = [...g.occ.values()].map((o) => (o.t ? o.t.sentence : o.r ? (fieldAt(o.r.src, o.r.layer, o.r.path)?.node.description || "") : (SD.E[o.src].layers[o.layer].entry.description || ""))).join("\n").toLowerCase());
+  function drawIds() {
+    const q = idState.q.trim().toLowerCase();
+    let list = TOK.filter((g) => (!q || g.low.includes(q) || (idState.sentences && hay(g).includes(q))) && (idState.shape === "all" || g.shape === idState.shape) && (idState.source === "all" || g.src.has(idState.source)));
+    let note = "";
+    if (idState.sort !== "az" && idState.shape === "all") {
+      // Ordinary words (`never`, `env`) and phrases top any frequency sort and say little.
+      const n0 = list.length;
+      if (!idState.generic) list = list.filter((g) => g.shape !== "word" && g.shape !== "phrase");
+      note = idState.generic ? `Plain words and phrases are included. <a data-generic="0">Leave them out</a>` : `${nf(n0 - list.length)} plain words and phrases are left out of this sort (shape test: one run of letters, or text with a space). <a data-generic="1">Include them</a>`;
+    }
+    if (idState.sort === "units") list.sort((a, b) => b.units.size - a.units.size || b.n - a.n || a.i - b.i);
+    if (idState.sort === "occ") list.sort((a, b) => b.n - a.n || b.units.size - a.units.size || a.i - b.i);
+    // A narrow result is what the reader came for: show its occurrences at once.
+    // These auto-opened rows close again when the filter changes or is cleared.
+    idState.auto = new Set(q && list.length <= 6 ? list.map((g) => g.i) : []);
+    const have = new Set(list.map((g) => g.bucket));
+    $("az").style.display = idState.sort === "az" ? "" : "none";
+    $("az").innerHTML = BUCKETS.map((b) => `<a class="${have.has(b) ? "" : "off"}" data-b="${b}">${b}</a>`).join("");
+    $("idstat").textContent = `${nf(list.length)} of ${nf(TOK.length)} names · ${nf(list.reduce((s, g) => s + g.n, 0))} occurrences`;
+    $("idnote").innerHTML = note; $("idnote").style.display = note ? "" : "none";
+    let html = "", cur = null;
+    for (const g of list) {
+      if (idState.sort === "az" && g.bucket !== cur) { cur = g.bucket; html += `<h3 class="let" id="L-${cur}">${cur}</h3>`; }
+      html += tokRow(g);
+    }
+    $("idlist").innerHTML = html || '<div class="empty" style="margin-top:14px">No indexed name matches.</div>';
+  }
+  function viewIds(el) {
+    const sc = {}, kc = {};
+    for (const g of TOK) { sc[g.shape] = (sc[g.shape] || 0) + 1; for (const k of g.src) kc[k] = (kc[k] || 0) + 1; }
+    el.innerHTML = `
+      <p class="method">${SD.label("computed")} Three sources, labelled: text the sysdef writes between backticks; the field keys of data and config entries; and the names of those entries. Names are grouped only when exactly equal (no fuzzy merging). A name written in plain prose is not here. Order ignores leading punctuation: <code>--json</code> is under J. Dots are the subsystems a name appears in. Shapes are a mechanical test on the spelling.</p>
+      <div class="bar">
+        <input class="search" id="idq" placeholder="Filter names…  ( / )" value="${esc(idState.q)}" autocomplete="off" spellcheck="false">
+        <label><input type="checkbox" id="idsent" ${idState.sentences ? "checked" : ""}> search sentences too</label>
+        <span class="sep">sort</span>
+        ${pills("sort", idState.sort, [["az", "A–Z"], ["units", "appears in most units"], ["occ", "most occurrences"]])}
+        <span class="stat" id="idstat"></span>
+        <div class="row"><span class="sep" style="margin-left:0">source</span>${pills("source", idState.source, [["all", "all"], ...SRC.map(([k, l]) => [k, l, kc[k] || 0])])}</div>
+        <div class="row"><span class="sep" style="margin-left:0">shape</span>${pills("shape", idState.shape, [["all", "all"], ...SHAPES.map(([k, l]) => [k, l, sc[k] || 0])])}</div>
+        <div class="az" id="az"></div>
+      </div>
+      <div class="note" id="idnote"></div>
+      <div id="idlist"></div>`;
+    drawIds();
+    const setQ = (v) => { idState.q = v; $("idq").value = v; drawIds(); };
+    $("idq").addEventListener("input", (ev) => { idState.q = ev.target.value; drawIds(); });
+    $("idsent").addEventListener("change", (ev) => { idState.sentences = ev.target.checked; drawIds(); });
+    el.onclick = (ev) => {
+      for (const k of ["sort", "source", "shape"]) {
+        const p = ev.target.closest(`[data-${k}]`);
+        if (p) { idState[k] = p.dataset[k]; setOn(el, k, idState[k]); drawIds(); return; }
+      }
+      const gen = ev.target.closest("[data-generic]");
+      if (gen) { idState.generic = gen.dataset.generic === "1"; drawIds(); return; }
+      const see = ev.target.closest("[data-see]");
+      if (see) { const g = TOK[+see.dataset.see]; idState.shape = idState.source = "all"; setOn(el, "shape", "all"); setOn(el, "source", "all"); idState.open.add(g.i); setQ(g.token); window.scrollTo(0, 0); return; }
+      const b = ev.target.closest("[data-b]");
+      if (b) { $("L-" + b.dataset.b)?.scrollIntoView({ block: "start" }); return; }
+      const h = ev.target.closest(".tk-h");
+      if (h) {
+        const row = h.parentElement, g = TOK[+row.dataset.tk];
+        if (isOpen(g)) { idState.open.delete(g.i); idState.auto.delete(g.i); } else idState.open.add(g.i);
+        row.outerHTML = tokRow(g);
+      }
+    };
+  }
+
+  // ---- 2. numbers -------------------------------------------------------------
+  const UNIT_WORDS = "ms|s|secs?|seconds?|minutes?|hours?|days?|KiB|MiB|GiB|KB|MB|GB|bytes?|tokens?|%|percent|retries|attempts|times|lines?|characters?|chars?|items?|entries|results?|threads?|turns?";
+  const UNIT_AT = new RegExp(`^(\\d[\\d,.]*(?:\\s|-)?(${UNIT_WORDS}))(?![\\w])`);
+  const TIME = { ms: 0.001, s: 1, sec: 1, secs: 1, second: 1, seconds: 1, min: 60, mins: 60, minute: 60, minutes: 60, hour: 3600, hours: 3600, day: 86400, days: 86400 };
+  const SIZE = { byte: 1, bytes: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3, KB: 1e3, MB: 1e6, GB: 1e9 };
+  const KINDS = [["time", "Time"], ["size", "Size"], ["count", "Count"], ["percent", "Percent"], ["nounit", "Default, no unit stated"], ["bare", "Bare numbers in prose"]];
+  const NSRC = [["prose", "number + unit in prose"], ["default", "default"], ["bare", "bare number"]];
+  const toNum = (s) => parseFloat(String(s).replace(/[,_]/g, ""));
+  // Sets kind / magnitude / "=" from a unit word. `from` says where the unit was read.
+  const applyUnit = (row, unit, from) => {
+    const note = from ? ` · unit from the name “${from}”` : "";
+    if (unit in TIME) { row.kind = "time"; row.mag = row.num * TIME[unit]; row.eq = unit !== "s" || from ? `= ${nf(+row.mag.toFixed(3))} s${note}` : ""; }
+    else if (unit in SIZE) { row.kind = "size"; row.mag = row.num * SIZE[unit]; row.eq = !/^bytes?$/.test(unit) || from ? `= ${nf(row.mag)} bytes${note}` : ""; }
+    else if (unit === "%" || unit === "percent") { row.kind = "percent"; row.mag = row.num; row.eq = from ? `percent${note}` : ""; }
+    else { row.kind = "count"; row.mag = row.num; row.cu = unit.replace(/s$/, ""); row.eq = from ? `${unit}${note}` : ""; }
+  };
+  // A name's last word, when it is a unit word: default_wait_timeout_ms, shutdownGraceSeconds, max-rollout-age-days.
+  const NAME_UNIT = /^(ms|secs?|seconds?|mins?|minutes?|hours?|days?|bytes?|tokens?|percent|retries|attempts|threads?|lines?|chars?|characters?|items?|entries|results?|turns?)$/;
+  const unitFromName = (name) => {
+    const words = String(name).replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean);
+    const last = (words[words.length - 1] || "").toLowerCase();
+    return NAME_UNIT.test(last) ? last : null;
+  };
+  const ownName = (fqn, f) => (f && f.names.length ? f.names[f.names.length - 1] : SD.E[fqn].name);
+  const NUM = [], DROPPED = [];
+  const subRow = (row) => { row.sub = subOf(row.fqn); return row; };
+
+  // (a) every numeric `default:` of a data/config entry.
+  const defKey = new Set(), defNum = new Set();
+  for (const d of m.defaults) {
+    const v = String(d.value).trim(), mm = v.match(/^\d[\d,_]*(?:\.\d+)?/);
+    if (!mm) continue;
+    const f = fieldAt(d.src, d.layer, d.path), u = v.match(UNIT_AT);
+    const row = subRow({ source: "default", fqn: d.src, num: toNum(mm[0]), value: u ? u[1] : mm[0] });
+    if (u) applyUnit(row, u[2]);
+    else { const name = ownName(d.src, f), nu = unitFromName(name); if (nu) applyUnit(row, nu, name); else { row.kind = "nounit"; row.mag = row.num; row.eq = "no unit stated"; } }
+    row.hay = [v, d.src, d.path, f?.node.description, f?.node.type].join(" ").toLowerCase();
+    row.i = occ({ fqn: d.src, layer: d.layer, path: d.path, needle: v.replace(/`/g, "").split("\n")[0], html: () => `<div class="prose small"><span class="fn">${esc(f.names.join(" › ") || SD.E[d.src].name)}:</span> ${f.node.description ? clipInline(f.node.description) : ""}</div>${metaHtml(f.node, null, true)}` });
+    defKey.add(d.src + "\n" + d.path + "\n" + row.num); defNum.add(d.src + "\n" + row.num);
+    NUM.push(row);
+  }
+  // (b) the model's number-with-unit matches, minus the ones that are a default already listed.
+  const seenNum = new Map();
+  for (const r of m.numbers) {
+    const mm = r.value.match(/^([\d,.]+?)[,.]?[\s-]?([A-Za-z%]+)$/);
+    const num = toNum(mm[1]), unit = mm[2];
+    if (r.path && /(^|\.)default$/.test(r.path) && defKey.has(r.src + "\n" + r.path + "\n" + num)) continue;
+    // Find this value's position: the nth occurrence outside backticks.
+    const blank = r.sentence.replace(/`[^`\n]*`/g, (x) => " ".repeat(x.length));
+    const k = [r.src, r.path, r.step, r.sentence, r.value].join("\n"), nth = seenNum.get(k) || 0;
+    seenNum.set(k, nth + 1);
+    let at = -1; for (let n = 0; n <= nth; n++) { const next = blank.indexOf(r.value, at + 1); if (next < 0) break; at = next; }
+    if (at < 0) at = Math.max(0, r.sentence.indexOf(r.value));
+    const row = subRow({ source: "prose", fqn: r.src, num, value: r.value, i: matchOcc(r, at, at + r.value.length), hay: [r.value, r.src, r.path, r.sentence].join(" ").toLowerCase() });
+    // Junk rule: digits glued straight onto a lone "s" ("401s") are a plural, not seconds.
+    if (unit === "s" && !/[\s-]/.test(r.value)) { DROPPED.push(row); continue; }
+    applyUnit(row, unit);
+    NUM.push(row);
+  }
+  // (c) bare numbers: prose that states a limit with no unit word after it.
+  // Pattern: "default N", "defaults to N", "default is/of N", "capped at N", "up to N", "at most N"
+  // where N is not followed by one of the unit words (those are already in (b)).
+  const BARE = /\b(defaults?(?:\s+(?:is|of|to))?|capped\s+at|up\s+to|at\s+most)\s+`?(\d[\d,]*(?:\.\d+)?)`?/gi;
+  const scanBare = (fqn, layer, text, where) => {
+    if (!text) return;
+    for (const x of String(text).matchAll(BARE)) {
+      const numAt = x.index + x[0].lastIndexOf(x[2]);
+      if (UNIT_AT.test(text.slice(numAt)) || /^[\w]/.test(text.slice(numAt + x[2].length))) continue;
+      const num = toNum(x[2]);
+      if (defNum.has(fqn + "\n" + num)) continue;                 // already listed as this entity's default
+      // The sentence around the match, cut at sentence ends and blank lines.
+      let a = 0; for (const b of text.slice(0, x.index).matchAll(/[.!?](?=\s)|\n\s*\n/g)) a = b.index + b[0].length;
+      const end = x.index + x[0].length, r = text.slice(end).search(/[.!?](?=\s|$)|\n\s*\n/), b = r < 0 ? text.length : end + r + 1;
+      const flat = (s) => s.replace(/\s+/g, " ");
+      const left = flat(text.slice(a, x.index)).trimStart(), mid = flat(x[0]), sentence = left + mid + flat(text.slice(end, b)).trimEnd();
+      const row = subRow({ source: "bare", fqn, num, value: mid.replace(/`/g, ""), kind: "bare", mag: num, eq: "no unit stated" });
+      const f = fieldAt(fqn, layer, where.path);
+      // Only "default N" borrows a unit from the name it sits under; other phrases may count something else.
+      if (/^default/i.test(mid) && f) { const name = ownName(fqn, f), nu = unitFromName(name); if (nu) row.eq = `${nu} · unit from the name “${name}”`; }
+      row.i = matchOcc({ src: fqn, layer, sentence, ...where }, left.length, left.length + mid.length);
+      row.hay = [row.value, fqn, where.path, sentence].join(" ").toLowerCase();
+      NUM.push(row);
+    }
+  };
+  const walkEntry = (fqn, layer, node, prefix) => {
+    scanBare(fqn, layer, node.description, { path: prefix + "description" });
+    for (const [k, v] of Object.entries(node.fields || {})) walkEntry(fqn, layer, v, `${prefix}fields.${k}.`);
+  };
+  for (const e of Object.values(SD.E)) for (const [layer, rec] of Object.entries(e.layers)) {
+    if (rec.entry) walkEntry(e.fqn, layer, rec.entry, "");
+    else if (rec.steps?.length) { scanBare(e.fqn, layer, rec.intro, {}); for (const s of rec.steps) { scanBare(e.fqn, layer, s.text, { step: s.n }); for (const y of s.sub || []) scanBare(e.fqn, layer, y.text, { step: s.n + y.n }); } }
+    else scanBare(e.fqn, layer, rec.kind === "unit" || rec.kind === "actor" ? rec.description : rec.text, {});
+  }
+
+  const numState = { q: "", kind: "all", source: "all", sort: "kind" };
+  function drawNums() {
+    const q = numState.q.trim().toLowerCase();
+    let list = NUM.filter((r) => (numState.kind === "all" || r.kind === numState.kind) && (numState.source === "all" || r.source === numState.source) && (!q || r.hay.includes(q)));
+    const ko = (r) => KINDS.findIndex((k) => k[0] === r.kind);
+    const byKind = (a, b) => ko(a) - ko(b) || cmp(a.cu || "", b.cu || "") || a.mag - b.mag || cmp(a.fqn, b.fqn);
+    if (numState.sort === "kind") list.sort(byKind);
+    if (numState.sort === "kindd") list.sort((a, b) => ko(a) - ko(b) || cmp(a.cu || "", b.cu || "") || b.mag - a.mag || cmp(a.fqn, b.fqn));
+    if (numState.sort === "sub") list.sort((a, b) => cmp(a.sub, b.sub) || cmp(a.fqn, b.fqn) || byKind(a, b));
+    $("numstat").textContent = `${nf(list.length)} of ${nf(NUM.length)} values`;
+    const grpOf = (r) => numState.sort === "sub" ? r.sub : KINDS[ko(r)][1] + (r.kind === "count" ? ` · ${r.cu}s` : "");
+    const counts = {}; for (const r of list) counts[grpOf(r)] = (counts[grpOf(r)] || 0) + 1;
+    let html = "", cur = null;
+    for (const r of list) {
+      const g = grpOf(r);
+      if (g !== cur) { cur = g; html += `<tr class="grp"><td colspan="4">${numState.sort === "sub" ? `<span class="dot" style="--sub:${SD.color(r.fqn)}"></span> ` : ""}${esc(g)}<span class="c">${counts[g]}</span></td></tr>`; }
+      html += `<tr><td class="v">${esc(r.value)}</td><td class="eq">${esc(r.eq || "")}</td><td class="own"><div class="w"><span class="tag ${r.source}">${r.source === "prose" ? "in prose" : r.source === "bare" ? "bare number" : "default"}</span></div>${chip(r.i)}</td><td>${bodyHtml(r.i)}</td></tr>`;
+    }
+    $("numbody").innerHTML = html || '<tr><td colspan="4" class="empty">No value matches.</td></tr>';
+  }
+  function viewNums(el) {
+    const kc = {}, sc = {}; for (const r of NUM) { kc[r.kind] = (kc[r.kind] || 0) + 1; sc[r.source] = (sc[r.source] || 0) + 1; }
+    el.innerHTML = `
+      <p class="method">${SD.label("computed")} Three kinds of row, labelled. <b>In prose:</b> a number followed by a unit word (ms, s, minutes, days, bytes, KiB, MiB, tokens, characters, attempts, results, times, percent…). <b>Default:</b> every <code>default:</code> of a data or config entry that starts with a number; its unit is the one written in the value, else the last word of the field or entry name when that is a unit word (<code>_ms</code>, <code>Seconds</code>, <code>-days</code>), else "no unit stated". <b>Bare number:</b> prose saying "default N", "defaults to N", "capped at N", "up to N" or "at most N" with no unit word after N. A limit phrased any other way, or a number inside backticks elsewhere, is not here. "=" converts to seconds or bytes so rows sort by magnitude. The filter also searches names and sentences: try <code>timeout</code>.</p>
+      <div class="bar">
+        <input class="search" id="numq" placeholder="Filter by value, name or words…  ( / )" value="${esc(numState.q)}" autocomplete="off" spellcheck="false">
+        <span class="sep">sort</span>
+        ${pills("nsort", numState.sort, [["kind", "kind, smallest first"], ["kindd", "kind, largest first"], ["sub", "subsystem"]])}
+        <span class="stat" id="numstat"></span>
+        <div class="row"><span class="sep" style="margin-left:0">kind</span>${pills("kind", numState.kind, [["all", "all", NUM.length], ...KINDS.map(([k, l]) => [k, l.toLowerCase(), kc[k] || 0])])}</div>
+        <div class="row"><span class="sep" style="margin-left:0">source</span>${pills("nsource", numState.source, [["all", "all"], ...NSRC.map(([k, l]) => [k, l, sc[k] || 0])])}</div>
+      </div>
+      <table class="nums"><thead><tr><th>Value</th><th>=</th><th>Where</th><th>Context</th></tr></thead><tbody id="numbody"></tbody></table>
+      ${DROPPED.length ? `<div class="dropped">${SD.label("computed")} Dropped as a false match (digits glued to a lone "s" read as a plural, not seconds): ${DROPPED.map((r) => `<div class="o"><div class="w"><code>${esc(r.value)}</code> ${chip(r.i)}</div>${bodyHtml(r.i)}</div>`).join("")}</div>` : ""}`;
+    drawNums();
+    $("numq").addEventListener("input", (ev) => { numState.q = ev.target.value; drawNums(); });
+    el.onclick = (ev) => {
+      for (const [attr, key] of [["kind", "kind"], ["nsort", "sort"], ["nsource", "source"]]) {
+        const p = ev.target.closest(`[data-${attr}]`);
+        if (p) { numState[key] = p.dataset[attr]; setOn(el, attr, numState[key]); drawNums(); return; }
+      }
+    };
+  }
+
+  // ---- 3. code map ------------------------------------------------------------
+  const MAPK = [["code", "code file"], ["data", "other file"], ["dir", "directory / glob"], ["crate", "crate"], ["cratelike", "crate-like name, not stated as a crate"]];
+  const MAP = [];
+  const fileNames = new Set(m.files.map((f) => f.file));
+  for (const f of m.files) {
+    const s = Math.max(0, f.sentence.indexOf(f.file));
+    MAP.push({ kind: /\.(rs|ts|py|js)$/.test(f.file) ? "code" : "data", name: f.file, src: f.src, sentence: f.sentence, i: matchOcc(f, s, s + f.file.length) });
+  }
+  const crateNames = new Set(m.crates.map((c) => c.crate));
+  for (const c of m.crates) {
+    const s = c.sentence.indexOf("`" + c.crate + "`");
+    MAP.push({ kind: "crate", name: c.crate, src: c.src, sentence: c.sentence, i: matchOcc(c, Math.max(0, s), s < 0 ? 0 : s + c.crate.length + 2) });
+  }
+  // From the backticked tokens: directories and globs, and codex-* names the crate pattern did not see.
+  const seenMap = new Set();
+  for (const t of m.tokens) {
+    const k = t.token;
+    const dir = k.includes("/") && (k.endsWith("/") || k.includes("*")) && !/\s/.test(k) && !k.includes("://") && k !== "/" && !fileNames.has(k) && !/^[^.]*\*$/.test(k);
+    const like = /^codex-[\w-]+$/.test(k) && !crateNames.has(k);
+    if (!dir && !like) continue;
+    const key = t.src + "\n" + k + "\n" + t.sentence; if (seenMap.has(key)) continue; seenMap.add(key);
+    const s = t.sentence.indexOf("`" + k + "`");
+    MAP.push({ kind: dir ? "dir" : "cratelike", name: k, src: t.src, sentence: t.sentence, i: matchOcc(t, Math.max(0, s), s < 0 ? 0 : s + k.length + 2) });
+  }
+  for (const r of MAP) { r.unit = unitOf(r.src); r.hay = (r.name + " " + r.src).toLowerCase(); r.hay2 = r.sentence.toLowerCase(); }
+  const tag = (k) => `<span class="tag ${k}">${MAPK.find((x) => x[0] === k)[1]}</span>`;
+  const mapState = { q: "", dir: "unit", kind: "all" };
+  function drawMap() {
+    const q = mapState.q.trim().toLowerCase();
+    const pool = MAP.filter((r) => mapState.kind === "all" || r.kind === mapState.kind);
+    // Names first; only when no file, crate or unit name matches does the filter fall back to the sentences.
+    let list = q ? pool.filter((r) => r.hay.includes(q)) : pool;
+    if (q && !list.length) list = pool.filter((r) => r.hay2.includes(q));
+    const names = new Set(list.map((r) => r.kind + r.name)), units = new Set(list.map((r) => r.unit));
+    $("mapstat").textContent = `${nf(list.length)} mentions · ${nf(names.size)} distinct names · ${nf(units.size)} units`;
+    const groups = new Map();
+    for (const r of list) { const k = mapState.dir === "unit" ? r.unit : r.kind + "\n" + r.name; (groups.get(k) || groups.set(k, []).get(k)).push(r); }
+    const ko = (r) => MAPK.findIndex((x) => x[0] === r.kind);
+    const keys = [...groups.keys()];
+    let html = "";
+    if (mapState.dir === "unit") {
+      keys.sort();
+      for (const k of keys) {
+        const rows = groups.get(k).sort((a, b) => ko(a) - ko(b) || cmp(sortKey(a.name), sortKey(b.name)));
+        const ncr = rows.filter((r) => r.kind === "crate").length, nfile = rows.filter((r) => r.kind === "code" || r.kind === "data").length, nother = rows.length - ncr - nfile;
+        html += `<div class="cm"><div class="cm-h">${SD.refChip(k)}<span class="n">${[ncr && plural(ncr, "crate"), nfile && plural(nfile, "file"), nother && `${nother} other`].filter(Boolean).join(" · ")}</span></div>${rows.map((r) => `<div class="cm-r"><div class="p">${tag(r.kind)}<code>${esc(r.name)}</code></div><div><div class="w">${chip(r.i, r.src === k ? "open at this sentence" : null)}</div>${bodyHtml(r.i)}</div></div>`).join("")}</div>`;
+      }
+    } else {
+      keys.sort((a, b) => ko(groups.get(a)[0]) - ko(groups.get(b)[0]) || cmp(sortKey(groups.get(a)[0].name), sortKey(groups.get(b)[0].name)));
+      for (const k of keys) {
+        const rows = groups.get(k).sort((a, b) => cmp(a.src, b.src)), r0 = rows[0];
+        const nu = new Set(rows.map((r) => r.unit)).size;
+        html += `<div class="cm"><div class="cm-h">${tag(r0.kind)}<code class="big">${esc(r0.name)}</code><span class="n">named in ${plural(nu, "unit")}</span></div>${rows.map((r) => `<div class="cm-r"><div class="p">${chip(r.i)}</div><div>${bodyHtml(r.i)}</div></div>`).join("")}</div>`;
+      }
+    }
+    $("maplist").innerHTML = html || '<div class="empty" style="margin-top:14px">No file, directory or crate matches.</div>';
+  }
+  function viewMap(el) {
+    const kc = {}; for (const r of MAP) kc[r.kind] = (kc[r.kind] || 0) + 1;
+    el.innerHTML = `
+      <p class="method">${SD.label("computed")} <b>A path or crate listed here is one the sysdef's text mentions, not a verified location in the repository.</b> <b>Files:</b> words ending in a file extension (.rs .ts .py .js are "code file", .toml .json .jsonl .md .yaml .sqlite and others are "other file", split by extension alone). <b>Crates:</b> backticked names listed right after the word "crate" or "crates". <b>Directory / glob:</b> a backticked token containing "/" that ends in "/" or contains "*" (left out: tokens with a space or "://", and names ending in "*" with no file extension such as <code>thread/*</code>, which the sysdef uses for request-method families; several of the rest are run-time directories, not source). <b>Crate-like:</b> a backticked <code>codex-…</code> name the crate pattern did not catch; the sysdef does not call it a crate there. The filter matches file, crate and unit names, and falls back to the sentences only when no name matches.</p>
+      <div class="bar">
+        <input class="search" id="mapq" placeholder="Filter by file, crate, unit or words…  ( / )" value="${esc(mapState.q)}" autocomplete="off" spellcheck="false">
+        ${pills("dir", mapState.dir, [["unit", "unit → files and crates"], ["item", "file or crate → units"]])}
+        <span class="stat" id="mapstat"></span>
+        <div class="row"><span class="sep" style="margin-left:0">show</span>${pills("mk", mapState.kind, [["all", "all", MAP.length], ...MAPK.map(([k, l]) => [k, l, kc[k] || 0])])}</div>
+      </div>
+      <div id="maplist"></div>`;
+    drawMap();
+    $("mapq").addEventListener("input", (ev) => { mapState.q = ev.target.value; drawMap(); });
+    el.onclick = (ev) => {
+      for (const [attr, key] of [["dir", "dir"], ["mk", "kind"]]) {
+        const p = ev.target.closest(`[data-${attr}]`);
+        if (p) { mapState[key] = p.dataset[attr]; setOn(el, attr, mapState[key]); drawMap(); return; }
+      }
+    };
+  }
+
+  // ---- tabs -------------------------------------------------------------------
+  const TABS = [
+    ["identifiers", "Identifiers", `${nf(TOK.length)}`, viewIds],
+    ["numbers", "Numbers", `${nf(NUM.length)}`, viewNums],
+    ["code-map", "Code map", `${nf(new Set(MAP.map((r) => r.kind + r.name)).size)}`, viewMap],
+  ];
+  let curTab = null;
+  function show(id) {
+    const t = TABS.find((x) => x[0] === id) || TABS[0];
+    if (t === curTab) return;
+    curTab = t;
+    SD.panel.close();
+    $("tabs").innerHTML = TABS.map((x) => `<button class="tab ${x === t ? "on" : ""}" data-tab="${x[0]}">${x[1]}<span class="c">${x[2]}</span></button>`).join("");
+    const v = $("view"); v.onclick = null; t[3](v);
+    if (location.hash.slice(1) !== t[0]) history.replaceState(null, "", "#" + t[0]);
+    window.scrollTo(0, 0);
+  }
+  $("tabs").addEventListener("click", (ev) => { const b = ev.target.closest("[data-tab]"); if (b) show(b.dataset.tab); });
+  window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+  document.addEventListener("keydown", (ev) => {
+    const q = document.querySelector(".bar .search");
+    if (ev.key === "/" && q && document.activeElement !== q) { ev.preventDefault(); q.focus(); }
+  });
+  show(location.hash.slice(1));
+})();
+</script>
+</body>
+</html>

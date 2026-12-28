@@ -1,0 +1,133 @@
+component: Codex.Environments.ExecServer
+description: >
+  A small JSON-RPC 2.0 server that spawns and controls processes and serves
+  filesystem operations on the machine it runs on. It is the executor side of
+  every non-local environment. Started as `codex exec-server` or the standalone
+  `codex-exec-server` binary (same arguments and `-c` overrides). It runs the
+  same in-process backends as `local`
+  ([Codex.Environments.LocalBackends]), so a remote command behaves like a
+  local one, sandbox included, which is how
+  [Codex.Environments.sandbox-on-the-executor] is met. The Rust client is
+  `ExecServerClient`; core wraps it as RemoteProcess and RemoteFileSystem.
+
+must:
+  handshake-first: >
+    A connection must send `initialize`, wait for its response, then send the
+    `initialized` notification before any other call. Any other notification is
+    answered with an error carrying request id -1.
+  ordered-mutations: >
+    On one connection, filesystem mutations (including `fs/open` in replace mode
+    and each `fs/writeBlock`) and writes to the same process run in arrival
+    order, even though up to 32 requests are dispatched concurrently.
+  processes-die-with-session: >
+    Managed processes belong to a session. If the session is not resumed within
+    the retention window after its connection drops, its processes are
+    terminated.
+
+data:
+  session:
+    description: >
+      Server-side state for one client, identified by the `sessionId` returned
+      from `initialize`. A dropped connection detaches it rather than destroying
+      it; it is kept for 80 s (the client's 50 s recovery window plus up to 25 s
+      of disconnect-detection skew and 5 s margin) together with undelivered
+      RPC output, then expired.
+    fields:
+      processes: Map of caller-chosen `processId` to managed process. Reusing an id is rejected.
+      file_handles: Open `fs/open` handles, ids at most 32 bytes.
+  wire-messages:
+    description: >
+      Requests, responses and notifications in the exec-server envelope. Bytes
+      (stdin, output chunks, file blocks) are base64. Paths are `file:` URIs;
+      native path strings are rejected. Errors use -32600 invalid request,
+      -32602 invalid params, -32603 internal.
+    fields:
+      initialize: >
+        Params `clientName`, optional `resumeSessionId`. Result `sessionId` and
+        `environmentInfo` (same shape as `environment/info`).
+      process/start: >
+        `processId`, `argv` (non-empty), `cwd`, `env`, `tty`, `pipeStdin`,
+        `arg0`, optional `metadata` (threadId and toolCallId, exported to the
+        child as CODEX_THREAD_ID and CODEX_TOOL_CALL_ID for correlation, not
+        authorization), optional env policy, shell snapshot request, portable
+        `sandbox` intent and managed-network settings. A request that needs
+        managed networking but lacks its details fails closed.
+      process/read: >
+        Poll buffered output after a `afterSeq` cursor with `maxBytes` and a
+        `waitMs` long-poll. Returns chunks, nextSeq, exited, exitCode, closed,
+        failure.
+      process/write: Base64 bytes to stdin; only PTY or `pipeStdin` processes accept writes.
+      process/signal: Sends `interrupt` to the process.
+      process/terminate: >
+        Kills immediately, or with `graceful` sends SIGTERM to the process group
+        and SIGKILL after 50 ms. Returns whether it was running.
+      notifications: >
+        `process/output` {processId, seq, stream stdout|stderr|pty, chunk},
+        `process/exited` {seq, exitCode, sandboxDenied}, `process/closed` after
+        the handle is removed. seq is per process and shared by all three.
+      filesystem: >
+        `fs/readFile`, `fs/writeFile`, `fs/open` (read, or replace with
+        `fileWriteStreaming`), `fs/readBlock`, `fs/writeBlock` (nonempty chunks
+        up to 1 MiB at an explicit offset), `fs/close`, `fs/createDirectory`,
+        `fs/getMetadata`, `fs/getMetadataBatch`, `fs/canonicalize`,
+        `fs/readDirectory` (at most 50,000 entries), `fs/walk`, `fs/remove`,
+        `fs/copy`, and `fs/watchMissing` with `fs/missingChanged` notifications
+        (at most 64 paths). Path requests may carry a `sandbox` policy.
+      environment-and-capabilities: >
+        `environment/info`, `environment/status`, `environmentConfig/read`
+        (executor-local config and requirements layers selected by TOML key
+        path, plus executor home and hostname), `capabilityRoots/discoverV1` and
+        `capabilities/discoverV2` (inventory of skills, plugins and MCP servers
+        installed on the executor; plugin manifests recognized at
+        `.codex-plugin/plugin.json`, `.claude-plugin/plugin.json`,
+        `.cursor-plugin/plugin.json`), and `http/request` with streamed
+        `http/request/bodyDelta`, so HTTP runs from the executor's network.
+      server-to-client: >
+        `network/policyRequest`, answered by `network/policyDecision`, lets the
+        executor ask the harness to rule on a network destination through
+        [Codex.Safety.NetworkProxy].
+
+config:
+  listen:
+    description: >
+      `--listen`. A WebSocket URL (one JSON-RPC message per WebSocket message)
+      or `stdio`.
+    default: ws://127.0.0.1:0
+  concurrent-requests:
+    type: integer
+    default: 32
+  ws-auth:
+    description: >
+      Opt-in connection-time auth for direct WebSocket listeners, the same flags
+      as the app-server (`--ws-auth capability-token --ws-token-sha256 HEX`,
+      token files, signed bearer tokens). Clients send `Authorization: Bearer`.
+      Not applied to stdio, remote registration or forwarding.
+
+behavior:
+  remote-registration: |
+    `codex exec-server --remote URL --environment-id ID`, for an executor with
+    no inbound connectivity.
+    1. Register with the environment registry in [Codex.Cloud], authenticated by
+       the ChatGPT login from [Codex.Auth], `CODEX_API_KEY`, a bearer read once
+       from stdin, an Agent Identity JWT, or AWS SigV4.
+    2. Connect out to the service-provided rendezvous WebSocket as that
+       environment.
+    3. Default transport Noise: binary protobuf `RelayMessageFrame`s carrying
+       encrypted payloads, demultiplexed by a harness-chosen UUIDv4 `stream_id`,
+       one independent connection processor per stream. Endpoints own
+       reliability: per-segment seq, cumulative ack plus ack bits on every
+       frame, segmentation and reassembly; the relay only routes.
+    4. Alternative `--remote-transport direct` (requires SigV4) carries plain
+       JSON-RPC; only a 409 on the handshake refreshes registration, 408, 429
+       and 5xx retry with backoff, other 4xx stop the executor.
+  forward: >
+    `codex exec-server forward --connect ws://HOST:PORT --remote ...` registers
+    like remote mode but opens a fresh WebSocket to a destination exec-server
+    per relay stream and passes payloads through unparsed; the destination owns
+    sessions and resumption.
+  client-recovery: |
+    In the harness, when a remote connection drops.
+    1. The environment becomes Recovering; the client reconnects and sends
+       `initialize` with `resumeSessionId`, retrying for up to 50 s.
+    2. On success retained output is replayed and processes continue; on
+       failure the environment becomes Disconnected.

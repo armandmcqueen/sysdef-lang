@@ -1,0 +1,74 @@
+component: Codex.Extensibility.Connectors
+description: >
+  Connectors, called "apps" in the UI and in config, are third-party
+  services such as calendar, GitHub or Drive that the user links to their
+  ChatGPT account. Codex reaches all of them through one MCP server that
+  OpenAI hosts. It is registered under the reserved name `codex_apps` at
+  `https://chatgpt.com/backend-api/ps/mcp` (derived from
+  `chatgpt_base_url`) with `auth = "chatgpt"`. Every tool on that server carries a
+  `connector_id`, and connector policy applies on top of ordinary MCP
+  handling ([Codex.Extensibility.Mcp]). The app directory comes from
+  `/connectors/directory/list` and is cached under `$CODEX_HOME`. The main
+  crate is `codex-connectors`. Hosts use the `app/*` methods of
+  [Codex.AppServer].
+
+must:
+  chatgpt-auth-only: >
+    Apps are available only when the `apps` feature is on, the user is
+    signed in through the Codex/ChatGPT backend ([Codex.Auth]), and the
+    thread is not isolated. Otherwise `codex_apps` is not registered at all.
+  policy-before-exposure: >
+    An app tool is registered for the model only if the app is enabled and
+    the tool passes its destructive and open-world gates. Turning an app off
+    hides its tools. It does not just deny their calls.
+
+data:
+  app-info:
+    description: >
+      One connector in the directory: id, name, description, logos,
+      branding, distribution channel, and whether it is accessible (the user
+      has linked an account) and enabled. Only accessible, enabled apps count
+      as available.
+
+config:
+  apps:
+    description: >
+      The `apps` table. `apps._default` holds `enabled` (default true),
+      `destructive_enabled` and `open_world_enabled` (both default true),
+      `default_tools_approval_mode` and `approvals_reviewer`. Each
+      `apps.<connector_id>` overrides the same fields and adds
+      `default_tools_enabled`, `omit_tools_from`, and per-tool
+      `tools.<name>.enabled|approval_mode|approvals_reviewer`. A tool is
+      matched by its raw name, then by its title. Settings from enabled
+      plugins' `.app.json` merge in below the user's own `apps` table.
+
+behavior:
+  tool-policy: |
+    Runs for each `codex_apps` tool when the turn's tools are built, and
+    again at call time.
+    1. Approval mode is the first one set among: a managed requirement, the
+       tool's `approval_mode`, the linked account's default, the app's
+       default, `apps._default`. Otherwise it is `auto`.
+    2. If the app is disabled, the tool is disabled.
+    3. If the tool, or the app's `default_tools_enabled`, sets `enabled`
+       explicitly, that value is used.
+    4. Otherwise the tool is enabled unless it is destructive while
+       `destructive_enabled` is false, or open-world while
+       `open_world_enabled` is false. A missing hint counts as true.
+    5. The approval mode then goes through the MCP approval decision
+       ([Codex.Extensibility.Mcp.tool-call]). A reviewer set on the app can
+       send prompts to [Codex.Safety.Guardian].
+  context: |
+    Runs when [Codex.Core.Context] assembles a turn.
+    1. If at least one app is accessible and enabled, add a developer-role
+       apps-instructions fragment explaining how to use `codex_apps` tools.
+    2. An `app://<id>` or `$<slug>` mention of an app in the user's input
+       counts as an explicit selection and is used to steer tool search.
+  auth-on-use: |
+    When a call fails because the account is not linked or has expired,
+    Codex sends the user an auth elicitation with a connect link, then
+    refreshes the `codex_apps` tool cache once it completes.
+
+connects_to:
+  Codex.ChatGptBackend: Lists the connector directory and serves the `codex_apps` MCP endpoint.
+  Codex.Extensibility.Mcp: Rides on the MCP runtime as the `codex_apps` registration.

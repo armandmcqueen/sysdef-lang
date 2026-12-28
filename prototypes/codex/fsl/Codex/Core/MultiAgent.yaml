@@ -1,0 +1,238 @@
+component: Codex.Core.MultiAgent
+description: >
+  Lets one agent thread spawn, message, wait on and stop other agent threads in
+  the same process. Every sub-agent is an ordinary thread created through
+  [Codex.Core.ThreadManager], with its own [Codex.Core.Session], rollout and
+  history; what makes it a sub-agent is its session source
+  (`SubAgent(ThreadSpawn {parent_thread_id, depth, agent_path, ...})`) and its
+  membership in the root's agent tree. All agents under one root share one
+  controller (`LocalAgentControl` over a `LocalAgentRuntime`, in
+  `core/src/agent/`), whose session id equals the root thread's id.
+  The model drives it entirely through tools. Implemented mostly in
+  `codex-core`; roles load via crate `codex-agent-roles`, the parent/child
+  graph persists via `codex-agent-graph-store`.
+
+  Three generations coexist, selected per model and feature
+  (see [Codex.Core.MultiAgent.version-selection]). V1 addresses agents by
+  thread id and lets a child run whenever it has input. V2 addresses agents by
+  task path, runs them in turn-scoped execution slots, delivers results through
+  a mailbox, and can unload idle children. V3 is V2 with workers that report
+  their own results (no automatic completion message, `stop_agent` instead of
+  `interrupt_agent`, no `followup_task`).
+
+must:
+  child-never-exceeds-parent-authority: >
+    A child's approval policy, sandbox, cwd and permission profile are copied
+    from the spawning turn and may only be narrowed (permission profiles are
+    intersected). A role layer may customize model, instructions, features and
+    skills but never replace the parent's authority. Met by
+    [Codex.Core.MultiAgent.spawn] step 3.
+  bounded-fanout: >
+    The number of concurrently open (V1) or running (V2/V3) children per root
+    is capped, and V1 nesting depth is capped, so a model cannot fork without
+    limit. Met by [Codex.Core.MultiAgent.spawn] step 1 and
+    [Codex.Core.MultiAgent.execution-slot].
+  results-reach-the-parent: >
+    When a child's turn reaches a final status the parent learns of it without
+    polling, even if the parent is idle or the child was unloaded. Met by
+    [Codex.Core.MultiAgent.completion].
+must_not:
+  recursive-internal-agents: >
+    Internal helper agents (memory consolidation, guardian reviewers, review
+    delegates) must not themselves get collaboration tools.
+
+data:
+  agent-path:
+    description: >
+      Canonical address of an agent in V2/V3: a slash path rooted at `/root`,
+      one segment per spawn, each segment the `task_name` given to
+      `spawn_agent` (lowercase letters, digits, underscores). Tools accept a
+      relative or canonical path. V1 uses the child's thread id instead.
+    type: string, e.g. /root/fix_tests/explore_ci
+  agent-status:
+    description: >
+      Derived purely from the agent's emitted events: TurnStarted gives
+      running; TurnComplete gives completed (carrying the last agent message)
+      or errored; TurnAborted gives interrupted (user interrupt or budget) or
+      errored; ShutdownComplete gives shutdown. Final statuses are everything
+      except pending_init, running and interrupted.
+    type: pending_init | running | interrupted | completed(message?) | errored(text) | shutdown | not_found
+  agent-metadata:
+    description: Registry identity of a loaded or unloaded agent.
+    fields:
+      agent_id: Thread id; absent while a spawn is reserved but not created.
+      agent_path: The [Codex.Core.MultiAgent.agent-path].
+      agent_nickname: >
+        Human-facing name reserved uniquely within the tree, drawn from the
+        role's `nickname_candidates` or the bundled `assets/agent/agent_names.txt`;
+        when the pool is exhausted the used set resets and names get a suffix.
+      agent_role: Role name, default `default`.
+  inter-agent-communication:
+    description: >
+      The message record carried by the `Op::InterAgentCommunication`
+      submission and recorded in the recipient's history.
+    fields:
+      author: agent path
+      recipient: agent path
+      other_recipients: list of agent paths
+      content: text
+      encrypted_content: Optional; model-provided encrypted payload passed through opaquely.
+      trigger_turn: Whether delivery may start a turn on an idle recipient.
+  delivery-mode:
+    description: >
+      How a message is delivered. QueueOnly puts it in the mailbox without
+      waking the agent (V2 `send_message`); WakeWorker starts a turn on an idle
+      worker (`followup_task`); TriggerTurn steers the active turn or starts one.
+    type: QueueOnly | WakeWorker | TriggerTurn
+  mailbox: >
+    One per agent in V2/V3. Pending inter-agent messages, held until the
+    recipient's history commits them at a sampling boundary; only that commit
+    consumes mail. `wait_agent` watches it.
+  spawn-edge: >
+    Persisted parent-to-child edge in the agent graph store (state DB backed),
+    status open | closed, so trees survive restart and resume can restore
+    ancestors before a descendant.
+
+config:
+  agents-enabled:
+    description: "`agents.enabled`. Turns collaboration tools on for V1. An enabled `features.multi_agent_v2` wins."
+    type: boolean
+    default: true
+  max-threads:
+    description: >
+      `agents.max_concurrent_threads_per_session`. V1 cap on open spawned
+      threads per root session; 0 is rejected.
+    type: integer
+    default: 6
+  max-depth:
+    description: "`agents.max_depth`. V1 nesting limit; a spawn whose depth would exceed it is refused. Ignored by V2."
+    type: integer
+    default: 1
+  default-subagent-model: "`agents.default_subagent_model` and `default_subagent_reasoning_effort`, used when a spawn names none."
+  multi-agent-v2:
+    description: "`features.multi_agent_v2` table, also the V2 feature switch (key `multi_agent_v2`, default off)."
+    fields:
+      max_concurrent_threads_per_session:
+        description: Running slots including the root, so children get this minus one.
+        default: 4
+      default_wait_timeout_ms: {type: integer, default: 30000}
+      min_wait_timeout_ms: {type: integer, default: 10000}
+      max_wait_timeout_ms: {type: integer, default: 3600000}
+      tool_namespace: {description: Namespace for V2 tools., default: collaboration}
+      preserve_fork_prefix: {description: On full forks keep the parent's model-visible history and append the child's instructions instead of rebuilding context., default: true}
+      expose_spawn_agent_environment_ids: Adds `environment_ids` to `spawn_agent` so a parent can restrict which environments a child inherits. Default false.
+      expose_spawn_agent_model_overrides: Exposes `model` and `reasoning_effort` on V2 `spawn_agent`.
+
+behavior:
+  version-selection: |
+    1. If feature `multi_agent_v2` is on, use the model catalog's version when
+       it is V2 or V3, else V2.
+    2. Else if `agents.enabled` is false, disabled.
+    3. Else use the model catalog's version if it names one.
+    4. Else V1 when the deprecated `multi_agent` feature (default on) is
+       enabled, otherwise disabled.
+  spawn: |
+    Triggered by the `spawn_agent` tool.
+    1. Reserve capacity: V1 checks depth (parent depth + 1 against max-depth)
+       and open-thread count in the shared registry; V2/V3 check that the
+       task path is free. A reservation guard releases the slot if any later
+       step fails.
+    2. Resolve the role (`agent_type`, default `default`) and reserve a
+       nickname.
+    3. Build the child config from the parent's effective config plus the
+       spawning step's model, reasoning settings, approval policy, approvals
+       reviewer, sandbox, cwd, environments and plugin choices; then apply the
+       role layer; then the spawn's `model` / `reasoning_effort` overrides
+       (falling back to default-subagent-model). This is how
+       [Codex.Core.MultiAgent.child-never-exceeds-parent-authority] is met.
+    4. Choose history: V1 `fork_context: true` or V2 `fork_turns: all`
+       (the V2 default) copies the parent's history, sanitized so an
+       unfinished turn and parent-only fragments are dropped; otherwise the
+       child starts with only base context and the task message.
+    5. Start the thread through [Codex.Core.ThreadManager] with the sub-agent
+       session source, record the spawn edge, and submit the task as the
+       child's first input (bypassing host turn admission, see
+       [Codex.Core.ExtensionHost.turn-admission]).
+    6. Return the agent id (V1) or canonical task path and nickname (V2).
+  execution-slot: |
+    V2/V3 only; root and V1 turns are unrestricted.
+    1. Before a child turn starts it must acquire one of the tree's running
+       slots (max_concurrent_threads_per_session minus one).
+    2. The slot is held by an execution guard for the life of the turn and
+       released when the turn ends, is interrupted or is stopped.
+    3. An idle child may be evicted (runtime unloaded, config and environment
+       bindings kept in the registry) and is reloaded transparently when a
+       message or follow-up arrives.
+  completion: |
+    1. When a child's status becomes final, the controller formats a
+       completion notice ("Agent errored: ..." with a truncated error,
+       "Agent shut down.", or the child's final message) authored by the
+       child and addressed to its parent.
+    2. V1 delivers it into the parent as an inter-agent message; V2 places it
+       in the parent's mailbox; V3 skips successful completions because
+       workers report through `send_message` themselves.
+    3. The parent sees it at its next sampling boundary, or `wait_agent`
+       returns. A notice for an idle parent is kept until consumed.
+  wait: |
+    V1 `wait_agent` takes agent ids and blocks until any reaches a final
+    status or the timeout passes, returning statuses (empty on timeout). V2
+    `wait_agent` blocks until any live agent's mailbox gets an update, new
+    user input is steered in, or the timeout passes; it returns only a
+    summary of who has updates, never the content, which arrives as messages
+    in history. Timeouts are clamped to the configured min and max.
+
+components:
+  ToolSurface:
+    description: >
+      The model-facing tools. V1 tools live in namespace `multi_agent_v1`:
+      `spawn_agent` (message or items, agent_type, fork_context, model,
+      reasoning_effort), `send_input` (target, message or items, interrupt),
+      `wait_agent`, `resume_agent` (reopen a closed agent by id) and
+      `close_agent`. V2/V3 tools live in namespace `collaboration` by default:
+      `spawn_agent` (required task_name and message; agent_type, fork_turns
+      all|none, model, reasoning_effort), `send_message` (queue only),
+      `followup_task` (V2: wake an idle worker or deliver at the next
+      boundary), `wait_agent`, `list_agents` (optional path_prefix),
+      `interrupt_agent` (V2) or `stop_agent` (V3: stop the turn and release
+      the slot). `agent_type` is shown only when roles exist; message
+      arguments are marked encrypted so they can be passed through opaquely.
+      Registered through [Codex.Tools.Router].
+  Roles:
+    description: >
+      Named presets for children. Built in: `default`, `explorer` (fast,
+      read-focused codebase questions, own config file) and `worker`
+      (execution work, with guidance to assign file ownership). User roles
+      come from `agents.<name>` entries (description, config_file,
+      nickname_candidates) and from `*.toml` files under each config folder's
+      `agents/` directory; a role's config file is a config layer limited to
+      developer_instructions, model, reasoning, verbosity, personality,
+      service tier, features and skills. Role descriptions are rendered into
+      the `spawn_agent` description.
+    connects_to:
+      Codex.Config.Layers: Reads role declarations and role config layers.
+  MessageBoard:
+    description: >
+      An optional shared channel-and-thread board for agents in one tree
+      (crates `codex-message-board`, `-mcp`, `agent-message-board-client`,
+      `-host`, extension `ext/agent-message-board`). Tools: `create_channel`,
+      `get_channels`, `list_threads`, `search_posts`, `read_thread`,
+      `read_post`, `subscribe`, `unsubscribe`, `post` (plus `append`, which
+      writes evidence without notifying). Posts carry author agent path and
+      timestamps; subscribers get a truncated preview notification through
+      ordinary agent-message scheduling. Backends are local SQLite (namespace
+      `agent_message_board`), in-memory, or a remote HTTP board with a bearer
+      token; an MCP adapter exposes the same tools to non-Codex agents. Tool
+      arguments are capped at 128 KiB and responses at 11,900 bytes. Guardian
+      V3 uses a board as its evidence store.
+  Delegate:
+    description: >
+      `run_codex_thread_one_shot` (`core/src/codex_delegate.rs`): a private
+      sub-Codex thread that never asks the user for approval, used by
+      [Codex.Core.Review] rather than by collaboration tools.
+
+connects_to:
+  Codex.Core.ThreadManager: Creates, resumes, evicts and reloads child threads.
+  Codex.Core.Session: Submits task input, inter-agent messages and interrupts to children; watches their status events.
+  Codex.Persistence.StateDb: Persists spawn edges and loads unloaded agents' metadata.
+  Codex.Core.ExtensionHost: Notifies message-lifecycle contributors when a message is published and when it is committed.
+  Codex.Safety.Guardian: Guardian V3 and native reviewers run as agents in the tree and read the message board.

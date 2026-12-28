@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P16 · Roles</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .stick { position: sticky; top: 44px; z-index: 15; background: var(--bg); padding: 10px 0 8px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab { border: 1px solid var(--line); background: var(--panel); border-radius: 9px; padding: 5px 14px; text-align: left; color: var(--ink); display: flex; gap: 10px; align-items: baseline; }
+  .tab.on { border-color: var(--ink); box-shadow: inset 0 -3px 0 var(--ink); }
+  .tab .nm { font-size: 16px; font-weight: 650; }
+  .tab .ct { font-size: 12px; color: var(--muted); }
+  .jump { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .jump a.pill { color: var(--ink); } .jump a.pill b { font-weight: 650; } .jump a.pill:hover { text-decoration: none; border-color: var(--ink); }
+  .jump a.pill.llm { background: var(--llm-soft); border-color: #e3d5f5; color: var(--llm); }
+  .who h1 { font-size: 26px; margin-bottom: 2px; }
+  .who .meta { font-size: 12px; color: var(--faint); margin-bottom: 10px; display: flex; gap: 8px; align-items: center; }
+  .who .meta .file { font-family: var(--mono); }
+  .who .conn { margin-top: 12px; }
+  .sparse { background: var(--warn-soft); border: 1px solid #f3dcc0; border-radius: 8px; padding: 9px 13px; margin-top: 14px; font-size: 13.5px; }
+  .sec { margin-top: 34px; scroll-margin-top: 140px; }
+  .sec > h2 { font-size: 18px; display: flex; gap: 9px; align-items: baseline; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  .sec > h2 .n { color: var(--faint); font-weight: 500; font-size: 14px; }
+  .sec > .how { font-size: 12.5px; color: var(--muted); margin: 6px 0 4px; }
+  .sec.llm { border: 1px solid #e3d5f5; background: #fbf8fe; border-radius: 10px; padding: 14px 16px 16px; }
+  .sec.llm > h2 { border-bottom-color: #e3d5f5; }
+  .grp { margin-top: 16px; }
+  .grp > .gh { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin-bottom: 4px; display: flex; align-items: center; gap: 2px; }
+  .grp > .gh .n { color: var(--faint); font-weight: 500; margin-left: 6px; text-transform: none; letter-spacing: 0; }
+  .row { padding: 8px 0 8px 10px; border-bottom: 1px solid var(--line-soft); border-left: 3px solid var(--line-soft); margin-bottom: 2px; }
+  .row.must { border-left-color: #bfe3cf; }
+  .row.must_not { border-left-color: var(--no); }
+  .row .hd { display: flex; gap: 7px; align-items: baseline; flex-wrap: wrap; margin-bottom: 2px; }
+  .row .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; }
+  .row.must > .hd .tag { background: var(--ok-soft); color: var(--ok); }
+  .row.must_not > .hd .tag { background: var(--no-soft); color: var(--no); }
+  .row .stepn { font-size: 12px; font-weight: 650; color: var(--accent); white-space: nowrap; }
+  .row .mw { margin-left: auto; font-size: 11.5px; color: var(--computed); white-space: nowrap; }
+  .row .mw b { font-family: var(--mono); font-weight: 500; background: var(--computed-soft); padding: 0 4px; border-radius: 3px; }
+  .row .why { font-size: 13px; color: var(--llm); margin-top: 3px; }
+  .nest { margin: 8px 0 0 18px; }
+  .nest > .cap { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .nest .row { border-bottom: 0; background: rgba(255,255,255,0.6); }
+  mark.q { background: #ffe58a; padding: 1px 2px; }
+  mark.lq { background: #ead9fb; padding: 1px 2px; border-radius: 2px; }
+  mark.pq { background: none; border-bottom: 2px dotted var(--llm); color: inherit; }
+  .rule { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 13px; margin: 10px 0 0; font-size: 13px; color: #444; }
+  .rule summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+  .rule ul { margin: 6px 0 4px; padding-left: 1.2em; }
+  .rule li { margin-bottom: 4px; }
+  .rule .ex { color: var(--muted); }
+  .rule .tally { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .rule .tally span { font-family: var(--mono); font-size: 12px; background: var(--computed-soft); color: var(--computed); border-radius: 3px; padding: 0 6px; }
+  .surf { margin-top: 12px; }
+  .surf .top { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; align-items: baseline; }
+  .surf .counts { font-size: 12.5px; color: var(--muted); margin: 6px 0; }
+  .surf .hop { margin: 8px 0 0 14px; padding-left: 12px; border-left: 2px solid var(--line); }
+  .surf .hop .cap, .surf details summary { font-size: 12px; color: var(--muted); margin-bottom: 4px; cursor: default; }
+  .surf details { margin-top: 8px; } .surf details summary { cursor: pointer; }
+  .also summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="stick"><div class="tabs" id="tabs"></div><div class="jump" id="jump"></div></div>
+  <div id="page"></div>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P16 · Roles", "Codex makes different promises to different people. Read the system from one role's seat: what it is promised, what it does, what it touches.", ["source", "computed", "llm"]);
+  const esc = SD.esc;
+  const ACTORS = SD.rec(SD.root, "hl").actors;          // declared on the root unit
+  const derived = await SD.derived("roles");
+  const reqDerived = await SD.derived("requirements");  // HL promise -> refining FSL requirements (LLM-read)
+
+  // ---- the word-matching rule (stated on the page in ruleHtml below) --------
+  // Page chrome, not content: spellings to look for. "admin" is the one alias.
+  const ALIAS = { Administrator: ["admin"] };
+  // Roles whose capitalized singular is ambiguous at the start of a sentence, because the
+  // word is also an ordinary data adjective there (the page shows the skipped cases).
+  const INITIAL_AMBIGUOUS = { User: true };
+  const DET = "the|a|an|every|each|any|your|no";
+  const DATA_NOUNS = "messages?|inputs?|layers?|file|code|config|role|turn|prompts?|instructions";
+  const DATA_NEXT = new RegExp(`^\\s+(\\u0000|(${DATA_NOUNS})\\b)`);
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Backticked code and [references] are blanked (same length) so nothing inside them matches.
+  const TOKEN = /`[^`\n]+`|\[[A-Za-z][\w.-]*\]/g;
+  const mask = (t) => t.replace(TOKEN, (m) => "\u0000".repeat(m.length));
+  const tokenRanges = (t) => [...t.matchAll(TOKEN)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const SENT_START = /(^|[.!?:]["')\]]*\s+|\n\s*(-\s+|\d+\.\s+)?)$/;
+  // Plural "users" that plainly means accounts on a computer, not the role.
+  const osUser = (before, after) => /\blocal\s+$/.test(before) || /^\s+of\s+the\s+machine\b/.test(after);
+  const squish = (s) => s.replace(/\s+/g, " ").trim();
+
+  // Things the rule looked at and skipped, per role and reason: { actor: { reason: Map(example -> n) } }.
+  // The rule box shows these, so every example on the page is a real one from the sysdef.
+  const skipped = Object.fromEntries(ACTORS.map((a) => [a, {}]));
+  const skip = (a, reason, ex) => { const m = (skipped[a][reason] ||= new Map()); ex = squish(ex); m.set(ex, (m.get(ex) || 0) + 1); };
+
+  // All role matches in one text: { actorFqn: [{start, end, word, rule}] }
+  const findRoles = (text, collect) => {
+    const out = {}; const masked = mask(text); const ends = new Set();
+    const add = (a, start, end, rule) => { (out[a] ||= []).push({ start, end, word: text.slice(start, end), rule }); ends.add(end); };
+    const forms = (a) => { const name = SD.E[a].name; return { name, lows: [name.toLowerCase(), ...(ALIAS[name] || [])] }; };
+    for (const a of ACTORS) {
+      const { name, lows } = forms(a);
+      let m;
+      // 0. a declared reference to the actor
+      const ref = new RegExp(reEsc("[" + a + "]"), "g");
+      while ((m = ref.exec(text))) add(a, m.index, m.index + m[0].length, "reference");
+      // 1. capitalized name (or capitalized alias) outside code
+      const caps = [name, ...lows.slice(1).map((x) => x[0].toUpperCase() + x.slice(1))].sort((x, y) => y.length - x.length);
+      const cap = new RegExp(`(?<![\\w-])(?:${caps.join("|")})(s?)('s|’s)?(?![\\w/-])`, "g");
+      while ((m = cap.exec(masked))) {
+        const before = masked.slice(0, m.index), after = masked.slice(m.index + m[0].length);
+        if (!m[1] && INITIAL_AMBIGUOUS[name] && SENT_START.test(before)) continue;
+        if (!m[2] && DATA_NEXT.test(after)) continue;
+        if (m[1] && osUser(before, after)) continue;
+        add(a, m.index, m.index + m[0].length, "capitalized");
+      }
+      for (const low of lows) {
+        // 2. lower-case plural
+        const pl = new RegExp(`(?<![\\w-])${low}s(?![\\w/-])`, "g");
+        while ((m = pl.exec(masked))) {
+          if (osUser(masked.slice(0, m.index), masked.slice(m.index + m[0].length))) continue;
+          add(a, m.index, m.index + m[0].length, "plural");
+        }
+        // 3. lower-case singular after a determiner (one word may sit between), unless a data noun follows
+        const sg = new RegExp(`\\b(${DET})\\s+(?:[a-z]+\\s+)?(${low}(?:'s|’s)?)(?![\\w/-])`, "gi");
+        while ((m = sg.exec(masked))) {
+          if (m[2][0] !== low[0]) continue;                       // capitalized: rule 1's job
+          const after = masked.slice(m.index + m[0].length);
+          if (!/'s|’s/.test(m[2]) && DATA_NEXT.test(after)) continue;
+          const start = m.index + m[0].length - m[2].length;
+          add(a, start, start + m[2].length, "after a determiner");
+        }
+      }
+    }
+    // 4. "… or admin": lower-case singular joined by or/and to a role word already matched
+    for (const a of ACTORS) {
+      const { lows } = forms(a);
+      const co = new RegExp(`\\s+(?:or|and)\\s+(${lows.join("|")})(?![\\w/'’-])`, "g"); let m;
+      while ((m = co.exec(masked))) {
+        if (!ends.has(m.index)) continue;
+        const start = m.index + m[0].length - m[1].length;
+        if (!(out[a] || []).some((x) => x.start === start)) add(a, start, start + m[1].length, "joined by or/and");
+      }
+    }
+    for (const a in out) out[a].sort((x, y) => x.start - y.start);
+    // Every other appearance of the role's spellings, with the reason the rule left it out.
+    if (collect) for (const a of ACTORS) {
+      const { name, lows } = forms(a); const ranges = tokenRanges(text);
+      const any = new RegExp(`(?<![A-Za-z])(${[...lows].sort((x, y) => y.length - x.length).join("|")})(s)?(?![a-rt-z])`, "gi"); let m;
+      while ((m = any.exec(text))) {
+        const i = m.index, j = i + m[0].length;
+        if ((out[a] || []).some((x) => x.start < j && i < x.end)) continue;
+        const tok = ranges.find((r) => r.start <= i && i < r.end);
+        const before = text.slice(0, i), after = text.slice(j);
+        const next = (after.match(/^(?:'s|’s)?\s+(`[^`\n]+`|[\w-]+)/) || [])[1], prev = (before.match(/([\w-]+)\s+$/) || [])[1];
+        if (tok) skip(a, "code", text.slice(tok.start, tok.end));
+        else if (/[\w\/-]$/.test(before) || /^[\w\/-]/.test(after)) skip(a, "compound", (before.match(/[\w\/.-]*$/)[0] + m[0] + after.match(/^[\w\/-]*/)[0]).replace(/\.$/, ""));
+        else if (m[2] && osUser(before, after)) skip(a, "os", /^\s+of\s+the\s+machine/.test(after) ? m[0] + " of the machine" : "local " + m[0]);
+        else if (!m[2] && m[0][0] === name[0] && INITIAL_AMBIGUOUS[name] && SENT_START.test(mask(before))) skip(a, "initial", m[0] + (next ? " " + next : ""));
+        else if (DATA_NEXT.test(mask(text).slice(j))) skip(a, "data", m[0] + " " + next);
+        else skip(a, "bare", (prev ? prev + " " : "") + m[0]);
+      }
+    }
+    return out;
+  };
+
+  // Render sysdef text with spans marked: [{start, end, cls}], earlier spans win an overlap.
+  const marked = (text, spans) => {
+    const ranges = tokenRanges(text), keep = [];
+    for (const s of spans) {
+      let { start, end } = s;                                   // never cut a `code` span or [reference] in half
+      for (const r of ranges) { if (r.start < start && start < r.end) start = r.start; if (r.start < end && end < r.end) end = r.end; }
+      if (end > start && !keep.some((k) => k.start < end && start < k.end)) keep.push({ start, end, cls: s.cls });
+    }
+    let t = text;
+    for (const k of keep.sort((x, y) => y.start - x.start)) t = t.slice(0, k.start) + "\u0001" + k.cls + "\u0003" + t.slice(k.start, k.end) + "\u0002" + t.slice(k.end);
+    return SD.inline(t).replace(/\u0001(\w+)\u0003/g, '<mark class="$1">').replace(/\u0002/g, "</mark>");
+  };
+  // Find a verbatim quote in raw text the way the grounding check compares them (case, whitespace,
+  // brackets, backticks ignored; "..." splits it into pieces). Returns raw spans, or null.
+  const locate = (text, quote) => {
+    const fix = (c) => ({ "“": '"', "”": '"', "‘": "'", "’": "'" }[c] || c);
+    let n = ""; const idx = [];
+    for (let i = 0; i < text.length; i++) {
+      const c = fix(text[i]);
+      if ("[]`*".includes(c)) continue;
+      if (/\s/.test(c)) { if (n && !n.endsWith(" ")) { n += " "; idx.push(i); } continue; }
+      n += c.toLowerCase(); idx.push(i);
+    }
+    const norm = (s) => [...s].map(fix).join("").replace(/[\[\]`*]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const pieces = String(quote).split(/\.\.\.|…/).map((p) => norm(p).replace(/^[ .,;:]+|[ .,;:]+$/g, "")).filter(Boolean);
+    if (!pieces.length) return null;
+    const out = []; let pos = 0;
+    for (const p of pieces) { const k = n.indexOf(p, pos); if (k < 0) return null; out.push({ start: idx[k], end: idx[k + p.length - 1] + 1 }); pos = k + p.length; }
+    return out;
+  };
+  const sentenceAt = (text, i) => {
+    let s = i, e = i;
+    while (s > 0 && !(/[.!?]/.test(text[s - 2] || "") && /\s/.test(text[s - 1])) && !(text[s - 1] === "\n" && text[s - 2] === "\n")) s--;
+    while (e < text.length && !(/[.!?]/.test(text[e]) && /\s|^$/.test(text[e + 1] || "")) && !(text[e] === "\n" && text[e + 1] === "\n")) e++;
+    return text.slice(s, e + 1).trim();
+  };
+
+  // ---- scan the whole model once ------------------------------------------
+  // The scannable parts of one layer record: [{ part, step, text }]
+  const partsOf = (r) => {
+    if (r.kind === "behavior" && r.steps?.length) {
+      const p = r.intro ? [{ part: "intro", step: null, text: r.intro }] : [];
+      for (const s of r.steps) { p.push({ part: "step", step: s.n, text: s.text }); for (const x of s.sub || []) p.push({ part: "step", step: s.n + x.n, text: x.text }); }
+      return p;
+    }
+    if (r.kind === "unit" || r.kind === "actor") return [{ part: "description", step: null, text: r.description || "" }, ...(r.connects_to || []).map((c) => ({ part: "connection", step: null, text: c.text }))];
+    return [{ part: "text", step: null, text: r.text }];
+  };
+  // row: { fqn, layer, kind, part, step, text, spans, src: "word"|"llm", ms?, why?, quote?, children }
+  const hits = Object.fromEntries(ACTORS.map((a) => [a, []]));
+  for (const e of Object.values(SD.E)) for (const layer of ["hl", "fsl"]) {
+    const r = e.layers[layer]; if (!r) continue;
+    for (const p of partsOf(r)) {
+      if (!p.text) continue;
+      const found = findRoles(p.text, !ACTORS.includes(e.fqn));
+      for (const a in found) if (a !== e.fqn) hits[a].push({ fqn: e.fqn, layer, kind: r.kind, ...p, ms: found[a], src: "word", spans: found[a].filter((m) => m.rule !== "reference").map((m) => ({ ...m, cls: "q" })), quote: panelQuote(r.kind, p.text, found[a][0].start), children: [] });
+    }
+  }
+  // The sentence to highlight in the source panel. Data and config text is flattened as
+  // "field: description", and the panel shows the field name in its own cell, so drop it.
+  function panelQuote(kind, text, i) { const q = sentenceAt(text, i); return kind === "data" || kind === "config" ? q.replace(/^[\w.-]+:\s+/, "") : q; }
+  const isReq = (h) => h.kind === "must" || h.kind === "must_not";
+  const named = (a, fqn, step) => hits[a].some((h) => h.fqn === fqn && (step == null || h.kind !== "behavior" || String(h.step) === String(step)));
+
+  // An LLM item as a row: the whole step or requirement it cites, from the layer whose text
+  // holds the quote, with the quote marked inside it.
+  const llmRow = (it) => {
+    const e = SD.E[it.fqn]; const cands = [];
+    for (const layer of ["hl", "fsl"]) if (e.layers[layer]) for (const p of partsOf(e.layers[layer])) cands.push({ layer, kind: e.layers[layer].kind, ...p });
+    cands.sort((x, y) => (String(y.step) === String(it.step)) - (String(x.step) === String(it.step)));
+    for (const c of cands) { const sp = locate(c.text, it.quote); if (sp) return { fqn: it.fqn, ...c, spans: sp.map((s) => ({ ...s, cls: "lq" })), src: "llm", why: it.why, quote: it.quote, children: [] }; }
+    // The quote passed the check on the entity's joined text but spans two parts: show it alone.
+    const layer = e.layers.fsl ? "fsl" : "hl";
+    return { fqn: it.fqn, layer, kind: e.layers[layer].kind, part: it.step ? "step" : "text", step: it.step || null, text: it.quote, spans: [], src: "llm", why: it.why, quote: it.quote, quoteOnly: true, children: [] };
+  };
+  const refinedBy = {};
+  for (const it of reqDerived?.items || []) if (it.refined_by?.length) refinedBy[it.req] = it.refined_by;
+
+  // ---- shared pieces --------------------------------------------------------
+  const subOrder = [SD.root, ...SD.rec(SD.root, "hl").components];
+  const subKey = (fqn) => { const s = SD.subsystem(fqn); return s && SD.E[SD.root + "." + s]?.kind === "unit" ? SD.root + "." + s : SD.root; };
+  // Group rows by subsystem (the sysdef's own order), HL before FSL inside each.
+  const grouped = (rows) => {
+    const g = new Map();
+    for (const r of rows) { const k = subKey(r.fqn); if (!g.has(k)) g.set(k, []); g.get(k).push(r); }
+    return [...g.keys()].sort((x, y) => subOrder.indexOf(x) - subOrder.indexOf(y)).map((k) => {
+      const list = g.get(k).sort((x, y) => (x.layer === y.layer ? 0 : x.layer === "hl" ? -1 : 1));
+      const nh = list.filter((r) => r.layer === "hl").length;
+      return `<div class="grp"><div class="gh"><span class="dot" style="--sub:${SD.color(k === SD.root ? "Codex" : k)}"></span>${esc(k === SD.root ? SD.root + " (whole system)" : SD.E[k].name)}<span class="n">${list.length} · ${nh} HL, ${list.length - nh} FSL</span></div>${list.map(rowHtml).join("")}</div>`;
+    }).join("");
+  };
+  const stepLabel = (h) => h.part === "step" ? `step ${esc(h.step)}` : h.part === "intro" ? "intro" : h.part === "text" ? "" : esc(h.part);
+  const rowHtml = (h) => {
+    const chip = SD.cite({ fqn: h.fqn, quote: h.quote, step: h.part === "step" ? h.step : null }).replace(/ · step [^<]*<\/a>$/, "</a>");
+    const mw = h.src === "word" ? `<span class="mw">matched ${[...new Set(h.ms.map((m) => m.word))].map((w) => `<b>${esc(w)}</b>`).join(" ")}</span>` : "";
+    const kids = h.children.map((c) => `<div class="nest"><div class="cap">↳ ${c.pair === "same" ? `${SD.label("computed")} the FSL requirement of the same name` : `${SD.label("llm")} pairs this with the promise above as its FSL refinement, from ${c.pairShown ? "the dotted-underlined words" : `“${SD.inline(c.pairQuote)}”`}`}</div>${rowHtml(c.row)}</div>`).join("");
+    return `<div class="row ${isReq(h) ? h.kind : ""}"><div class="hd">${isReq(h) ? `<span class="tag">${h.kind === "must" ? "must" : "must not"}</span>` : ""}${chip}${stepLabel(h) ? `<span class="stepn">${stepLabel(h)}</span>` : ""}${SD.label(h.layer)}${h.kind !== "behavior" && !isReq(h) ? `<span class="kind">${esc(h.kind)}</span>` : ""}${mw}</div>${h.quoteOnly ? `<div class="quote">“${SD.inline(h.text)}”</div>` : `<div class="prose small">${marked(h.text, h.spans)}</div>`}${h.why ? `<div class="why">${SD.label("llm")} ${esc(h.why)}</div>` : ""}${kids}</div>`;
+  };
+  const section = (id, title, label, n, how, body, cls = "") => `<div class="sec ${cls}" id="${id}"><h2>${esc(title)} <span class="n">${n}</span> ${SD.label(label)}</h2>${how ? `<div class="how">${how}</div>` : ""}${body}</div>`;
+  const connList = (list) => `<div class="conn">${list.map((c) => `${SD.refChip(c.target)}<span class="prose small">${SD.inline(c.text)}</span>`).join("")}</div>`;
+  const conns = (fqn) => { const seen = new Set(), out = []; for (const l of ["hl", "fsl"]) for (const c of SD.E[fqn].layers[l]?.connects_to || []) if (!seen.has(c.target)) { seen.add(c.target); out.push({ ...c, layer: l }); } return out; };
+
+  const ruleHtml = (a) => {
+    const name = SD.E[a].name, low = name.toLowerCase(), al = ALIAS[name] || [];
+    const tally = {}; for (const h of hits[a]) for (const m of h.ms) tally[m.word] = (tally[m.word] || 0) + 1;
+    // Real skipped cases for this role, most frequent first; nothing is shown when there are none.
+    const ex = (reason, max = 5) => { const m = skipped[a][reason]; if (!m) return ""; const all = [...m.entries()].sort((x, y) => y[1] - x[1]); const total = all.reduce((s, x) => s + x[1], 0);
+      return ` <span class="ex">Skipped for this role, ${total} ${total === 1 ? "time" : "times"}: ${all.slice(0, max).map(([w, n]) => `<code>${esc(w)}</code>${n > 1 ? " ×" + n : ""}`).join(", ")}${all.length > max ? `, and ${all.length - max} more spellings` : ""}.</span>`; };
+    const lows = `<b>${esc(low)}</b>${al.map((x) => ` or <b>${esc(x)}</b>`).join("")}`;
+    return `<details class="rule"><summary>The matching rule: how “names this role” is decided ${SD.label("computed")} <span class="muted" style="font-weight:400">whole words, both spellings; it tries to leave out the data sense and can still be wrong · open to read it and its known errors</span></summary>
+      <ul>
+        <li>${[name, ...al.map((x) => x[0].toUpperCase() + x.slice(1))].map((x) => `<b>${esc(x)}</b> or <b>${esc(x)}s</b>`).join(", ")}, capitalized, as a whole word.${INITIAL_AMBIGUOUS[name] ? ` A singular <b>${esc(name)}</b> that is the first word of a sentence is skipped, because there the capital may only come from position.${ex("initial")}` : ""}</li>
+        <li>${lows}, lower case, only after one of <i>${DET.split("|").join(", ")}</i>, directly or with one word between (a determiner, an optional adjective, then the role word), or joined by “or” / “and” to a role word that already matched.</li>
+        <li>${lows.replace(/<\/b>/g, "s</b>")}, lower-case plural, always.</li>
+        <li>In either spelling, skipped when the next word is a data noun (<i>${DATA_NOUNS.replace(/\?/g, "").split("|").join(", ")}</i>) or backticked code, unless the role word is a possessive.${ex("data")}</li>
+        <li>Plurals are skipped in the phrases “… of the machine” and “local …”, which mean accounts on a computer.${ex("os")}</li>
+        <li>A reference chip to ${SD.refChip(a)} always counts.</li>
+        <li>Never matched: anything inside backticks or inside a [reference].${ex("code")}</li>
+        <li>Never matched: a spelling touching a hyphen, underscore, slash or other letters.${ex("compound")}</li>
+      </ul>
+      <b>Errors that remain.</b> Missed: the lower-case word with no determiner before it.${ex("bare", 8)} Also missed: pronouns, and any other word the sysdef uses for this role; the LLM section is the only place those can show up. Wrongly counted: the role word used for someone else in a phrase the rule does not know, an adjective use before a noun that is not in the data-noun list, and, with the one-word allowance, a word between the determiner and the role word that is not an adjective.
+      </details><div class="rule" style="margin-top:6px"><span class="muted">Words matched for this role, across the whole sysdef:</span><div class="tally">${Object.entries(tally).sort((x, y) => y[1] - x[1]).map(([w, n]) => `<span>${esc(w)} ×${n}</span>`).join("") || '<span>no matches</span>'}</div></div>`;
+  };
+
+  // ---- one role's page ------------------------------------------------------
+  // Everything a role's page lists, with FSL refinements nested under their HL promise.
+  const build = (a) => {
+    const hs = hits[a].map((h) => ({ ...h, children: [] }));
+    const all = (derived?.items || []).filter((it) => it.role === a);
+    const llm = all.filter((it) => !named(a, it.fqn, it.step)).map(llmRow);
+    const B = { reqs: hs.filter(isReq), steps: hs.filter((h) => h.kind === "behavior"), other: hs.filter((h) => !isReq(h) && h.kind !== "behavior"), llm, excluded: all.length - llm.length };
+    B.nReq = B.reqs.length; B.nLlm = B.llm.length;
+    // Nest: an FSL requirement on this page goes under the HL promise it refines, wherever each was found.
+    const pool = [...B.reqs, ...B.llm.filter(isReq)], nested = new Set();
+    for (const p of pool.filter((r) => r.layer === "hl")) for (const c of pool.filter((r) => r.layer === "fsl")) {
+      const pair = c.fqn === p.fqn ? { pair: "same" } : (refinedBy[p.fqn] || []).filter((x) => x.fqn === c.fqn).map((x) => ({ pair: "llm", pairQuote: x.quote }))[0];
+      if (!pair) continue;
+      const row = { ...c, spans: [...c.spans] };
+      if (pair.pair === "llm") { const sp = locate(c.text, pair.pairQuote); if (sp && !sp.some((x) => c.spans.some((k) => k.start < x.end && x.start < k.end))) { row.spans.push(...sp.map((s) => ({ ...s, cls: "pq" }))); pair.pairShown = true; } }
+      p.children.push({ ...pair, row }); nested.add(c);
+    }
+    B.nestedReq = B.reqs.filter((r) => nested.has(r)).length; B.nestedLlm = B.llm.filter((r) => nested.has(r)).length;
+    B.reqs = B.reqs.filter((r) => !nested.has(r)); B.llm = B.llm.filter((r) => !nested.has(r));
+    B.pairings = pool.some((p) => p.children.some((c) => c.pair === "llm"));
+    return B;
+  };
+  const built = Object.fromEntries(ACTORS.map((a) => [a, build(a)]));
+
+  const surfaceHtml = (a, c, open) => {
+    const t = c.target, e = SD.E[t]; if (!e) return "";
+    const own = (f) => new Set([...(e.layers.hl?.[f] || []), ...(e.layers.fsl?.[f] || [])]);
+    const reqs = [...own("must"), ...own("must_not")];
+    const inside = Object.keys(SD.E).filter((f) => f.startsWith(t + "."));
+    const k = (kinds) => inside.filter((f) => kinds.includes(SD.E[f].kind)).length;
+    const hop = conns(t);
+    const namedHere = hits[a].filter((h) => h.fqn === t || h.fqn.startsWith(t + ".")).length;
+    return `<div class="card surf"><div class="top">${SD.refChip(t)}<span class="prose small">${SD.inline(c.text)} <span class="lbl source">${esc(SD.E[a].name)}’s declared connection</span></span></div>
+      <div class="prose small" style="margin-top:8px">${SD.inline(SD.describe(t, "hl") || SD.describe(t))}</div>
+      <div class="counts">${SD.label("computed")} inside this unit: ${k(["unit"])} parts · ${k(["must", "must_not"])} requirements · ${k(["behavior"])} behaviors · ${k(["data"])} data · ${k(["config"])} config · names this role in ${namedHere} ${namedHere === 1 ? "place" : "places"}</div>
+      ${reqs.length ? `<details ${open ? "open" : ""}><summary>Its own requirements · ${reqs.length} ${SD.label("source")}</summary>${reqs.map((f) => ["hl", "fsl"].map((l) => SD.E[f].layers[l] ? SD.renderEntry(f, l, { showLayer: true }) : "").join("")).join("")}</details>` : `<div class="empty">This unit states no requirements of its own.</div>`}
+      <div class="hop"><div class="cap">One hop further: what ${esc(e.name)} connects to · ${hop.length} ${SD.label("source")}</div>${hop.length ? connList(hop) : '<div class="empty">The sysdef declares no connections from this unit.</div>'}</div></div>`;
+  };
+
+  const show = (a) => {
+    const e = SD.E[a], r = e.layers.hl || e.layers.fsl, B = built[a], sc = r.connects_to || [];
+    const nHits = hits[a].length, sparse = B.nReq + B.steps.length < 5;
+    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.a === a));
+    document.getElementById("jump").innerHTML = `Jump to <a class="pill" href="#" data-j="s-req">Promises <b>${B.nReq}</b></a><a class="pill" href="#" data-j="s-steps">Steps <b>${B.steps.length}</b></a><a class="pill llm" href="#" data-j="s-llm">Concerns without naming <b>${derived ? B.nLlm : "–"}</b> · LLM</a><a class="pill" href="#" data-j="s-surf">Surfaces <b>${sc.length}</b></a>`;
+    let h = `<div class="card who"><h1>${esc(e.name)} <span class="kind">actor</span></h1><div class="meta">${Object.keys(e.layers).map((l) => SD.label(l)).join(" ")}<span class="file">${esc(r.file)}:${r.line}</span>${SD.label("source")}</div>${SD.prose(r.description)}${sc.length ? connList(sc) : ""}
+      ${sparse ? `<div class="sparse">${SD.label("computed")} Outside its own definition, the sysdef names this role in ${nHits} ${nHits === 1 ? "place" : "places"} (${B.nReq} ${B.nReq === 1 ? "requirement" : "requirements"}, ${B.steps.length} behavior steps, ${B.other.length} other). This page is sparse because the model is: it ties almost nothing to this role by name.</div>` : ""}</div>`;
+    h += ruleHtml(a);
+
+    const nestNote = (B.nestedReq || B.nestedLlm) ? ` ${B.nestedReq + B.nestedLlm} FSL ${B.nestedReq + B.nestedLlm === 1 ? "requirement is" : "requirements are"} shown nested (↳) under the HL promise ${B.nestedReq + B.nestedLlm === 1 ? "it refines" : "they refine"} instead of as separate rows.` : "";
+    const wr = hits[a].filter(isReq);
+    h += section("s-req", "Promises that name this role", "computed", B.nReq,
+      `Every <code>must</code> / <code>must_not</code> whose text names the ${esc(e.name)} by the rule above: ${wr.filter((x) => x.layer === "hl").length} in the HL, ${wr.filter((x) => x.layer === "fsl").length} in the FSL; ${wr.filter((x) => x.kind === "must").length} must, ${wr.filter((x) => x.kind === "must_not").length} must not. The matched word is highlighted. Click a name to open the source.${nestNote}`,
+      (B.reqs.length ? grouped(B.reqs) : '<div class="empty">No requirement names this role.</div>') + (B.pairings ? `<div style="margin-top:12px">HL-to-FSL pairings: ${SD.provenance(reqDerived).replace(/^<div class="small muted">|<\/div>$/g, "")}</div>` : ""));
+
+    h += section("s-steps", "Steps that name this role", "computed", B.steps.length,
+      `Behavior steps whose text names the ${esc(e.name)}, in ${new Set(B.steps.map((x) => x.fqn)).size} behaviors. Naming is all this shows: in some steps the role acts, in others it is acted on or only its belongings are mentioned.`,
+      B.steps.length ? grouped(B.steps) : '<div class="empty">No behavior step names this role.</div>');
+
+    h += section("s-llm", "Concerns this role without naming it — read by an LLM", "llm", derived ? B.nLlm : "–",
+      derived ? `Not word matching. An LLM was asked for requirements and behavior steps that concern the ${esc(e.name)} but do not name it (the strongest cases, at most 40 per role). Each row is the whole requirement or step with the LLM's verbatim quote highlighted in purple, plus its one-line reason; the quote passed the check against the cited entry.${B.excluded ? ` ${B.excluded} returned ${B.excluded === 1 ? "entry was" : "entries were"} left out because the word matching above already found ${B.excluded === 1 ? "it" : "them"}.` : ""}${B.nestedLlm ? ` ${B.nestedLlm} of the ${B.nLlm} ${B.nestedLlm === 1 ? "is" : "are"} shown nested (↳) under the HL promise ${B.nestedLlm === 1 ? "it refines" : "they refine"}, here or in the promises list.` : ""}` : "",
+      derived ? (B.llm.length ? grouped(B.llm) : '<div class="empty">Nothing further to list here.</div>') + `<div style="margin-top:12px">${SD.provenance(derived)}</div>`
+      : '<div class="empty">Not derived yet (<code>uv run derive.py roles</code>).</div>', "llm");
+
+    h += section("s-surf", "Surfaces this role touches", "source", sc.length,
+      `The units this actor declares a connection to, and what each of those connects to in turn.`,
+      sc.map((c) => surfaceHtml(a, c, sc.length <= 2)).join("") || '<div class="empty">The actor declares no connections.</div>');
+
+    if (B.other.length) h += `<div class="sec also"><details><summary>Also named in ${B.other.length} unit descriptions, data and config entries ${SD.label("computed")}</summary>${grouped(B.other)}</details></div>`;
+
+    document.getElementById("page").innerHTML = h;
+    document.title = "P16 · " + e.name;
+    if (decodeURIComponent(location.hash.slice(1)) !== e.name) history.replaceState(null, "", "#" + encodeURIComponent(e.name));
+    window.scrollTo(0, 0);
+  };
+
+  document.getElementById("tabs").innerHTML = ACTORS.map((a) => { const B = built[a]; return `<button class="tab" data-a="${esc(a)}"><span class="nm">${esc(SD.E[a].name)}</span><span class="ct">${B.nReq} ${B.nReq === 1 ? "promise" : "promises"} · ${B.steps.length} ${B.steps.length === 1 ? "step" : "steps"} name it</span></button>`; }).join("");
+  document.getElementById("tabs").addEventListener("click", (ev) => { const t = ev.target.closest(".tab"); if (t) show(t.dataset.a); });
+  document.getElementById("jump").addEventListener("click", (ev) => { const j = ev.target.closest("[data-j]"); if (j) { ev.preventDefault(); document.getElementById(j.dataset.j)?.scrollIntoView({ block: "start" }); } });
+  SD.wire();
+  window.P16 = { hits, built, skipped, findRoles };   // for checking the rule from the console
+  const fromHash = () => ACTORS.find((a) => SD.E[a].name === decodeURIComponent(location.hash.slice(1))) || ACTORS[0];
+  window.addEventListener("hashchange", () => show(fromHash()));
+  show(fromHash());
+})();
+</script>
+</body>
+</html>

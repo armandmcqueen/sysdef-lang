@@ -1,0 +1,44 @@
+[
+ {
+  "why": "quote is in the entity but not in the cited step",
+  "fqn": "Codex.Core.Session.submission-loop",
+  "quote": "`TurnInput` goes to [Codex.Core.Session.admit-input]",
+  "step": "3"
+ },
+ {
+  "why": "quote is in the entity but not in the cited step",
+  "fqn": "Codex.Core.Session.submission-loop",
+  "quote": "`Interrupt` to [Codex.Core.Session.interrupt]",
+  "step": "3"
+ },
+ {
+  "why": "quote is in the entity but not in the cited step",
+  "fqn": "Codex.Core.Session.submission-loop",
+  "quote": "approvals resolve the matching pending approval on the active turn",
+  "step": "3"
+ },
+ {
+  "why": "quote is in the entity but not in the cited step",
+  "fqn": "Codex.Core.Session.submission-loop",
+  "quote": "`Compact` and `Review` replace any active turn with a new task",
+  "step": "3"
+ },
+ {
+  "why": "quote is in the entity but not in the cited step",
+  "fqn": "Codex.Core.Session.submission-loop",
+  "quote": "`ThreadSettings` validates and applies settings then emits `ThreadSettingsApplied`",
+  "step": "3"
+ },
+ {
+  "why": "quote is in the entity but not in the cited step",
+  "fqn": "Codex.Core.Session.submission-loop",
+  "quote": "`Shutdown` runs [Codex.Core.Session.shutdown] and ends the loop.",
+  "step": "3"
+ },
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Tui.ServerConnection",
+  "quote": "`Embedded` (an in-process app-server inside the TUI)",
+  "step": null
+ }
+]

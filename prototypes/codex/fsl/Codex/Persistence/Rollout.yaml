@@ -1,0 +1,133 @@
+component: Codex.Persistence.Rollout
+description: >
+  The rollout file: one JSONL file per thread (more after a revert) that records
+  everything needed to resume, fork, display and audit the thread. Written by
+  `RolloutRecorder` (crate `codex-rollout`); the record types live in crate
+  `codex-history`. This is the canonical store behind
+  [Codex.Persistence.rollout-is-canonical].
+
+must:
+  one-writer-per-thread: >
+    At most one process appends to a thread's rollout at a time. Writers take a
+    per-thread lock file under `thread-writer-locks/` (coordinated by
+    `.coordination.lock`) and hold it until all file work, including background
+    compression, has finished.
+  canonical-decoder: >
+    Every reader parses lines with the crate's canonical decoder, which
+    materializes JSON numbers before decoding tagged enums so decimal values
+    nested in flattened payloads survive.
+
+data:
+  file-name:
+    description: >
+      `rollout-<YYYY-MM-DDThh-mm-ss>-<threadId>.jsonl` under
+      `sessions/YYYY/MM/DD/`, with the creation time in UTC. Thread ids are
+      UUIDv7, so names sort by time. A reverted thread gets a new immutable file
+      named `...-<threadId>_<rolloutId>.jsonl`; the thread id stays stable and
+      the rollout id names the file. A compressed file adds `.zst`.
+  rollout-line:
+    description: >
+      One line per record: `{"timestamp": "...Z", "ordinal": n, "type": kind,
+      "payload": ...}`. The timestamp has millisecond precision. `ordinal` is
+      present only in paginated history.
+    fields:
+      timestamp: string
+      ordinal: Optional dense record number used for paging.
+      type: >
+        session_meta | response_item | event_msg | turn_context | compacted |
+        world_state | token_usage_record | retained_context |
+        dynamic_tools_updated | inter_agent_communication |
+        inter_agent_communication_metadata | security_risk_score | realtime_item
+  record-kinds:
+    description: What each kind carries and who reads it.
+    fields:
+      session_meta: >
+        First line. Thread id, session id (the root thread's id), forked_from_id
+        and attached-fork flag, parent thread id for sub-agents, creation
+        timestamp, cwd, runtime workspace roots, originator, cli_version,
+        source (cli, vscode, exec, sub-agent and so on), model_provider,
+        base_instructions, dynamic tools, selected capability roots, memory
+        mode, history_mode, history_base, creator account and user ids, and git
+        info (sha, branch, origin url).
+      response_item: >
+        A model-visible conversation item exactly as sent to or received from
+        the model (messages, reasoning, function and custom tool calls and
+        outputs, web search, compaction items). This is what rebuilds model
+        context on resume.
+      event_msg: >
+        A filtered subset of protocol events used to rebuild the client-facing
+        transcript: user and agent messages, turn started, completed and
+        aborted, token counts, thread rolled back, settings applied, completed
+        items, exec, patch and MCP results.
+      turn_context: >
+        Per-turn settings snapshot: turn id, cwd, approval policy, permission
+        profile, model, reasoning effort and summary, collaboration mode.
+        Restores "previous turn settings" on resume.
+      compacted: >
+        A compaction checkpoint from [Codex.Core.Compaction]: summary message,
+        the full replacement history, retained context, context-window
+        numbering and the token usage at that point.
+      others: >
+        world_state (snapshots or patches of state rendered into context),
+        token_usage_record, retained_context, dynamic_tools_updated,
+        inter-agent messages, security_risk_score (never shown to model or
+        user) and realtime_item.
+  history-mode:
+    description: >
+      Recorded in session_meta. `legacy` rollouts are self-contained files
+      without ordinals. `paginated` rollouts stamp every line with an ordinal
+      and may begin from a `history_base`, an exclusive position (rollout id,
+      end ordinal, byte offset) in another immutable rollout whose prefix is
+      inherited instead of copied. The local store creates new threads as
+      paginated; legacy files are migrated, see
+      [Codex.Persistence.ThreadStore.migrate-to-paginated].
+    type: legacy | paginated
+  name-index:
+    description: >
+      `session_index.jsonl`: append-only `{id, thread_name, updated_at}` lines;
+      the latest entry for an id wins. Rewrites are serialized by a lock file.
+
+config:
+  persisted-output-cap:
+    description: >
+      MCP tool results and command output larger than this are truncated before
+      they are written.
+    default: 64 KiB
+  compression:
+    description: >
+      Feature `local_thread_store_compression` (under development, off). A
+      background worker compresses rollouts not modified for 7 days with zstd
+      level 3, at most 2 jobs at a time and 5 hours per run. A compressed file is
+      decompressed back to plain JSONL before it is appended to or referenced.
+    default: off
+
+behavior:
+  record: |
+    For every item a live thread produces.
+    1. Filter it through the persistence policy: keep model-visible response
+       items except compaction triggers; keep only the event kinds listed under
+       event_msg; truncate oversized tool output.
+    2. Queue it to the recorder's background writer task.
+    3. For a new thread, buffer in memory and do not create the file until the
+       thread is materialized (for example by its first user input, a fork, or a
+       hook that needs a durable transcript). Empty threads never leave a file.
+    4. On materialization, write session_meta first, then the buffered items.
+    5. `flush` waits until queued lines are committed; a failed write reopens
+       the file and retries once before reporting an error.
+  rebuild-model-context: |
+    On resume, in core (`rollout_reconstruction.rs`).
+    1. Find the newest `compacted` record. If it carries replacement history and
+       window numbering (always trusted in paginated mode), start from its
+       replacement history and replay only what follows it.
+    2. Otherwise replay every response_item from the start.
+    3. Apply `ThreadRolledBack` events by dropping the last N user turns.
+    4. Take previous-turn settings from the latest surviving turn_context, and
+       restore token usage and world state from their records.
+  fork-prefix: |
+    Forking a thread "before user message n".
+    1. Count user-message boundaries in the effective (post-rollback) history.
+    2. Cut before boundary n, or, if n is out of range, drop only the unfinished
+       last turn.
+    3. If the kept prefix ends inside an unfinished turn, close it with a
+       turn-aborted event and a model-visible interruption marker.
+    4. The fork's session_meta records forked_from_id.

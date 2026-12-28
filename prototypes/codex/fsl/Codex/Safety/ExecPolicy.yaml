@@ -1,0 +1,122 @@
+component: Codex.Safety.ExecPolicy
+description: >
+  Command rules ("execpolicy"): a small Starlark language of prefix rules
+  over argv, plus network rules and executable path pins, that classify a
+  command as allow, prompt, prompt-user or forbidden before anything runs.
+  Commands no rule matches get a heuristic verdict that folds in the approval
+  policy and permission profile. Rule language and matcher are crates
+  `codex-execpolicy-rules` and `codex-execpolicy` (which also ships the
+  `codex execpolicy check` CLI); loading, the unmatched fallback and
+  amendments are `core/src/exec_policy.rs`; dangerous-command heuristics and
+  shell lowering are crate `codex-shell-command`.
+
+data:
+  rules-file:
+    description: >
+      A `.rules` file, evaluated as Starlark with three builtins. `match` /
+      `not_match` examples are checked at load time like unit tests; a
+      failing example is a parse error.
+    fields:
+      prefix_rule: >
+        `prefix_rule(pattern, decision?, justification?, match?, not_match?,
+        canonical_matching?)`. `pattern` is an ordered token list; any element
+        may be a list of alternatives. `decision` defaults to `allow`.
+        `canonical_matching = True` compares tokens with Unicode canonical
+        caseless matching instead of exact bytes.
+      network_rule: >
+        `network_rule(host, protocol, decision, justification?)`; feeds the
+        proxy allow/deny lists (see [Codex.Safety.NetworkProxy]). Later rules
+        for the same host replace earlier ones.
+      host_executable: >
+        `host_executable(name, paths)`: the only absolute paths allowed to
+        match basename rules for `name`.
+  decision:
+    description: >
+      Ordered verdict; the effective decision is the maximum over every
+      matched rule and every lowered command.
+    type: allow < prompt < prompt-user < forbidden
+    fields:
+      prompt: Ask the configured reviewer (person or [Codex.Safety.Guardian]).
+      prompt-user: >
+        Managed-only. A fresh human decision is required every time; see
+        [Codex.Safety.human-checkpoints-need-a-human].
+  policy-sources: |
+    Merged low to high precedence:
+    1. `<config folder>/rules/*.rules` for every enabled config layer from
+       [Codex.Config.Layers] (system, user `~/.codex/rules/`, trusted project
+       `.codex/rules/`). Disabled (untrusted) project layers contribute
+       nothing; a loader flag can drop user and project rules entirely.
+    2. Managed `rules.prefix_rules` from `requirements.toml`
+       ([Codex.Config.Requirements]), TOML twins of `prefix_rule` whose
+       decision must be `prompt`, `prompt-user` or `forbidden`: `allow` is
+       refused because merging uses the strictest result and an allow would
+       read as a loosening.
+    3. Per-environment managed rules, overlaid at evaluation time.
+    A parse error in user files is a startup warning; Codex then runs with
+    only the managed rules rather than failing.
+  banned-prefix-suggestions: >
+    Prefixes never offered as reusable allow rules because they would allow
+    arbitrary code: shells and their `-c`/`-lc` forms, interpreters and their
+    eval flags (python, node, ruby, perl, php, deno, bun, lua, julia,
+    Rscript, osascript, PowerShell variants), `env`, `sudo`, `git`, `rm`,
+    and `npm|pnpm|yarn run`.
+
+behavior:
+  evaluate: |
+    1. Lower the argv as in [Codex.Safety.decide-command] step 1. Lowering
+       accepts only plain words joined by `&&`, `||`, `;`, `|` (tree-sitter
+       bash); scripts with redirections, substitutions, subshells or control
+       flow stay a single opaque command.
+    2. For each command, look up rules by the first token exactly. If none
+       match and the first token is an absolute path, fall back to rules for
+       its basename, subject to `host_executable` pins (if both the command
+       basename and the rule program declare pins, the path must be in both).
+    3. Collect every matching rule; if none matched, record one heuristic
+       match from [Codex.Safety.ExecPolicy.unmatched-fallback].
+    4. Effective decision is the maximum. `bypass_sandbox` is reported only
+       when every lowered command matched an explicit `allow` rule, never from
+       a heuristic.
+    5. For models flagged to ignore reusable approvals (the cyber model
+       policy), `allow` prefix rules are stripped before evaluation and no
+       amendments are proposed.
+  unmatched-fallback: |
+    Verdict for a command no rule matched.
+    1. Dangerous check: `rm` with a force flag; `sudo`, `env` and `trap`
+       are unwrapped and their payload re-checked; every literal command in a
+       shell script is checked (wrapper depth over 8 counts as dangerous); on
+       Windows an extra classifier covers cmd and PowerShell destructive
+       verbs. Also treated as dangerous: a Windows managed filesystem
+       restriction with the Windows sandbox disabled.
+    2. Dangerous: `forbidden` under approval policy `never`, else `prompt`.
+    3. Otherwise by approval policy: `never` allows (the sandbox is the
+       guard); `untrusted` prompts; `on-request` and `granular` allow when
+       the profile is unrestricted or external, and in a restricted profile
+       allow unless the command requests a sandbox override, which prompts.
+    There is no known-safe allowlist any more: ordinary commands are allowed
+    because the sandbox contains them.
+  propose-amendment: |
+    Decides whether an approval prompt offers "always allow commands starting
+    with ...".
+    1. Prefer the model's suggested `prefix_rule` if it is not in
+       [Codex.Safety.ExecPolicy.banned-prefix-suggestions], no explicit rule
+       already matched, and adding it as `allow` would allow every lowered
+       command.
+    2. Else derive one from a matched `prompt` rule.
+    3. Never propose for prompts triggered only by the dangerous-command
+       heuristic, which authorise one run with current permissions.
+  persist-amendment: |
+    On a `ReviewDecision::ApprovedExecpolicyAmendment`:
+    1. Under a single-permit lock, append `prefix_rule(pattern=..., decision="allow")`
+       to `~/.codex/rules/default.rules`.
+    2. Atomically swap in the updated in-memory policy so later calls see it.
+    Network amendments append a `network_rule` the same way, update the live
+    proxy allow/deny list first, and publish denials before the file write so
+    they take effect even if the write is cancelled.
+  sandbox-migration: >
+    One-shot startup migration that removes legacy allow rules older
+    versions wrote but newer versions no longer offer; a `.sandbox_migration`
+    marker in `CODEX_HOME` keeps it from running again.
+
+connects_to:
+  Codex.Safety.Approvals: Returns the approval requirement for each command.
+  Codex.Safety.NetworkProxy: Supplies compiled network allow and deny domains.

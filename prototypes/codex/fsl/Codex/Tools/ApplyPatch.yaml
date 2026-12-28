@@ -1,0 +1,97 @@
+component: Codex.Tools.ApplyPatch
+description: >
+  File editing for the model. `apply_patch` is a freeform (custom) tool whose
+  input is a patch in Codex's own envelope format, constrained at sampling
+  time by a Lark grammar (`core/assets/tools/apply_patch.lark`); the
+  description tells the model not to wrap it in JSON. It is offered when the
+  model's catalog entry sets `apply_patch_tool_type` (only `freeform`
+  exists). Parsing and application live in crate `codex-apply-patch`, which
+  also builds a standalone `apply_patch` executable (reached through arg0
+  dispatch or `--codex-run-as-apply-patch`, see [Codex.Cli]) so a patch
+  typed into a shell still works; [Codex.Tools.Shell] intercepts such
+  commands and routes them here.
+
+  The format is deliberately not unified diff: it uses no line numbers, only
+  context lines, because models produce context reliably and line numbers
+  badly.
+
+must:
+  every-patch-is-assessed: >
+    Every patch, direct or intercepted from a shell command, gets an approval
+    decision from [Codex.Safety] before any file changes, and runs through
+    [Codex.Tools.Orchestrator] with a filesystem sandbox.
+  report-partial-application: >
+    Hunks are applied in order without rollback. If a later hunk fails, the
+    files already changed are still reported (as the committed delta) in the
+    patch-end event and diff tracking, so the user and model see the true
+    state of disk.
+
+data:
+  patch-format: |
+    *** Begin Patch
+    *** Environment ID: <id>        (optional; multi-environment turns)
+    *** Add File: <path>
+    +<each line of the new file>
+    *** Delete File: <path>
+    *** Update File: <path>
+    *** Move to: <new path>         (optional rename)
+    @@ <optional context header, e.g. a function signature>
+     <context line>
+    -<removed line>
+    +<added line>
+    *** End of File                 (optional; anchors the chunk at EOF)
+    *** End Patch
+    Paths are relative to the turn cwd (absolute paths are accepted). An
+    update may hold several `@@` chunks, in file order. Parsing is lenient:
+    whitespace around markers is tolerated, and a whole patch wrapped in a
+    `<<'EOF' ... EOF` heredoc is unwrapped (a gpt-4.1 habit).
+  file-change: >
+    The protocol form of one hunk for events and approval prompts: add
+    (content), delete (content), or update (unified diff and optional move
+    path). Built from the parsed hunks before anything is written.
+
+behavior:
+  locate-chunk: |
+    Each update chunk's context and removed lines are searched for in the
+    current file, starting after the previous chunk's match, with
+    decreasing strictness:
+    1. exact match;
+    2. ignoring trailing whitespace;
+    3. ignoring leading and trailing whitespace;
+    4. after normalizing Unicode dashes, quotes and odd spaces to ASCII.
+    With `*** End of File` the search starts at the end of the file. No
+    match fails the patch with the expected lines in the error.
+  apply: |
+    1. Parse the input; a parse error returns "apply_patch verification
+       failed: ..." to the model.
+    2. Verify against the selected environment's filesystem: read every file
+       an update touches and compute the resulting contents and diffs.
+    3. Compute which paths need write permission; ask
+       [Codex.Safety.Approvals] through the patch safety check. Patches
+       confined to writable roots are auto-approved when a sandbox is
+       available; others ask the user, or are rejected outright when the
+       policy forbids asking. `untrusted` always asks. An empty patch is
+       rejected.
+    4. Emit the patch-begin event (a FileChange turn item with the
+       [Codex.Tools.ApplyPatch.file-change] map and whether it was
+       auto-approved).
+    5. Run the orchestrator. Each attempt writes through the environment's
+       filesystem API under a filesystem sandbox context (no subprocess),
+       creating parent directories as needed and preserving line endings.
+    6. Emit patch-end and update the turn's diff tracker, which publishes an
+       aggregated `TurnDiff` unified diff for the turn.
+    7. Return the summary to the model: "Success. Updated the following
+       files:" then `A path`, `M path`, `D path` lines; or the error text.
+  stream-progress: >
+    While the model is still streaming the patch, a diff consumer parses it
+    incrementally and emits progress events, so clients can show the edit
+    before the call completes.
+
+connects_to:
+  Codex.Safety.Approvals: >
+    Asks for patch approval; the approval key is per file, so "approve for
+    session" covers later patches to the same files.
+  Codex.Environments: Reads and writes files through the selected environment's filesystem.
+  Codex.Extensibility.Hooks: >
+    Exposes the raw patch text as the command-shaped input of PreToolUse and
+    PostToolUse hooks.

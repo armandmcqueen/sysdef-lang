@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P18 · Strata</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  :root { --legacy: #9a6418; --experimental: #c2255c; --versioned: #1c6fd0; --feature-gated: #2b8a3e; --status: #495057; }
+  #app { display: flex; flex-direction: column; height: calc(100vh - 43px); }
+  .bar { padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs .pill { font-size: 13px; padding: 3px 12px; }
+  .method { font-size: 12.5px; color: var(--muted); flex: 1; min-width: 420px; line-height: 1.4; }
+  .view { flex: 1; min-height: 0; display: none; }
+  .view.on { display: block; overflow: auto; }
+  .view.on.split { display: grid; overflow: hidden; }
+
+  /* chips and marks shared by all views */
+  .st-tag { font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--st); border: 1px solid var(--st); border-radius: 3px; padding: 0 5px; white-space: nowrap; background: #fff; vertical-align: 1px; margin-left: 5px; font-style: normal; }
+  .st-tag .w { font-weight: 400; }
+  .st-tag.status { border-style: dashed; }
+  mark.trg { background: color-mix(in srgb, var(--st) 20%, white); color: inherit; border-bottom: 2px solid var(--st); padding: 0 1px; border-radius: 2px; }
+  mark.trg code { background: none; padding: 0; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--st); margin-right: 5px; }
+  .fld { font-family: var(--sans); font-size: 11px; color: var(--muted); background: #efece4; border-radius: 3px; padding: 0 5px; margin-right: 6px; white-space: nowrap; }
+  .finding { font-size: 14px; line-height: 1.5; margin-bottom: 8px; }
+  .finding b.big { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+  .note { font-size: 12.5px; color: var(--muted); max-width: 960px; line-height: 1.5; }
+  .trow { padding: 9px 0; border-top: 1px solid var(--line-soft); }
+  .trow .top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 3px; }
+  .trow .top .lens { font-size: 11.5px; color: var(--muted); cursor: pointer; margin-left: auto; }
+  .trow .prose { font-size: 15px; line-height: 1.5; }
+  .grp { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); margin: 18px 0 2px; }
+
+  /* variants view */
+  #variants .wrap { max-width: 1320px; }
+  .jump { display: flex; gap: 6px; margin: 10px 0 22px; flex-wrap: wrap; }
+  h1.sec { font-size: 18px; margin: 30px 0 4px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .fam { margin: 22px 0 26px; }
+  .fam h2 { font-size: 16px; display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; }
+  .fam .why { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; }
+  table.vt { border-collapse: collapse; width: 100%; table-layout: fixed; background: var(--panel); border: 1px solid var(--line); }
+  table.vt th { text-align: left; vertical-align: top; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); background: #f6f4ee; }
+  table.vt th.v .tok { color: var(--versioned); font-size: 15px; letter-spacing: 0; }
+  table.vt th .dq { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 12px; margin-top: 3px; color: var(--ink); }
+  table.vt th .dq .prose { font-size: 13px; line-height: 1.35; }
+  table.vt td { vertical-align: top; padding: 8px 10px; border-top: 1px solid var(--line-soft); border-left: 1px solid var(--line-soft); }
+  table.vt tr.first td { border-top: 1px solid var(--line); }
+  table.vt td.e { border-left: 0; }
+  table.vt td.e a.ref { white-space: normal; word-break: break-word; display: inline-block; }
+  table.vt td .prose { font-size: 14.5px; line-height: 1.45; }
+  table.vt td .prose + .prose { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--line); }
+  table.vt td.span { background: #f7f9fd; }
+  table.vt td.vals { background: #fbfaf7; }
+  table.vt .st-tag, #lens-content .st-tag { white-space: normal; }
+  .names { font-family: var(--sans); font-size: 10.5px; color: var(--versioned); margin-right: 6px; white-space: nowrap; font-weight: 600; }
+  table.ft { border-collapse: collapse; width: 100%; background: var(--panel); border: 1px solid var(--line); }
+  table.ft th { text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); background: #f6f4ee; position: sticky; top: 0; }
+  table.ft td { vertical-align: top; padding: 7px 10px; border-top: 1px solid var(--line-soft); }
+  table.ft td.f code { font-size: 13px; white-space: nowrap; }
+  table.ft td.s { white-space: nowrap; }
+  table.ft td.s .st-tag { margin: 0 4px 2px 0; display: inline-block; }
+  table.ft td .prose { font-size: 14.5px; line-height: 1.45; margin-top: 3px; }
+
+  /* summary */
+  #summary.on { grid-template-columns: 560px minmax(0, 1fr); }
+  #sum-left { overflow: auto; padding: 18px 18px 60px 22px; border-right: 1px solid var(--line); background: var(--panel); }
+  #sum-right { overflow: auto; padding: 18px 26px 80px; }
+  .legend-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; margin: 10px 0 12px; color: var(--muted); }
+  .legend-row span.k { cursor: pointer; padding: 1px 6px; border-radius: 4px; border: 1px solid transparent; }
+  .legend-row span.k.on { border-color: var(--ink); color: var(--ink); }
+  .srow { display: grid; grid-template-columns: 126px 1fr; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+  .srow:hover { background: var(--line-soft); }
+  .srow.cur { background: var(--accent-soft); }
+  .srow .nm { font-size: 13.5px; font-weight: 600; white-space: nowrap; }
+  .srow .barline { display: flex; align-items: center; gap: 8px; }
+  .srow .stack { display: flex; height: 16px; }
+  .srow .seg { height: 16px; background: var(--st); color: #fff; font-size: 10.5px; line-height: 16px; text-align: center; overflow: hidden; min-width: 3px; }
+  .srow .seg:hover, .srow .seg.cur { outline: 2px solid var(--ink); z-index: 1; }
+  .srow .scale { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .fp { margin-top: 22px; font-size: 12.5px; color: var(--muted); }
+  .fp summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+  .fp details summary { font-weight: 500; }
+  .fp .fprow { padding: 4px 0; border-top: 1px solid var(--line-soft); }
+  .fp .fprow .prose { font-size: 13.5px; color: #555; }
+  .lst h2 { font-size: 15px; margin-bottom: 2px; }
+  .lst .sub { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+
+  /* lens */
+  #lens.on { grid-template-columns: 300px minmax(0, 1fr); }
+  #lens nav { border-right: 1px solid var(--line); overflow: auto; padding: 12px 8px 40px 12px; background: var(--panel); font-size: 13.5px; }
+  .tn { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .tn:hover { background: var(--line-soft); }
+  .tn.cur { background: var(--accent-soft); font-weight: 600; }
+  .tn .tw { width: 14px; color: var(--faint); font-size: 10px; text-align: center; flex: none; }
+  .tn.zero { color: var(--faint); }
+  .tn .cnt { margin-left: auto; font-size: 11px; color: var(--ink); background: #efece4; border-radius: 8px; padding: 0 6px; font-weight: 600; }
+  .tn .cnt.sub { background: none; color: var(--faint); font-weight: 400; }
+  .kids { margin-left: 13px; border-left: 1px solid var(--line-soft); padding-left: 3px; }
+  #lens main { overflow: auto; }
+  .lensbar { position: sticky; top: 0; z-index: 6; background: var(--bg); border-bottom: 1px solid var(--line); padding: 8px 34px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12.5px; }
+  .lensbar .sep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+  .lensbar .stat { color: var(--muted); flex-basis: 100%; }
+  #lens-content { max-width: 860px; margin: 0 auto; padding: 22px 34px 120px; }
+  .st-m { border-bottom: 2px solid color-mix(in srgb, var(--st) 50%, white); }
+  .st-blk { border-bottom: 0; border-left: 3px solid color-mix(in srgb, var(--st) 55%, white); padding-left: 8px; }
+  /* one dim level, still readable: a muted ink, no opacity */
+  [data-mode="dim"] .st-m.dimmable { color: #85817a; }
+  [data-mode="dim"] .st-m.dimmable a.ref { color: #85817a; }
+  [data-mode="only"] .st-m.hit { background: color-mix(in srgb, var(--st) 13%, white); }
+  [data-mode="only"] .st-m:not(.hit) { border-bottom: 0; border-left: 0; padding-left: 0; }
+  [data-mode="only"] .st-tag:not(.hit) { display: none; }
+  .st-hide { display: none !important; }
+  .lens-note { font-size: 13px; color: var(--muted); margin: 10px 0; padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <div class="tabs">
+      <span class="pill" data-view="variants">Variants and status</span>
+      <span class="pill" data-view="summary">By subsystem</span>
+      <span class="pill" data-view="lens">Lens</span>
+    </div>
+    <div class="method" id="method"></div>
+  </div>
+  <div class="view" id="variants"><div class="wrap" id="var-wrap"></div></div>
+  <div class="view split" id="summary"><div id="sum-left"></div><div id="sum-right"></div></div>
+  <div class="view split" id="lens">
+    <nav id="tree"></nav>
+    <main id="lens-main"><div class="lensbar" id="lensbar"></div><div id="lens-content" data-mode="dim"></div></main>
+  </div>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  const model = await SD.load();
+  const esc = SD.esc;
+  SD.header("P18 · Strata", "Codex is a system in motion. Show its variants side by side with the status the sysdef states for each, and mark what it calls legacy or experimental.", ["source", "computed"]);
+
+  const STRATA = ["legacy", "experimental", "versioned", "feature-gated"];
+  const DIM = new Set(["legacy", "experimental"]);   // the only strata the lens dims
+  const stColor = (s) => `var(--${s})`;
+
+  // ---- 1. Tagging ------------------------------------------------------------
+  // The loader's four patterns (model.strata) plus the added keywords, run here over
+  // model.sentences so every match can be judged by the rules below.
+  // Added to the loader's lists: legacy + "removed", "old"; experimental + "under development";
+  // feature-gated + "features `x`" and "`x` feature".
+  const RX = {
+    legacy: /\b(legacy|older|deprecated|no longer|alias(?:es)?|stale|formerly|used to|removed|old)\b/gi,
+    experimental: /\b(experimental|unstable|preview|under development)\b/gi,
+    versioned: /\b(V[1-4]|v[1-4])\b/g,
+    "feature-gated": /(features?\s+`[^`]+`|`[a-z0-9_]+`\s+feature\b|feature[- ]gated|feature flag|behind a flag)/gi,
+  };
+  const STAGE = /under[- ]development|experimental|stable|deprecated|removed/gi;
+  const stageWords = (s) => new Set((s.match(STAGE) || []).map((w) => w.toLowerCase().replace("-", " "))).size;
+  const after = (s, i, m, re) => re.test(s.slice(i + m.length));
+  // Each rule: [id, stratum or null, description, test(match, sentence, index, stratum) -> true = drop]
+  const RULES = [
+    ["stage-list", null, "the sentence lists three or more feature stages (under development, experimental, stable, deprecated, removed): it describes the stages themselves, so none of its matches is kept", (m, s) => stageWords(s) >= 3],
+    ["in-ref", null, "the match is inside a [Reference] name", (m, s, i) => { const o = s.lastIndexOf("[", i), c = s.lastIndexOf("]", i); return o > c && /^\[[A-Za-z][\w.-]*\]/.test(s.slice(o)) && s.indexOf("]", i) >= i; }],
+    ["after-slash-or-dashes", null, "the match directly follows “/” or “--”: a URL path, a slash command or a flag name (/v1/responses, /experimental, --experimental-json). A version token is kept when it is a file name like v1.rs or the second half of “V2/V3”", (m, s, i, st) => st === "versioned" ? s[i - 1] === "/" && s[i + m.length] !== "." && !/[Vv][1-4]\/$/.test(s.slice(0, i)) : s[i - 1] === "/" || s.slice(i - 2, i) === "--"],
+    ["version-in-wire-id", "versioned", "a “-vN” suffix on a hyphenated identifier of three or more parts (zstd-stream-v1, portals-tcp-v1) is a wire-format name", (m, s, i) => { let a = i; while (a > 0 && /[\w-]/.test(s[a - 1])) a--; return s[i - 1] === "-" && s.slice(a, i).split("-").length >= 3; }],
+    ["state-words", "legacy", "“stale”, “no longer” and “used to” are dropped: every match describes runtime state (“the request is stale”, “the lock is no longer held”) or purpose (“used to rebuild”)", (m) => /^(stale|no longer|used to)$/i.test(m)],
+    ["older-age", "legacy", "“older” followed by “than”, “history” or “items” is an age comparison of data", (m, s, i) => /^older$/i.test(m) && after(s, i, m, /^\s+(than|history|items)\b/i)],
+    ["older-client", "legacy", "“older client(s)” is about version skew between programs, not an old design", (m, s, i) => /^older$/i.test(m) && after(s, i, m, /^\s+clients?\b/i)],
+    ["alias", "legacy", "“alias” is dropped unless the sentence also says “legacy” or “older name”: on its own it is a second spelling (exec, alias e), a shell alias or an alias table", (m, s) => /^alias(es)?$/i.test(m) && !/\blegacy\b|\bolder name\b/i.test(s)],
+    ["removed-verb", "legacy", "“removed” is kept only as “was removed” or “removed flag(s)”: elsewhere it is the verb for deleting something at run time", (m, s, i) => /^removed$/i.test(m) && !/\bwas\s+$/i.test(s.slice(0, i)) && !after(s, i, m, /^\s+flags?\b/i)],
+    ["old-age", "legacy", "“old” followed by “history”, “one”, “file(s)”, “Phase” or “for”, or after “days” or “too”, is the age of data", (m, s, i) => /^old$/i.test(m) && (after(s, i, m, /^\s+(history|one|files?|Phase|for)\b/) || /\b(days|too)\s+$/i.test(s.slice(0, i)))],
+    ["preview-noun", "experimental", "“preview” is dropped: every match is the noun (a thread's preview text), none is a release stage", (m) => /^preview$/i.test(m)],
+    ["generic-flag", "feature-gated", "“feature flag” in a sentence that names no flag in backticks talks about flags in general", (m, s) => /^feature flag$/i.test(m) && !s.includes("`")],
+  ];
+  // Marker words inside backticked identifiers, labelled separately.
+  const ID_RX = [[/(?:^|[^a-zA-Z])(experimental|legacy)_/i, (m) => m[1].toLowerCase(), () => null], [/(?:_v|[a-z]v|[a-z]V)([1-4])(?![0-9a-zA-Z])/, () => "versioned", (m) => "V" + m[1]]];
+  // Marker words inside entry and field names.
+  const NAME_RX = /(?:^|[-_.])(legacy|deprecated|experimental|old|v[1-4])(?=$|[-_.])/i;
+  const nameStratum = (w) => (/^v\d$/i.test(w) ? "versioned" : /experimental/i.test(w) ? "experimental" : "legacy");
+
+  const SUBS = new Set(SD.subsystems());
+  const subOf = (fqn) => (!SUBS.has(SD.subsystem(fqn)) ? "(root)" : SD.isExternal(fqn) ? "External units" : SD.subsystem(fqn));
+  const key = (r) => [r.src, r.layer, r.sentence, r.step || "", r.path || ""].join("\u0000");
+
+  const recs = model.sentences.map((r, i) => ({ i, ...r, unit: SD.unitOf(r.src) || r.src, sub: subOf(r.src), strata: {}, status: [] }));
+  const byKey = new Map(recs.map((t) => [key(t), t]));
+  const filtered = [];   // {src, sentence, stratum, trigger, index, rule}
+  let loaderMatches = 0;  // matches the loader's own keyword lists would make (to compare with model.strata)
+  const LOADER = { legacy: /^(legacy|older|deprecated|no longer|alias(es)?|stale|formerly|used to)$/i, experimental: /^(experimental|unstable|preview)$/i, versioned: /./, "feature-gated": /^(feature\s+`[^`]+`|feature[- ]gated|feature flag|behind a flag)$/i };
+  for (const t of recs) for (const st of STRATA) {
+    let first = true;
+    for (const m of t.sentence.matchAll(RX[st])) {
+      if (LOADER[st].test(m[0]) && first) { loaderMatches++; first = false; }
+      const rule = RULES.find((r) => (r[1] === null || r[1] === st) && r[3](m[0], t.sentence, m.index, st));
+      if (rule) filtered.push({ src: t.src, layer: t.layer, sentence: t.sentence, path: t.path, stratum: st, trigger: m[0], index: m.index, rule: rule[0] });
+      else (t.strata[st] ||= []).push({ trigger: m[0], index: m.index, kind: "word", v: st === "versioned" ? m[0].toUpperCase() : null });
+    }
+  }
+  let idTags = 0;
+  for (const k of model.tokens) for (const [rx, stOf, vOf] of ID_RX) {
+    const m = k.token.match(rx); if (!m) continue;
+    const t = byKey.get(key(k)), st = stOf(m); if (!t || stageWords(t.sentence) >= 3) continue;
+    const at = t.sentence.indexOf("`" + k.token + "`"); if (at < 0) continue;
+    const have = t.strata[st] || [];
+    if (have.some((x) => x.kind === "word") || have.some((x) => x.index === at + 1)) continue;   // a word-level trigger already tags it
+    (t.strata[st] ||= []).push({ trigger: k.token, index: at + 1, kind: "id", v: vOf(m) }); idTags++;
+  }
+  const tagged = recs.filter((t) => Object.keys(t.strata).length);
+  const has = (t, s) => !s || !!t.strata[s];
+  // names: one record per entry or field whose NAME holds a marker word
+  const named = [];
+  for (const e of Object.values(SD.E)) { const m = e.name.match(NAME_RX); if (m && e.owner) named.push({ src: e.fqn, name: e.name, word: m[1], stratum: nameStratum(m[1]), field: null, unit: SD.unitOf(e.fqn) || e.fqn, sub: subOf(e.fqn) }); }
+  for (const f of model.field_names) { const m = f.name.match(NAME_RX); if (m) named.push({ src: f.src, name: f.name, word: m[1], stratum: nameStratum(m[1]), field: f.path, unit: SD.unitOf(f.src) || f.src, sub: subOf(f.src) }); }
+
+  // ---- 2. Sentence structure: the clause around a match -----------------------
+  // Parenthesis depth per character; backticked code and [References] are opaque.
+  const struct = (s) => {
+    const depth = new Int8Array(s.length + 1), mask = new Uint8Array(s.length); let d = 0, tick = false, ref = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === "`") { tick = !tick; mask[i] = 1; depth[i] = d; continue; }
+      if (!tick && !ref && c === "[" && /^\[[A-Za-z][\w.-]*\]/.test(s.slice(i))) ref = true;
+      if (tick || ref) { mask[i] = 1; depth[i] = d; if (ref && c === "]") ref = false; continue; }
+      if (c === "(") { d++; depth[i] = d; } else if (c === ")") { depth[i] = d; d = Math.max(0, d - 1); } else depth[i] = d;
+    }
+    return { depth, mask };
+  };
+  // The clause holding a match: its parenthesis if it sits in one, else the text
+  // between the nearest commas / semicolons outside any parenthesis.
+  const clauseOf = (s, i, len) => {
+    const { depth, mask } = struct(s), d = depth[i]; let a = i, b = i + len;
+    if (d > 0) {
+      while (a > 0 && !(s[a] === "(" && !mask[a] && depth[a] === d)) a--;
+      while (b < s.length && !(s[b - 1] === ")" && !mask[b - 1] && depth[b - 1] === d)) b++;
+    } else {
+      // " - " is where the loader joined a bullet onto the text before it
+      while (a > 0 && !(/[,;]/.test(s[a - 1]) && !mask[a - 1] && depth[a - 1] === 0) && s.slice(a - 3, a) !== " - ") a--;
+      while (b < s.length && !(/[,;]/.test(s[b]) && !mask[b] && depth[b] === 0) && s.slice(b, b + 3) !== " - ") b++;
+    }
+    while (s[a] === " ") a++; while (b > a && s[b - 1] === " ") b--;
+    return [a, b];
+  };
+
+  // ---- 3. Stated status --------------------------------------------------------
+  // Only what a sentence states. For a feature: status words in the clause that names
+  // it. For a version: "VN (default)" in a sentence, or a `default:` field whose value is VN.
+  const STATUS = /\b(on by default|off by default|default on|default off|the default|default|stable|under development|experimental|deprecated|removed|legacy)\b/gi;
+  const FEATURE = /features?(?: flag)?\s+`([a-z0-9_]+)`|`([a-z0-9_]+)`\s+feature\b|(?<=features\s+`[a-z0-9_]+`(?:\s*\([^)]*\))?\s+and\s+)`([a-z0-9_]+)`/gi;
+  const features = [];   // {name, t, index, len, clause:[a,b], status:[{word,index}]}
+  for (const t of recs) for (const m of t.sentence.matchAll(FEATURE)) {
+    let [a, b] = clauseOf(t.sentence, m.index, m[0].length); const { depth } = struct(t.sentence), words = [];
+    // a parenthesis right after the name belongs to it: stop there, so the status of a
+    // second name in the same clause is not credited to this one
+    const end = m.index + m[0].length, par = t.sentence.slice(end).match(/^(?:\s+feature(?: flag)?)?\s*\(/);
+    if (depth[m.index] === 0) { if (par) { let e = end + par[0].length; while (e < b && depth[e] > 0) e++; b = Math.min(b, e + 1); } else { const nx = t.sentence.slice(end, b).search(/\s+and\s+`/); if (nx >= 0) b = end + nx; } }
+    if (m[3]) a = m.index;   // a second name after "and": only what follows it
+    for (const w of t.sentence.slice(a, b).matchAll(STATUS)) {
+      const at = a + w.index; if (at >= m.index && at < m.index + m[0].length) continue;   // inside the feature's own name
+      words.push({ word: w[0], index: at });
+    }
+    // bare "on" / "off" count only inside a parenthesis, as in "(stable, on)"
+    for (const w of t.sentence.slice(a, b).matchAll(/\b(on|off)\b/g)) { const at = a + w.index; if (depth[at] > 0 && !words.some((x) => at >= x.index && at < x.index + x.word.length)) words.push({ word: w[0], index: at }); }
+    words.sort((x, y) => x.index - y.index);
+    const f = { name: m[1] || m[2] || m[3], t, index: m.index, len: m[0].length, clause: [a, b], status: words };
+    features.push(f);
+    if (words.length) t.status.push({ about: f.name, words: words.map((w) => w.word) });
+  }
+  const versionDefaults = [];   // {v, t, quote, index, len} — the sentence puts "default" directly with the token
+  for (const t of recs) for (const m of t.sentence.matchAll(/\b([Vv][1-4])\s*\(default\)/g)) { versionDefaults.push({ v: m[1].toUpperCase(), t, index: m.index, len: m[0].length }); t.status.push({ about: m[1], words: ["default"] }); }
+  for (const d of model.defaults) if (/^[Vv][1-4]$/.test(String(d.value))) { const t = recs.find((x) => x.src === d.src && x.layer === d.layer && x.path === d.path); if (t) { versionDefaults.push({ v: String(d.value).toUpperCase(), t, field: true, index: 0, len: t.sentence.length }); t.status.push({ about: t.sentence, words: ["default"] }); } }
+
+  window.P18 = { recs, tagged, filtered, named, features, versionDefaults, loaderMatches, idTags };
+
+  // ---- shared rendering --------------------------------------------------------
+  const fieldNames = {}; for (const f of model.field_names) (fieldNames[f.src] ||= []).push(f);
+  // "fields.a.fields.b.type" -> { names: ["a","b"], tail: "type" }  (field names may contain dots)
+  const fieldPath = (src, path) => {
+    if (!path) return { names: [], tail: "" };
+    let rest = path, pre = ""; const names = [], known = fieldNames[src] || [];
+    while (rest.startsWith("fields.")) {
+      const r = rest.slice(7);
+      const cand = known.filter((f) => f.path === pre + "fields." + f.name && (r === f.name || r.startsWith(f.name + "."))).sort((x, y) => y.name.length - x.name.length)[0];
+      const name = cand ? cand.name : r.split(".")[0];
+      names.push(name); pre += "fields." + name + "."; rest = r.slice(name.length + 1);
+    }
+    return { names, tail: rest === "description" ? "" : rest };
+  };
+  // Field text is not a sentence: it is always shown with its field name.
+  const fieldLabel = (t) => { const p = fieldPath(t.src, t.path), txt = p.names.join(" › ") + (p.tail ? (p.names.length ? " · " : "") + p.tail : ""); return txt ? `<span class="fld" title="This is the text of a field, not a sentence">${p.names.length ? "field " : ""}${esc(txt)}</span>` : ""; };
+  // A sentence as HTML with marks: [{index, trigger, st}]
+  const sentenceHtml = (sentence, marks) => {
+    marks = (marks || []).slice().sort((a, b) => a.index - b.index);
+    let out = "", pos = 0;
+    for (const m of marks) { if (m.index < pos) continue; out += sentence.slice(pos, m.index) + "\u0001" + m.st + "\u0003" + m.trigger + "\u0002"; pos = m.index + m.trigger.length; }
+    out += sentence.slice(pos);
+    return SD.inline(out).replace(/\u0001([a-z-]+)\u0003/g, (_, s) => `<mark class="trg" style="--st:${stColor(s)}">`).replace(/\u0002/g, "</mark>");
+  };
+  const trigMarks = (t, only) => STRATA.filter((s) => t.strata[s] && (!only || s === only)).flatMap((s) => t.strata[s].map((m) => ({ ...m, st: s })));
+  const trigText = (ms) => [...new Set(ms.map((m) => (m.kind === "id" ? "in an identifier: " : "") + "“" + m.trigger.replace(/`/g, "") + "”"))].join(", ");
+  const tagHtml = (s, text, cls) => `<span class="st-tag ${cls || ""}" data-st="${s}" style="--st:${stColor(s)}">${s === "status" ? "states" : s}${text ? ` <span class="w">· ${esc(text)}</span>` : ""}</span>`;
+  const tagsFor = (t) => STRATA.filter((s) => t.strata[s]).map((s) => tagHtml(s, trigText(t.strata[s]))).join("");
+  const statusFor = (t) => t.status.map((x) => tagHtml("status", `${x.about.replace(/`/g, "")}: ${x.words.join(", ")}`, "status")).join("");
+  const sentRow = (t, opts = {}) => `<div class="trow"><div class="top">${SD.cite({ fqn: t.src, quote: t.sentence })}${SD.label(t.layer)}${tagsFor(t)}${statusFor(t)}${opts.lens === false ? "" : `<a class="lens" data-lens="${esc(t.src)}">lens →</a>`}</div><div class="prose">${fieldLabel(t)}${sentenceHtml(t.sentence, trigMarks(t, opts.only))}</div></div>`;
+  const nameRow = (n) => `<div class="trow"><div class="top">${SD.refChip(n.src)}${tagHtml(n.stratum, n.field ? "in a field name" : "in the entry's name")}<a class="lens" data-lens="${esc(n.src)}">lens →</a></div><div class="prose">${n.field ? '<span class="fld">field name</span>' : '<span class="fld">entry name</span>'}${sentenceHtml(n.name, [{ index: n.name.toLowerCase().indexOf(n.word.toLowerCase()), trigger: n.word, st: n.stratum }])}</div></div>`;
+
+  const nTags = STRATA.reduce((a, s) => a + tagged.filter((t) => t.strata[s]).length, 0);
+  const nVF = tagged.filter((t) => t.strata.versioned).length + tagged.filter((t) => t.strata["feature-gated"]).length;
+  document.getElementById("method").innerHTML =
+    `${SD.label("computed")} <b>Method:</b> keyword matching on each sentence; every tag shows the word that triggered it. A stated status is only what a sentence says next to a version or feature name. ` +
+    `<b>Limits:</b> it misses variants and old behavior described without a marker word; it tags a sentence, not a mechanism; and it cannot tell which variant is current. ${nVF} of the ${nTags} tags are versioned or feature-gated, which are not claims of being outdated.`;
+
+  // ---- 4. Variants view: version tables + feature table ------------------------
+  const verOf = (t) => [...new Set(t.strata.versioned.map((m) => m.v))].sort();
+  const isEnumLine = (t) => /(^|\.)(type|default)$/.test(t.path || "");
+  const versioned = tagged.filter((t) => t.strata.versioned);
+  const ownTokens = {}, ownSingle = {};
+  for (const t of versioned) { for (const v of verOf(t)) (ownTokens[t.unit] ||= new Set()).add(v); if (verOf(t).length === 1 && !isEnumLine(t)) ownSingle[t.unit] = true; }
+  const isSeed = (u) => (ownTokens[u]?.size || 0) >= 2;
+  // A sentence joins the nearest seed unit at or above it; a seed nested in a seed
+  // that has single-version sentences of its own is shown inside the outer one.
+  const seedOf = (u) => { let s = null; for (let f = u; f; f = SD.E[f].owner) if (isSeed(f)) { if (!s) s = f; else if (ownSingle[f]) s = f; } return s; };
+  const groups = new Map(), loose = [];
+  for (const t of versioned) { const s = seedOf(t.unit); if (s) { if (!groups.has(s)) groups.set(s, []); groups.get(s).push(t); } else loose.push(t); }
+  const lca = (units) => { let p = units[0].split("."); for (const u of units) { const q = u.split("."); let i = 0; while (i < p.length && i < q.length && p[i] === q[i]) i++; p = p.slice(0, i); } let f = p.join("."); while (f && !(SD.E[f] && SD.E[f].kind === "unit")) f = f.split(".").slice(0, -1).join("."); return f; };
+  const families = [...groups.values()].map((list) => ({ unit: lca(list.map((t) => t.unit)), list, table: list.some((t) => verOf(t).length === 1 && !isEnumLine(t)) })).sort((a, b) => b.list.length - a.list.length);
+  window.P18.families = families;
+
+  const verCell = (t, cols) => {
+    const vs = verOf(t), ms = t.strata.versioned.map((m) => ({ ...m, st: "versioned" }));
+    return `<div class="prose">${vs.length > 1 ? `<span class="names">names ${vs.join(", ")}</span>` : ""}${fieldLabel(t)}${sentenceHtml(t.sentence, ms)}${STRATA.filter((s) => s !== "versioned" && t.strata[s]).map((s) => tagHtml(s, trigText(t.strata[s]))).join("")}${statusFor(t)}</div>`;
+  };
+  const drawVariants = () => {
+    const tables = families.filter((f) => f.table), listed = families.filter((f) => !f.table);
+    let h = `<div class="finding"><b class="big">${tables.length}</b> versioned families and <b class="big">${new Set(features.map((f) => f.name)).size}</b> named features, each with the status the sysdef states for it. ${SD.label("computed")}</div>`;
+    h += `<div class="note">This page does not decide what is current. It puts the variants the sysdef names next to each other and quotes the status words the sysdef itself attaches to them (default, stable, under development, experimental, deprecated, removed, legacy). Where no sentence states a status, it says so.</div>`;
+    h += `<div class="jump"><a class="pill" data-jump="sec-ver">Version families</a><a class="pill" data-jump="sec-feat">Features and their stated status</a></div>`;
+    h += `<h1 class="sec" id="sec-ver" style="border-top:0;padding-top:0;margin-top:0">Version families</h1><div class="note">Found, not named: a unit whose own sentences use two or more distinct version tokens (V1–V4, either case, as a separate word or inside a backticked identifier) starts a family, and sentences in its parts join it. A family is headed by the lowest unit that contains all its sentences and gets a table only if at least one of its sentences names a single version. Each sentence is printed once: in its version's column, or in a cell spanning the versions it names. A column header is marked “stated default” only where a sentence writes “VN (default)” or a <code>default:</code> field holds VN; that sentence is quoted. An empty cell means no sentence of that entry names only that version.</div>`;
+    for (const fam of tables) {
+      const body = fam.list.filter((t) => !isEnumLine(t)), enums = fam.list.filter(isEnumLine);
+      const cols = [...new Set(fam.list.flatMap(verOf))].sort();
+      const rows = new Map(); for (const t of body) { if (!rows.has(t.src)) rows.set(t.src, []); rows.get(t.src).push(t); }
+      const defs = versionDefaults.filter((d) => fam.list.includes(d.t) || d.t.unit === fam.unit || d.t.unit.startsWith(fam.unit + "."));
+      h += `<div class="fam"><h2>${SD.refChip(fam.unit)}<a class="small" data-lens="${esc(fam.unit)}" style="cursor:pointer;font-weight:400">read in lens →</a></h2><div class="why">${fam.list.length} versioned sentences and field lines in ${new Set(fam.list.map((t) => t.src)).size} entries · tokens found: ${cols.join(", ")}</div>`;
+      h += `<table class="vt"><colgroup><col style="width:180px">${cols.map(() => "<col>").join("")}</colgroup><tr><th>Entry</th>${cols.map((c) => { const ds = defs.filter((d) => d.v === c); return `<th class="v"><span class="tok">${c}</span>${ds.length ? ` <span class="st-tag status" style="--st:var(--status)">stated default</span>${ds.map((d) => `<div class="dq">${SD.cite({ fqn: d.t.src, quote: d.field ? null : d.t.sentence })}<div class="prose">${d.field ? fieldLabel(d.t) + esc(d.t.sentence) : "“" + sentenceHtml(d.t.sentence.length > 110 ? d.t.sentence.slice(0, Math.max(110, d.index + d.len)) + " …" : d.t.sentence, [{ index: d.index, trigger: d.t.sentence.slice(d.index, d.index + d.len), st: "status" }]) + "”"}</div></div>`).join("")}` : ""}</th>`; }).join("")}</tr>`;
+      for (const [src, ts] of rows) {
+        // lines: runs of single-version sentences share a line; a multi-version sentence gets its own spanning line
+        const lines = []; let cur = null;
+        for (const t of ts) { if (verOf(t).length === 1) { if (!cur) lines.push((cur = { single: {} })); (cur.single[verOf(t)[0]] ||= []).push(t); } else { cur = null; lines.push({ multi: t }); } }
+        lines.forEach((ln, li) => {
+          h += `<tr class="${li === 0 ? "first" : ""}">`;
+          if (li === 0) h += `<td class="e" rowspan="${lines.length}">${SD.refChip(src, src === fam.unit ? SD.E[src].name + " (unit text)" : src.startsWith(fam.unit + ".") ? src.slice(fam.unit.length + 1) : SD.short(src))}<div class="small muted">${esc(SD.kind(src).replace("_", " "))}</div></td>`;
+          if (ln.single) h += cols.map((c) => `<td>${(ln.single[c] || []).map((t) => verCell(t, cols)).join("")}</td>`).join("");
+          else { const vs = verOf(ln.multi), a = cols.indexOf(vs[0]), b = cols.indexOf(vs[vs.length - 1]); h += (a ? `<td colspan="${a}"></td>` : "") + `<td class="span" colspan="${b - a + 1}">${verCell(ln.multi, cols)}</td>` + (b < cols.length - 1 ? `<td colspan="${cols.length - 1 - b}"></td>` : ""); }
+          h += `</tr>`;
+        });
+      }
+      if (enums.length) h += `<tr class="first"><td class="e"><b class="small">values / default</b><div class="small muted">field lines, not sentences</div></td><td class="vals" colspan="${cols.length}">${enums.map((t) => `<div class="prose">${SD.cite({ fqn: t.src })} ${fieldLabel(t)}${sentenceHtml(t.sentence, t.strata.versioned.map((m) => ({ ...m, st: "versioned" })))}</div>`).join("")}</td></tr>`;
+      h += `</table></div>`;
+    }
+    const rest = [...listed.flatMap((f) => f.list), ...loose];
+    h += `<div class="fam"><h2>Other versioned sentences <span class="muted" style="font-weight:400">· ${rest.length}</span></h2><div class="why">No table: either the unit uses one version token only, or every sentence names several versions at once, so there is nothing to put side by side.</div>${rest.map((t) => sentRow(t, { only: "versioned" })).join("")}</div>`;
+
+    h += `<h1 class="sec" id="sec-feat">Features and their stated status</h1><div class="note">A feature is a backticked name directly after “feature” / “features” / “feature flag”, or directly before “feature”. The status words are those in the same clause as the name: its parenthesis, or the text up to the nearest comma or semicolon. “on” / “off” count only inside a parenthesis. A row with no status words means that clause states none; it does not mean the feature is stable or on. When “features” introduces two names joined by “and”, both are picked up, each with only the parenthesis that follows it. ${features.length} mentions of ${new Set(features.map((f) => f.name)).size} features; ${features.filter((f) => f.status.length).length} mentions state a status.</div>`;
+    h += `<table class="ft" style="margin-top:10px"><tr><th style="width:250px">Feature</th><th style="width:230px">Stated status</th><th>Where it says so</th></tr>`;
+    for (const f of features) h += `<tr><td class="f"><code>${esc(f.name)}</code></td><td class="s">${f.status.length ? f.status.map((w) => `<span class="st-tag status" style="--st:var(--status)">${esc(w.word)}</span>`).join("") : '<span class="small muted">none stated in this clause</span>'}</td><td>${SD.cite({ fqn: f.t.src, quote: f.t.sentence })}${STRATA.filter((s) => s !== "feature-gated" && f.t.strata[s]).map((s) => tagHtml(s, trigText(f.t.strata[s]))).join("")}<div class="prose">${fieldLabel(f.t)}${sentenceHtml(f.t.sentence, [{ index: f.index, trigger: f.t.sentence.slice(f.index, f.index + f.len), st: "feature-gated" }, ...f.status.map((w) => ({ index: w.index, trigger: w.word, st: "status" }))])}</div></td></tr>`;
+    h += `</table>`;
+    document.getElementById("var-wrap").innerHTML = h;
+  };
+  document.getElementById("var-wrap").addEventListener("click", (ev) => {
+    const j = ev.target.closest("[data-jump]"); if (j) { document.getElementById(j.dataset.jump).scrollIntoView({ block: "start" }); return; }
+    const a = ev.target.closest("[data-lens]"); if (a) go("lens", a.dataset.lens);
+  });
+
+  // ---- 5. By subsystem ---------------------------------------------------------
+  const totalBySub = {}; for (const t of recs) totalBySub[t.sub] = (totalBySub[t.sub] || 0) + 1;
+  const subs = Object.keys(totalBySub);
+  const count = (sub, s) => tagged.filter((t) => t.sub === sub && has(t, s)).length;
+  let sel = { sub: null, stratum: null };
+  const drawSummary = () => {
+    const rows = subs.map((sub) => ({ sub, n: count(sub), per: STRATA.map((s) => count(sub, s)), total: totalBySub[sub] })).sort((a, b) => b.n - a.n || b.total - a.total);
+    const px = 240 / Math.max(...rows.map((r) => r.per.reduce((a, b) => a + b, 0)), 1);
+    const pct = (a, b) => (b ? (100 * a / b).toFixed(1) : "0") + "%";
+    const entTagged = new Set(tagged.map((t) => t.src)).size, entAll = Object.keys(SD.E).length;
+    const hl = recs.filter((t) => t.layer === "hl"), hlTagged = hl.filter((t) => Object.keys(t.strata).length).length;
+    const nExt = SD.subsystems().filter((s) => SD.isExternal("Codex." + s)).length;
+    let h = `<div class="finding"><b class="big">${tagged.length}</b> of ${recs.length} sentences and field lines (${pct(tagged.length, recs.length)}) carry a stratum marker, in ${entTagged} of ${entAll} named entries (${pct(entTagged, entAll)}). ${SD.label("computed")}</div>`;
+    h += `<div class="note">A marker is not a verdict: ${nVF} of the ${nTags} tags are versioned or feature-gated, which name a variant and are not claims of being outdated. The HL has ${hlTagged} tagged sentence${hlTagged === 1 ? "" : "s"} of its ${hl.length}; the rest is FSL. The total is <code>model.sentences</code>, every sentence and field line the loader scanned. A sentence in two strata is counted in both segments of a bar. ${named.length} entry or field names also hold a marker word; they are listed with their unit but not counted in the bars.</div>`;
+    h += `<div class="legend-row"><span class="k ${!sel.stratum ? "on" : ""}" data-st="">all · ${tagged.length}</span>${STRATA.map((s) => `<span class="k ${sel.stratum === s ? "on" : ""}" data-st="${s}" style="--st:${stColor(s)}"><span class="sw"></span>${s} · ${tagged.filter((t) => has(t, s)).length}</span>`).join("")}</div>`;
+    h += `<div class="srow ${!sel.sub ? "cur" : ""}" data-sub=""><span class="nm">All subsystems</span><span class="scale">${tagged.length} tagged of ${recs.length}</span></div>`;
+    h += rows.map((r) => `<div class="srow ${sel.sub === r.sub ? "cur" : ""}" data-sub="${esc(r.sub)}"><span class="nm">${SUBS.has(r.sub) ? `<span class="dot" style="--sub:${SD.color("Codex." + r.sub)}"></span>` : ""}${esc(r.sub)}${r.sub === "External units" ? ` (${nExt})` : ""}</span><span class="barline"><span class="stack">${r.per.map((n, i) => n ? `<span class="seg ${sel.sub === r.sub && sel.stratum === STRATA[i] ? "cur" : ""}" data-st="${STRATA[i]}" title="${n} ${STRATA[i]} in ${esc(r.sub)}" style="--st:${stColor(STRATA[i])};width:${Math.round(n * px)}px">${n * px > 15 ? n : ""}</span>` : "").join("")}</span><span class="scale">${r.n} of ${r.total} · ${pct(r.n, r.total)}</span></span></div>`).join("");
+
+    const byRule = {}; for (const f of filtered) (byRule[f.rule] ||= []).push(f);
+    h += `<details class="fp"><summary>${filtered.length} keyword matches removed by precision rules</summary>`;
+    h += `<div style="margin:6px 0">The loader's <code>model.strata</code> has ${model.strata.length} matches (first match per stratum per sentence; the same patterns re-run here find ${loaderMatches}). This page adds the keywords “removed”, “old”, “under development”, “features \`x\`” and “\`x\` feature”, and ${idTags} matches inside backticked identifiers. The rules below were written after reading the matches; they are pattern rules applied to every match, and each removed match is listed.</div>`;
+    for (const r of RULES) {
+      const list = byRule[r[0]] || []; if (!list.length) continue;
+      h += `<details><summary>${list.length} · ${esc(r[2])}</summary>${list.map((f) => `<div class="fprow">${SD.cite({ fqn: f.src, quote: f.sentence })} ${tagHtml(f.stratum, "“" + f.trigger.replace(/`/g, "") + "”")}<div class="prose">${fieldLabel(f)}${sentenceHtml(f.sentence, [{ index: f.index, trigger: f.trigger, st: f.stratum }])}</div></div>`).join("")}</details>`;
+    }
+    h += `</details>`;
+    document.getElementById("sum-left").innerHTML = h;
+
+    const list = tagged.filter((t) => (!sel.sub || t.sub === sel.sub) && has(t, sel.stratum));
+    const names = named.filter((n) => (!sel.sub || n.sub === sel.sub) && (!sel.stratum || n.stratum === sel.stratum));
+    let r = `<div class="lst"><h2>${sel.stratum ? esc(sel.stratum) : "Tagged"} sentences in ${sel.sub ? esc(sel.sub) : "all subsystems"} <span class="muted" style="font-weight:400">· ${list.length}${names.length ? ` + ${names.length} names` : ""}</span></h2><div class="sub">${SD.label("source")} the sentence, with the trigger word marked ${SD.label("computed")} · a dashed “states” chip is a status the sentence itself gives · click an entry to see it in context, or “lens” to read its unit.</div>`;
+    const units = [...new Set([...list.map((t) => t.unit), ...names.map((n) => n.unit)])];
+    for (const u of units) r += `<div class="grp">${esc(SD.short(u))}</div>` + list.filter((t) => t.unit === u).map((t) => sentRow(t, { only: sel.stratum })).join("") + names.filter((n) => n.unit === u).map(nameRow).join("");
+    if (!units.length) r += `<div class="empty">No marker word was found in ${esc(sel.sub || "the model")}${sel.stratum ? " for “" + esc(sel.stratum) + "”" : ""}. That is not the same as everything here being current.</div>`;
+    document.getElementById("sum-right").innerHTML = r + "</div>";
+    document.getElementById("sum-right").scrollTop = 0;
+  };
+  document.getElementById("sum-left").addEventListener("click", (ev) => {
+    if (ev.target.closest("details")) return;
+    const k = ev.target.closest(".legend-row .k"); if (k) { sel.stratum = k.dataset.st || null; drawSummary(); return; }
+    const seg = ev.target.closest(".seg"), row = ev.target.closest(".srow"); if (!row) return;
+    sel = { sub: row.dataset.sub || null, stratum: seg ? seg.dataset.st : null }; drawSummary();
+  });
+  document.getElementById("sum-right").addEventListener("click", (ev) => { const a = ev.target.closest("[data-lens]"); if (a) go("lens", a.dataset.lens); });
+
+  // ---- 6. Lens -----------------------------------------------------------------
+  const lens = { unit: null, mode: "dim", only: null, open: new Set([SD.root]) };
+  const ownCount = (unit, s) => tagged.filter((t) => t.unit === unit && has(t, s)).length + named.filter((n) => n.unit === unit && (!s || n.stratum === s)).length;
+  const memo = {};
+  const subtreeCount = (unit, s) => { const k = unit + "|" + (s || ""); return k in memo ? memo[k] : (memo[k] = ownCount(unit, s) + SD.children(unit).reduce((a, c) => a + subtreeCount(c, s), 0)); };
+  const treeNode = (fqn) => {
+    const s = lens.mode === "only" ? lens.only : null, kids = SD.children(fqn), isOpen = lens.open.has(fqn), own = ownCount(fqn, s), below = subtreeCount(fqn, s) - own;
+    return `<div><div class="tn ${fqn === lens.unit ? "cur" : ""} ${own + below ? "" : "zero"}" data-t="${esc(fqn)}"><span class="tw" data-tw="${esc(fqn)}">${kids.length ? (isOpen ? "▾" : "▸") : ""}</span><span class="dot" style="--sub:${SD.color(fqn)}"></span>${esc(SD.E[fqn].name)}${own ? `<span class="cnt" title="${own} tagged in this unit">${own}</span>` : ""}${below && !isOpen ? `<span class="cnt sub" ${own ? 'style="margin-left:2px"' : ""} title="${below} more in its parts">+${below}</span>` : ""}</div>${kids.length && isOpen ? `<div class="kids">${kids.map(treeNode).join("")}</div>` : ""}</div>`;
+  };
+  const drawTree = () => { document.getElementById("tree").innerHTML = `<div class="small muted" style="padding:0 4px 8px">Units. The number is how many tagged sentences, field lines and names the unit has${lens.mode === "only" ? ` (${esc(lens.only)} only)` : ""}.</div>` + treeNode(SD.root); };
+
+  const BLOCKS = "p, li, .default, .types, .conn > span.prose";
+  // Rendered text of a block, whitespace-collapsed, with a map back to its text nodes.
+  const blockText = (el) => {
+    if (el.classList.contains("types")) return { text: "type: " + [...el.children].map((c) => c.textContent.trim()).join(" | "), map: null };
+    const own = el.matches("li") ? (n) => n.parentElement.closest("li") === el : () => true;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest(".st-tag") || !own(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let text = "", map = [], n, prevWs = true;
+    while ((n = w.nextNode())) for (let i = 0; i < n.data.length; i++) { const ws = /\s/.test(n.data[i]); if (ws && prevWs) continue; text += ws ? " " : n.data[i]; map.push({ node: n, offset: i }); prevWs = ws; }
+    if (text.endsWith(" ")) { text = text.slice(0, -1); map.pop(); }
+    return { text, map };
+  };
+  // Text as it reads once rendered: backticks gone, [Codex.X.y] shown as X.y.
+  const rend = (s) => s.replace(/`([^`\n]+)`/g, "$1").replace(/\[([A-Za-z][\w.-]*)\]/g, (m, f) => (SD.E[f] ? SD.short(f) : m)).replace(/\s+/g, " ");
+  const wrapRange = (map, start, end, st, dimmable) => {
+    const segs = [];
+    for (let i = start; i < end; i++) { const m = map[i], last = segs[segs.length - 1]; if (last && last.node === m.node) last.end = m.offset + 1; else segs.push({ node: m.node, start: m.offset, end: m.offset + 1 }); }
+    let lastSpan = null;
+    for (const sg of segs) {
+      const r = document.createRange(); r.setStart(sg.node, sg.start); r.setEnd(sg.node, sg.end);
+      const span = document.createElement("span"); span.className = "st-m" + (dimmable ? " dimmable" : ""); span.dataset.st = st; span.style.setProperty("--st", stColor(st)); r.surroundContents(span); lastSpan = span;
+    }
+    return lastSpan;
+  };
+  const itemsOf = (root, src) => [...root.querySelectorAll(`.nm[data-fqn="${CSS.escape(src)}"]`)].map((n) => n.closest(".item")).filter(Boolean);
+  const fnCell = (c, name) => [...c.querySelectorAll("td.fn")].find((x) => x.firstChild && x.firstChild.textContent.trim() === name);
+  // Mark one rendered unit page. Each mark is the clause around a trigger.
+  const markUnit = (root, unit) => {
+    const stat = { clause: 0, block: 0, names: 0, missed: [] };
+    for (const t of tagged.filter((x) => x.unit === unit)) {
+      // where this sentence or field line was rendered
+      let containers = t.src === unit ? [...root.querySelectorAll(":scope > .ent > .prose, :scope > .ent > .intent, :scope > .ent > section > .conn")] : itemsOf(root, t.src);
+      const fp = fieldPath(t.src, t.path);
+      for (const name of fp.names) containers = containers.map((c) => { const td = fnCell(c, name); return td ? td.nextElementSibling : c; });
+      const pick = (c) => fp.tail === "default" ? [...c.querySelectorAll(".default")].filter((b) => b.textContent.startsWith("default:")).slice(0, 1)
+        : fp.tail === "type" ? [...c.querySelectorAll(".types, .default")].filter((b) => b.matches(".types") || b.textContent.startsWith("type:")).slice(0, 1) : [...c.querySelectorAll(BLOCKS)];
+      const blocks = containers.flatMap(pick), want = rend(t.sentence).trim();
+      // one mark per stratum per clause, carrying the triggers inside that clause
+      const marks = new Map();
+      for (const st of STRATA) for (const m of t.strata[st] || []) { const [a, b] = clauseOf(t.sentence, m.index, m.trigger.length), k = st + "|" + a + "|" + b; if (!marks.has(k)) marks.set(k, { st, a, b, trigs: [] }); marks.get(k).trigs.push(m); }
+      let ok = true;
+      for (const mk of marks.values()) {
+        const piece = rend(t.sentence.slice(mk.a, mk.b)).trim(), off = rend(t.sentence.slice(0, mk.a)).length;
+        const feat = mk.st === "feature-gated" ? features.filter((f) => f.t === t && f.index >= mk.a && f.index < mk.b && f.status.length) : [];
+        const chip = tagHtml(mk.st, trigText(mk.trigs) + (feat.length ? " · states " + feat.map((f) => f.status.map((w) => w.word).join(", ")).join("; ") : ""));
+        let done = false;
+        for (const b of blocks) {
+          const bt = blockText(b); let at = bt.text.indexOf(want), s0, s1;
+          if (at >= 0) { s0 = at + off; s1 = s0 + piece.length; }
+          else if ((at = bt.text.indexOf(piece)) >= 0) { s0 = at; s1 = at + piece.length; }   // sentence rendered across blocks: find the clause alone
+          else { const g = rend(mk.trigs[0].trigger).trim(); at = bt.text.indexOf(g); if (at < 0 || !want.includes(bt.text.slice(0, 40))) continue; s0 = at; s1 = at + g.length; }   // clause across blocks too: mark the trigger word
+          const whole = bt.map && bt.text.replace(/^default:\s*/, "").length === s1 - s0;
+          // never dim a `default:` line as a whole, and a type-chip row cannot be split
+          const dimmable = DIM.has(mk.st) && bt.map && !(b.matches(".default") && whole);
+          if (!bt.map) { b.classList.add("st-m", "st-blk"); b.dataset.st = mk.st; b.style.setProperty("--st", stColor(mk.st)); b.insertAdjacentHTML("beforeend", chip); stat.block++; }
+          else { const last = wrapRange(bt.map, s0, s1, mk.st, dimmable); if (!last) continue; (last.parentElement.matches("code, a.ref") ? last.parentElement : last).insertAdjacentHTML("afterend", chip); stat.clause++; }
+          done = true; break;
+        }
+        if (!done) ok = false;
+      }
+      if (!ok) stat.missed.push(t);
+    }
+    for (const n of named.filter((x) => x.unit === unit)) {
+      const label = tagHtml(n.stratum, (n.field ? "in a field name" : "in the entry's name") + ": “" + n.word + "”");
+      for (const it of itemsOf(root, n.src)) {
+        if (!n.field) { it.querySelector(".nm").insertAdjacentHTML("afterend", label); stat.names++; continue; }
+        let c = it; const fp = fieldPath(n.src, n.field); let td = null;
+        for (const name of fp.names) { td = fnCell(c, name); if (!td) break; c = td.nextElementSibling; }
+        if (td) { td.insertAdjacentHTML("beforeend", "<br>" + label); stat.names++; }
+      }
+    }
+    return stat;
+  };
+  window.P18.markUnit = markUnit;
+
+  const applyMode = () => {
+    const root = document.getElementById("lens-content");
+    root.dataset.mode = lens.mode;
+    root.querySelectorAll(".st-hide").forEach((e) => e.classList.remove("st-hide"));
+    root.querySelectorAll(".hit").forEach((e) => e.classList.remove("hit"));
+    root.querySelector(".only-empty")?.remove();
+    if (lens.mode !== "only") return;
+    root.querySelectorAll(`[data-st="${lens.only}"]`).forEach((e) => e.classList.add("hit"));
+    const hit = (el) => el.matches(".hit") || !!el.querySelector(".hit");
+    root.querySelectorAll(".ent > section, .ent > .intent, .ent > .toc, .ent > .prose > *").forEach((el) => { if (!hit(el)) el.classList.add("st-hide"); });
+    root.querySelectorAll(".item, .item p, .item li, tr, .default, .types, .conn > *").forEach((el) => { if (!hit(el)) el.classList.add("st-hide"); });
+    if (!root.querySelector(".hit")) {
+      const others = [...new Set(tagged.filter((t) => t.strata[lens.only]).map((t) => t.unit))].slice(0, 14);
+      root.querySelector(".ent").insertAdjacentHTML("beforeend", `<div class="lens-note only-empty">No “${esc(lens.only)}” marker word was found in this unit. Units that have some: ${others.map((u) => SD.refChip(u)).join(" ")}</div>`);
+    }
+  };
+  let lensStat = null;
+  const drawLensBar = () => {
+    const st = lensStat, pill = (on, attrs, label) => `<span class="pill ${on ? "on" : ""}" ${attrs}>${label}</span>`;
+    document.getElementById("lensbar").innerHTML =
+      pill(lens.mode === "all", 'data-mode="all"', "Show everything") + pill(lens.mode === "dim", 'data-mode="dim"', "Dim legacy + experimental") +
+      `<span class="sep"></span><span class="muted">only:</span>` +
+      STRATA.map((s) => `<span class="pill ${lens.mode === "only" && lens.only === s ? "on" : ""}" data-only="${s}" style="${lens.mode === "only" && lens.only === s ? "" : "color:" + stColor(s)}">${s} · ${ownCount(lens.unit, s)}</span>`).join("") +
+      `<span class="stat">${SD.label("computed")} Each mark is the clause around a trigger word (its parenthesis, or up to the nearest comma or semicolon). Dimming applies to legacy and experimental clauses only; versioned and feature-gated are underlined at full strength. In this unit: ${st.clause} clauses marked, ${st.block} type rows marked whole, ${st.names} names${st.missed.length ? `, <b style="color:var(--warn)">${st.missed.length} not located</b>` : ""}.</span>`;
+  };
+  const showLens = (fqn) => {
+    if (!SD.E[fqn]) fqn = lens.unit || SD.root;
+    const unit = SD.unitOf(fqn) || fqn;
+    lens.unit = unit;
+    for (let f = unit; f; f = SD.E[f].owner) lens.open.add(f);
+    const el = document.getElementById("lens-content");
+    el.innerHTML = SD.renderEntity(unit);
+    lensStat = markUnit(el, unit);
+    const meta = el.querySelector(".ent .meta");
+    if (!ownCount(unit)) meta.insertAdjacentHTML("afterend", `<div class="lens-note">No marker word was found here, which is not the same as everything here being current.</div>`);
+    if (lensStat.missed.length) meta.insertAdjacentHTML("afterend", `<div class="lens-note">Tagged in this unit but not located in the rendered text (listed so they are not lost):${lensStat.missed.map((t) => sentRow(t, { lens: false })).join("")}</div>`);
+    applyMode(); drawLensBar(); drawTree();
+    document.getElementById("lens-main").scrollTop = 0;
+    document.querySelector(".tn.cur")?.scrollIntoView({ block: "nearest" });
+    if (fqn !== unit) el.querySelector(`.nm[data-fqn="${CSS.escape(fqn)}"]`)?.scrollIntoView({ block: "center" });
+  };
+  document.getElementById("lensbar").addEventListener("click", (ev) => {
+    const p = ev.target.closest(".pill"); if (!p) return;
+    if (p.dataset.mode) { lens.mode = p.dataset.mode; lens.only = null; } else { lens.mode = "only"; lens.only = p.dataset.only; }
+    applyMode(); drawLensBar(); drawTree();
+  });
+  document.getElementById("tree").addEventListener("click", (ev) => {
+    const tw = ev.target.closest("[data-tw]");
+    if (tw && SD.children(tw.dataset.tw).length) { const f = tw.dataset.tw; lens.open.has(f) ? lens.open.delete(f) : lens.open.add(f); drawTree(); return; }
+    const t = ev.target.closest("[data-t]"); if (t) { lens.open.add(t.dataset.t); go("lens", t.dataset.t); }
+  });
+
+  // ---- navigation --------------------------------------------------------------
+  const defaultUnit = Object.entries(tagged.reduce((a, t) => (a[t.unit] = (a[t.unit] || 0) + 1, a), {})).sort((a, b) => b[1] - a[1])[0][0];
+  const drawn = {};
+  const route = () => {
+    const [view, arg] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const v = ["variants", "summary", "lens"].includes(view) ? view : "variants";
+    document.querySelectorAll(".view").forEach((e) => e.classList.toggle("on", e.id === v));
+    document.querySelectorAll(".tabs .pill").forEach((e) => e.classList.toggle("on", e.dataset.view === v));
+    if (v === "variants" && !drawn.variants) { drawVariants(); drawn.variants = true; }
+    if (v === "summary" && !drawn.summary) { drawSummary(); drawn.summary = true; }
+    if (v === "lens") showLens(arg || lens.unit || defaultUnit);
+    document.title = "P18 · Strata" + (v === "lens" ? " · " + SD.short(lens.unit) : "");
+  };
+  const go = (view, arg) => { const h = "#" + view + (arg ? "/" + encodeURIComponent(arg) : ""); if (location.hash === h) route(); else location.hash = h; };
+  document.querySelector(".tabs").addEventListener("click", (ev) => { const p = ev.target.closest(".pill"); if (p) go(p.dataset.view, p.dataset.view === "lens" ? lens.unit || defaultUnit : null); });
+  // In the lens a reference navigates the lens; elsewhere it opens the source panel.
+  SD.onRef = (fqn, a) => { if (a.closest("#lens-content")) go("lens", fqn); else SD.panel.open(fqn, { quote: a.dataset.quote, step: a.dataset.step }); };
+  SD.wire();
+  window.addEventListener("hashchange", route);
+  route();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P1 · Typeset reader</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); height: calc(100vh - 43px); }
+  nav.tree { border-right: 1px solid var(--line); overflow: auto; padding: 12px 8px 40px 12px; background: var(--panel); font-size: 13.5px; }
+  nav.tree input { margin-bottom: 8px; }
+  .tn { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .tn:hover { background: var(--line-soft); }
+  .tn.cur { background: var(--accent-soft); font-weight: 600; }
+  .tn .tw { width: 14px; color: var(--faint); font-size: 10px; text-align: center; flex: none; }
+  .tn .ext { color: var(--faint); font-size: 11px; }
+  .tn .only { font-size: 9.5px; color: var(--faint); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+  .kids { margin-left: 13px; border-left: 1px solid var(--line-soft); padding-left: 3px; }
+  main { overflow: auto; }
+  main .inner { max-width: 820px; margin: 0 auto; padding: 26px 34px 120px; }
+  .toc { position: sticky; top: 0; background: var(--bg); padding: 8px 0; margin: 10px 0 0; border-bottom: 1px solid var(--line); display: flex; gap: 6px; flex-wrap: wrap; z-index: 5; }
+  .hit { padding: 3px 4px; border-radius: 5px; cursor: pointer; }
+  .hit:hover { background: var(--line-soft); }
+  .hit .fq { font-family: var(--mono); font-size: 12px; }
+  .hit .k { font-size: 10px; color: var(--faint); text-transform: uppercase; margin-left: 4px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="tree"><input class="search" id="q" placeholder="Filter names…  ( / )"><div id="tree"></div></nav>
+  <main id="main"><div class="inner" id="content"></div></main>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P1 · Typeset reader", "The control: the YAML typeset as a document, with references as links and not a word changed.", ["source", "computed"]);
+  const open = new Set([SD.root]);
+  let current = SD.root;
+
+  const treeNode = (fqn) => {
+    const e = SD.e(fqn), kids = SD.children(fqn), isOpen = open.has(fqn);
+    const ext = SD.rec(fqn).external, only = Object.keys(e.layers).length === 1 ? Object.keys(e.layers)[0] : null;
+    return `<div><div class="tn ${fqn === current ? "cur" : ""}" data-t="${SD.esc(fqn)}"><span class="tw" data-tw="${SD.esc(fqn)}">${kids.length ? (isOpen ? "▾" : "▸") : ""}</span><span class="dot" style="--sub:${SD.color(fqn)}"></span>${SD.esc(e.name)}${ext ? ' <span class="ext">external</span>' : ""}${only && !ext ? ` <span class="only" title="This unit exists only in the ${only.toUpperCase()}">${only} only</span>` : ""}</div>${kids.length && isOpen ? `<div class="kids">${kids.map(treeNode).join("")}</div>` : ""}</div>`;
+  };
+  const drawTree = () => { document.getElementById("tree").innerHTML = treeNode(SD.root); };
+
+  // Filter: a flat list of matching names of any kind, so a requirement or a
+  // config key can be found without knowing which unit owns it.
+  const drawHits = (q) => {
+    const ql = q.toLowerCase();
+    const hits = Object.values(SD.E).filter((e) => e.fqn.toLowerCase().includes(ql)).sort((a, b) => a.fqn.length - b.fqn.length).slice(0, 80);
+    document.getElementById("tree").innerHTML = hits.map((e) => `<div class="hit" data-t="${SD.esc(e.fqn)}"><span class="fq">${SD.esc(SD.short(e.fqn))}</span><span class="k">${SD.esc(SD.kind(e.fqn).replace("_", " "))}</span></div>`).join("") || '<div class="empty">No names match.</div>';
+  };
+
+  const show = (fqn, push = true) => {
+    if (!SD.e(fqn)) fqn = SD.root;
+    const unit = SD.unitOf(fqn) || fqn;
+    current = unit;
+    for (let f = unit; f; f = SD.e(f).owner) open.add(f);
+    const el = document.getElementById("content");
+    el.innerHTML = SD.renderEntity(unit);
+    // In-page jump links to the sections that exist, so a long unit stays navigable.
+    const secs = [...el.querySelectorAll("section > h2")];
+    if (secs.length > 2) {
+      const toc = document.createElement("div"); toc.className = "toc";
+      secs.forEach((h, i) => { h.id = "sec-" + i; const a = document.createElement("a"); a.className = "pill"; a.textContent = h.textContent.trim(); a.onclick = () => h.scrollIntoView({ block: "start" }); toc.appendChild(a); });
+      el.querySelector(".ent .meta").after(toc);
+    }
+    document.getElementById("main").scrollTop = 0;
+    if (fqn !== unit) { const t = document.getElementById("e-" + fqn); if (t) { t.scrollIntoView({ block: "center" }); t.style.background = "#fffbe6"; } }
+    if (push) location.hash = encodeURIComponent(fqn);
+    document.title = "P1 · " + SD.short(unit);
+    if (!document.getElementById("q").value) drawTree();
+    document.querySelector(".tn.cur")?.scrollIntoView({ block: "nearest" });
+  };
+
+  SD.onRef = (fqn) => show(fqn);   // in the reader, a reference navigates
+  SD.wire();
+  document.getElementById("tree").addEventListener("click", (ev) => {
+    const tw = ev.target.closest("[data-tw]");
+    if (tw && SD.children(tw.dataset.tw).length) { const f = tw.dataset.tw; open.has(f) ? open.delete(f) : open.add(f); drawTree(); return; }
+    const t = ev.target.closest("[data-t]"); if (t) { open.add(t.dataset.t); show(t.dataset.t); }
+  });
+  const q = document.getElementById("q");
+  q.addEventListener("input", () => (q.value ? drawHits(q.value) : drawTree()));
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== q) { ev.preventDefault(); q.focus(); } });
+  window.addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1)), false));
+  show(decodeURIComponent(location.hash.slice(1)) || SD.root, false);
+})();
+</script>
+</body>
+</html>

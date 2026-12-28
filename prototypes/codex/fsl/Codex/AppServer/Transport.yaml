@@ -1,0 +1,124 @@
+component: Codex.AppServer.Transport
+description: >
+  Turns byte streams into connections (crates `codex-app-server-transport`
+  and `codex-websocket-auth`, plus the outbound router in `transport.rs` of
+  `codex-app-server`). Selected by `codex app-server --listen URL`:
+  `stdio://` (default), `unix://` or `unix://PATH`, `ws://IP:PORT`, or `off`
+  (remote control only). Every acceptor emits the same
+  [Codex.AppServer.Transport.transport-event] stream into one bounded channel
+  read by [Codex.AppServer.Processor]; the transport never interprets methods.
+  Outbound, a single router task owns a map from connection id to writer
+  queue and applies each connection's delivery policy.
+
+config:
+  channel-capacity:
+    description: Bound of the incoming event channel, the outgoing envelope channel and per-connection writer queues.
+    type: integer
+    default: 128
+  websocket-outbound-capacity:
+    description: Per-connection writer queue for websocket and Unix-socket connections.
+    type: integer
+    default: 32768
+  max-decompressed-message:
+    type: bytes
+    default: 64 MiB
+
+data:
+  transport-event:
+    description: What every acceptor produces.
+    type: >
+      connectionOpened{connectionId, origin, auth, writer, disconnectSender} |
+      incomingMessage{connectionId, message} | connectionClosed{connectionId} |
+      daemonShutdown
+    fields:
+      origin: stdio | inProcess | webSocket | remoteControl
+      connectionId: Process-wide counter. The in-process client is always 0.
+  connection-auth: >
+    For remote-control connections, the auth owner generation captured when
+    the connection was established. When the signed-in owner changes, the
+    connection is no longer current and its queued RPCs are rejected even
+    before the close is delivered; this is how
+    [Codex.AppServer.stale-auth-cannot-act] is met.
+  delivery-policy: >
+    Per connection, published once after the `initialize` response is written:
+    experimentalApi and the opted-out notification methods. Until it is
+    published only targeted messages pass; broadcasts open only after the
+    joining client has been sent its startup warnings and remote-control
+    status, so a new client never sees a broadcast before its own handshake.
+
+behavior:
+  ingress-backpressure: |
+    1. A decoded message is offered to the processor channel with try_send.
+    2. If the channel is full and the message is a request, the transport
+       answers it directly with error -32001 "Server overloaded; retry later."
+       (dropped if even the writer queue is full).
+    3. Responses and notifications from the client wait for space instead,
+       because dropping them would strand a pending server request.
+    4. A line or frame that is not valid JSON-RPC is logged and dropped.
+  egress-routing: |
+    1. Handlers send envelopes, either to one connection or broadcast.
+    2. The router selects recipients: broadcasts skip connections whose policy
+       is not open, experimental notifications skip connections without
+       experimentalApi, and opted-out methods are filtered.
+    3. Connections that can be disconnected (websocket, Unix socket, remote
+       control) use try_send; a full queue disconnects that slow client rather
+       than stalling everyone. Stdio waits for space.
+    4. Optional progress (`thread/search/partial`) is dropped when one slot
+       or less remains, keeping room for the response that follows it.
+    5. A response that fails to serialize becomes a -32603 error for the
+       same id.
+
+components:
+  Stdio:
+    description: >
+      Newline-delimited JSON on stdin/stdout, one connection, run on dedicated
+      I/O threads so SIGTERM can abandon blocked pipes. Single-client mode: EOF
+      on stdin ends the server, and graceful signal restart is disabled.
+      `fs/readFile` byte responses are streamed through a 64 KiB buffer
+      instead of being built as one string. Default for IDE integrations,
+      launched as a child process with session source `vscode`.
+  WebSocket:
+    description: >
+      An axum HTTP server on the given address with `/readyz` and `/healthz`
+      (200) and the upgrade route. Requests carrying an `Origin` header get
+      403, so browsers cannot reach it; this is how
+      [Codex.AppServer.browser-reachable] is met. Starting on a non-loopback
+      address with no auth mode is refused, meeting
+      [Codex.AppServer.unauthenticated-remote-listener].
+    config:
+      ws-auth:
+        description: >
+          `--ws-auth capability-token` with `--ws-token-file` or
+          `--ws-token-sha256`: the client sends `Authorization: Bearer TOKEN`,
+          compared by SHA-256 digest in constant time.
+          `--ws-auth signed-bearer-token` with `--ws-shared-secret-file`
+          (at least 32 bytes), optional `--ws-issuer`/`--ws-audience`: an
+          HS256 JWT whose `exp` is required and `nbf` optional.
+        type: none | capability-token | signed-bearer-token
+        default: none
+      ws-max-clock-skew-seconds:
+        type: integer
+        default: 30
+  UnixSocket:
+    description: >
+      The local control socket, default
+      `CODEX_HOME/app-server-control/app-server-control.sock`, file mode 0600
+      in a 0700 directory owned by the user. It speaks the same websocket
+      framing over the Unix stream, so one client codec serves both. A startup
+      lock file (`app-server-startup.lock`) is held while binding so two
+      servers cannot race for the socket. The upgrade response advertises
+      `x-codex-websocket-max-unfragmented-message-bytes`. The special path
+      `/daemon/shutdown` (only for a managed daemon) takes a pid echo
+      handshake and emits daemonShutdown. `codex app-server proxy` bridges
+      stdio bytes to this socket for clients that only speak stdio.
+  Compression:
+    description: >
+      Optional, behind feature `app_server_websocket_compression`
+      ([Codex.Config.Features]). Enabled only when both the upgrade request and
+      response carry `x-codex-app-server-compression: zstd-stream-v1`; then
+      each binary message is one JSON message flushed from a persistent zstd
+      stream per direction, never finishing the frame between messages.
+      Otherwise messages stay JSON text.
+
+connects_to:
+  Codex.AppServer.Processor: Delivers transport events over one bounded channel.

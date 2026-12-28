@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M03 · Transit map</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 356px; height: calc(100vh - 43px); }
+  .mapwrap { position: relative; overflow: hidden; background: #fdfcf9; }
+  .rule { position: absolute; left: 18px; top: 12px; right: 18px; font-size: 13px; color: var(--muted); line-height: 1.55; z-index: 2; }
+  .rule b { color: var(--ink); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; vertical-align: middle; margin: 0 3px; background: var(--panel); }
+  .seg button { border: 0; background: none; padding: 1px 9px; font-size: 12.5px; color: var(--muted); border-right: 1px solid var(--line); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .key { position: absolute; left: 18px; bottom: 8px; right: 12px; display: flex; gap: 14px; flex-wrap: nowrap; align-items: center; font-size: 12px; color: var(--muted); z-index: 2; }
+  .key span.k { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .key svg { flex: none; }
+  .key label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; color: var(--ink); }
+  svg#map { position: absolute; inset: 0; width: 100%; height: 100%; }
+  svg#map text.st { font: 600 12.5px var(--sans); fill: var(--ink); paint-order: stroke; stroke: #fdfcf9; stroke-width: 4px; stroke-linejoin: round; cursor: pointer; }
+  svg#map text.st.ext { font-weight: 500; fill: #66666b; }
+  svg#map text.st:hover { text-decoration: underline; }
+  svg#map .dim { opacity: 0.1; }
+  svg#map .stn.dim, svg#map text.dim { opacity: 0.28; }
+  svg#map .strand { fill: none; stroke-linecap: round; stroke-linejoin: round; cursor: pointer; }
+  svg#map .casing { fill: none; stroke: #fdfcf9; stroke-linecap: butt; stroke-linejoin: round; }
+  svg#map .local { fill: none; stroke: #9d9da3; stroke-width: 1.8; stroke-linecap: round; }
+  svg#map .local.hot { stroke: #3a3a40; stroke-width: 2.2; }
+  svg#map .stn { cursor: pointer; }
+  svg#map .stn:hover .disc { stroke-width: 4; }
+  svg#map .tag { font: 700 10px var(--sans); fill: #fff; pointer-events: none; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 14px 16px 50px; font-size: 13px; }
+  aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 7px; display: flex; gap: 6px; align-items: center; }
+  aside h2:first-child { margin-top: 0; }
+  .ln-row { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  .ln-row:hover { background: var(--line-soft); }
+  .ln-row.on { background: var(--accent-soft); }
+  .ln-row .sw { height: 6px; border-radius: 3px; }
+  .ln-row .nm { font-weight: 600; }
+  .ln-row .ct { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .note { color: var(--muted); font-size: 12.5px; line-height: 1.5; margin: 8px 0 0; }
+  .sel-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 650; }
+  .sel-head .sw { width: 26px; height: 7px; border-radius: 4px; }
+  .sel-head button { margin-left: auto; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; font-size: 12px; padding: 1px 8px; color: var(--muted); font-weight: 400; }
+  .sum { margin: 6px 0 4px; color: #333; }
+  .stop { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 3px 6px; border-radius: 5px; cursor: pointer; }
+  .stop:hover { background: var(--line-soft); }
+  .stop .i { color: var(--faint); font-size: 11px; text-align: right; }
+  .stop .i .b { display: inline-block; width: 12px; height: 5px; border-radius: 3px; vertical-align: middle; }
+  .stop .c { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+  .stop .c u { text-decoration: none; color: var(--accent); margin-left: 6px; }
+  .stop > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .none { color: var(--faint); font-size: 12.5px; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <div class="mapwrap" id="wrap">
+    <div class="rule" id="rule"></div>
+    <svg id="map"></svg>
+    <div class="key" id="key"></div>
+  </div>
+  <aside id="side"></aside>
+</div>
+<script src="common.js"></script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M03 · Transit map", "The units that declare the most connections become metro lines; each line runs through its own unit and calls at every unit that unit declares a connection to, so interchanges show where the wiring meets.", ["source", "computed"]);
+  const esc = SD.esc;
+  const Q = new URLSearchParams(location.search);
+  const st = { min: 0, line: Q.get("line"), station: Q.get("station"), local: Q.get("local") === "1", hover: null };
+
+  // ---- data: the top level ------------------------------------------------------
+  const top = SG.cut(new Set());
+  const N = top.nodes, idx = Object.fromEntries(N.map((f, i) => [f, i]));
+  const L = top.links.filter((l) => !l.nested);
+  const linkOf = {}; for (const l of L) linkOf[l.a + "|" + l.b] = l;
+  const decl = {}; for (const f of N) decl[f] = [];
+  for (const l of L) if (l.declared) decl[l.a].push(l.b);
+  const isOut = (f) => SG.isActor(f) || SG.isExternal(f);
+  // Thresholds worth offering in this layer: each distinct count that yields 2 to 10 lines.
+  // Default: the lowest of them that still gives at most 7 lines (so the map has the most
+  // lines it can carry legibly). Only units run lines; an actor's connections stay thin.
+  const canLine = (f) => !SG.isActor(f) && !SG.isExternal(f);
+  const nLines = (m) => N.filter((f) => canLine(f) && decl[f].length >= m).length;
+  const counts = [...new Set(N.filter(canLine).map((f) => decl[f].length))].filter((m) => m >= 2).sort((a, b) => a - b);
+  let MINS = counts.filter((m) => nLines(m) >= 2 && nLines(m) <= 10);
+  if (!MINS.length) MINS = counts.slice(-1);
+  const DEF = MINS.find((m) => nLines(m) <= 7) || MINS[MINS.length - 1];
+  st.min = MINS.includes(+Q.get("min")) ? +Q.get("min") : DEF;
+  // What a stored layout must match: the layer, and exactly these stations and declared pairs.
+  const SIG = (() => { const t = SG.layer + "|" + N.join(",") + "|" + L.filter((l) => l.declared).map((l) => idx[l.a] + ">" + idx[l.b]).sort().join(","); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return SG.layer + ":" + h.toString(36); })();
+  if (!idx.hasOwnProperty(st.line)) st.line = null;
+  if (!idx.hasOwnProperty(st.station)) st.station = null;
+
+  // ---- the octilinear grid --------------------------------------------------------
+  const COLS = 9, ROWS = 7;
+  const BAKED = {"hl:ovvjfg":{"3":{"pos":{"Codex.Cli":[2,5],"Codex.Tui":[0,6],"Codex.Exec":[1,5],"Codex.Sdk":[2,6],"Codex.AppServer":[3,5],"Codex.Core":[5,6],"Codex.Models":[4,0],"Codex.Auth":[4,3],"Codex.Tools":[6,0],"Codex.Extensibility":[6,1],"Codex.Safety":[6,4],"Codex.Environments":[6,3],"Codex.Persistence":[5,5],"Codex.Config":[3,4],"Codex.Observability":[2,1],"Codex.Cloud":[5,2],"Codex.ModelProvider":[3,0],"Codex.ChatGptBackend":[3,2],"Codex.McpServer":[4,1],"Codex.Host":[5,4],"Codex.ClientApp":[0,4],"Codex.TelemetryCollector":[1,0],"Codex.User":[0,5],"Codex.Administrator":[2,3],"Codex.Integrator":[3,6]},"orders":{"Codex.Core":["Codex.Core","Codex.Persistence","Codex.Safety","Codex.Environments","Codex.Extensibility","Codex.Tools","Codex.Models"],"Codex.Cli":["Codex.Auth","Codex.Config","Codex.AppServer","Codex.Cli","Codex.Exec","Codex.Tui"],"Codex.AppServer":["Codex.Core","Codex.Persistence","Codex.AppServer","Codex.Config","Codex.Auth","Codex.ChatGptBackend"],"Codex.Models":["Codex.Models","Codex.ModelProvider","Codex.ChatGptBackend","Codex.Auth"],"Codex.Tools":["Codex.Tools","Codex.Extensibility","Codex.Environments","Codex.Safety"],"Codex.Extensibility":["Codex.Extensibility","Codex.McpServer","Codex.ChatGptBackend","Codex.Config"]},"bends":[["Codex.Config","Codex.Host"],["Codex.Auth","Codex.Host"],["Codex.Environments","Codex.Cloud"],["Codex.Observability","Codex.ChatGptBackend"],["Codex.ChatGptBackend","Codex.McpServer"],["Codex.Auth","Codex.Cloud"],["Codex.Environments","Codex.Persistence"],["Codex.Exec","Codex.Config"],["Codex.Exec","Codex.User"],["Codex.Extensibility","Codex.Environments"],["Codex.Observability","Codex.TelemetryCollector"],["Codex.Core","Codex.Auth"],["Codex.Exec","Codex.Auth"],["Codex.Persistence","Codex.Config"],["Codex.Cli","Codex.Config"],["Codex.Sdk","Codex.Integrator"],["Codex.Core","Codex.Extensibility"],["Codex.Models","Codex.ChatGptBackend"],["Codex.Models","Codex.ModelProvider"],["Codex.Tools","Codex.Persistence"],["Codex.Cli","Codex.Tui"],["Codex.Models","Codex.Safety"]]},"5":{"pos":{"Codex.Cli":[2,0],"Codex.Tui":[2,1],"Codex.Exec":[2,2],"Codex.Sdk":[1,2],"Codex.AppServer":[2,3],"Codex.Core":[6,6],"Codex.Models":[6,1],"Codex.Auth":[4,5],"Codex.Tools":[6,2],"Codex.Extensibility":[6,0],"Codex.Safety":[6,3],"Codex.Environments":[6,4],"Codex.Persistence":[6,5],"Codex.Config":[3,4],"Codex.Observability":[4,6],"Codex.Cloud":[5,5],"Codex.ModelProvider":[8,1],"Codex.ChatGptBackend":[5,6],"Codex.McpServer":[5,0],"Codex.Host":[5,4],"Codex.ClientApp":[3,2],"Codex.TelemetryCollector":[3,6],"Codex.User":[3,1],"Codex.Administrator":[2,5],"Codex.Integrator":[0,3]},"orders":{"Codex.Core":["Codex.Extensibility","Codex.Models","Codex.Tools","Codex.Safety","Codex.Environments","Codex.Persistence","Codex.Core"],"Codex.Cli":["Codex.Cli","Codex.Tui","Codex.Exec","Codex.AppServer","Codex.Config","Codex.Auth"],"Codex.AppServer":["Codex.AppServer","Codex.Config","Codex.Auth","Codex.ChatGptBackend","Codex.Core","Codex.Persistence"]},"bends":[["Codex.Safety","Codex.Host"],["Codex.Core","Codex.Config"],["Codex.AppServer","Codex.Integrator"],["Codex.Exec","Codex.User"],["Codex.Environments","Codex.Host"],["Codex.Persistence","Codex.Config"],["Codex.Extensibility","Codex.McpServer"],["Codex.Config","Codex.Administrator"],["Codex.Safety","Codex.Persistence"],["Codex.Core","Codex.Persistence"],["Codex.Cloud","Codex.ChatGptBackend"],["Codex.Cli","Codex.Tui"],["Codex.Sdk","Codex.Integrator"],["Codex.Exec","Codex.Config"],["Codex.Core","Codex.Safety"],["Codex.Models","Codex.ModelProvider"],["Codex.Observability","Codex.ChatGptBackend"],["Codex.Tools","Codex.Persistence"],["Codex.Tools","Codex.Safety"],["Codex.Tui","Codex.Exec"],["Codex.Exec","Codex.AppServer"],["Codex.Auth","Codex.Config"],["Codex.Cli","Codex.Config"],["Codex.Core","Codex.Models"],["Codex.Cli","Codex.Auth"],["Codex.Extensibility","Codex.Persistence"],["Codex.Extensibility","Codex.Safety"],["Codex.Environments","Codex.Persistence"],["Codex.Auth","Codex.Persistence"],["Codex.Tools","Codex.Extensibility"],["Codex.Core","Codex.Environments"],["Codex.Config","Codex.ChatGptBackend"],["Codex.AppServer","Codex.Core"]]}},"fsl:965akn":{"4":{"pos":{"Codex.Cli":[6,3],"Codex.Tui":[3,1],"Codex.Exec":[4,2],"Codex.Sdk":[5,1],"Codex.AppServer":[5,2],"Codex.Core":[7,3],"Codex.Models":[3,5],"Codex.Auth":[6,2],"Codex.Tools":[4,4],"Codex.Extensibility":[4,3],"Codex.Safety":[6,4],"Codex.Environments":[7,4],"Codex.Persistence":[3,6],"Codex.Config":[5,4],"Codex.Observability":[4,5],"Codex.Cloud":[7,2],"Codex.ModelProvider":[2,6],"Codex.ChatGptBackend":[5,3],"Codex.McpServer":[8,5],"Codex.Host":[8,4],"Codex.ClientApp":[8,2],"Codex.TelemetryCollector":[4,6],"Codex.Administrator":[1,0],"Codex.Integrator":[6,0]},"orders":{"Codex.Core":["Codex.ModelProvider","Codex.Persistence","Codex.Models","Codex.Tools","Codex.Extensibility","Codex.AppServer","Codex.Auth","Codex.Core","Codex.Environments","Codex.Safety","Codex.Config","Codex.ChatGptBackend"],"Codex.AppServer":["Codex.Cli","Codex.Core","Codex.Cloud","Codex.Auth","Codex.AppServer","Codex.ChatGptBackend","Codex.Config","Codex.Observability","Codex.Persistence"],"Codex.Tools":["Codex.ClientApp","Codex.Core","Codex.Environments","Codex.Safety","Codex.Config","Codex.Extensibility","Codex.Tools","Codex.Observability","Codex.Models"],"Codex.Extensibility":["Codex.McpServer","Codex.Environments","Codex.Safety","Codex.Config","Codex.Tools","Codex.Extensibility","Codex.ChatGptBackend","Codex.Auth","Codex.Core"],"Codex.Safety":["Codex.Core","Codex.Host","Codex.Environments","Codex.Safety","Codex.Config","Codex.Observability","Codex.Models","Codex.Extensibility"],"Codex.Config":["Codex.ChatGptBackend","Codex.Config","Codex.Safety","Codex.Core","Codex.Auth","Codex.AppServer","Codex.Extensibility"],"Codex.Cli":["Codex.Config","Codex.Cli","Codex.Auth","Codex.AppServer","Codex.Exec","Codex.Tui"],"Codex.Models":["Codex.ModelProvider","Codex.Models","Codex.Observability","Codex.Config","Codex.ChatGptBackend","Codex.Auth"],"Codex.Environments":["Codex.Cloud","Codex.Core","Codex.Environments","Codex.Safety","Codex.Config","Codex.Tools"],"Codex.Observability":["Codex.TelemetryCollector","Codex.Observability","Codex.Config","Codex.ChatGptBackend","Codex.Auth"]},"bends":[["Codex.Models","Codex.Extensibility"],["Codex.Cli","Codex.Persistence"],["Codex.Models","Codex.Host"],["Codex.Sdk","Codex.AppServer"],["Codex.Core","Codex.Config"],["Codex.Auth","Codex.Config"],["Codex.Auth","Codex.Environments"],["Codex.Tools","Codex.ChatGptBackend"],["Codex.Cli","Codex.Observability"],["Codex.Auth","Codex.ChatGptBackend"],["Codex.AppServer","Codex.Models"],["Codex.Core","Codex.Safety"],["Codex.Models","Codex.Auth"],["Codex.Environments","Codex.Persistence"],["Codex.Sdk","Codex.Auth"],["Codex.Cli","Codex.Exec"],["Codex.Safety","Codex.ClientApp"],["Codex.Core","Codex.Observability"],["Codex.Auth","Codex.Persistence"],["Codex.Tui","Codex.AppServer"],["Codex.Tui","Codex.Auth"],["Codex.Config","Codex.ChatGptBackend"],["Codex.Observability","Codex.ChatGptBackend"],["Codex.Tui","Codex.Exec"],["Codex.Models","Codex.ChatGptBackend"],["Codex.Models","Codex.Tools"],["Codex.Tools","Codex.Extensibility"],["Codex.Persistence","Codex.Observability"],["Codex.Config","Codex.Cloud"],["Codex.Safety","Codex.Config"],["Codex.Models","Codex.Observability"],["Codex.Environments","Codex.Config"],["Codex.Safety","Codex.Host"],["Codex.Core","Codex.ClientApp"],["Codex.AppServer","Codex.ChatGptBackend"],["Codex.AppServer","Codex.Core"],["Codex.Observability","Codex.Cloud"],["Codex.Auth","Codex.TelemetryCollector"],["Codex.Exec","Codex.AppServer"],["Codex.Safety","Codex.McpServer"],["Codex.AppServer","Codex.Extensibility"],["Codex.Observability","Codex.ModelProvider"],["Codex.Config","Codex.ClientApp"],["Codex.Observability","Codex.ClientApp"]]},"5":{"pos":{"Codex.Cli":[3,2],"Codex.Tui":[2,1],"Codex.Exec":[6,4],"Codex.Sdk":[5,3],"Codex.AppServer":[6,3],"Codex.Core":[4,3],"Codex.Models":[3,4],"Codex.Auth":[5,2],"Codex.Tools":[6,1],"Codex.Extensibility":[5,1],"Codex.Safety":[4,1],"Codex.Environments":[5,0],"Codex.Persistence":[7,3],"Codex.Config":[4,2],"Codex.Observability":[3,3],"Codex.Cloud":[7,2],"Codex.ModelProvider":[3,5],"Codex.ChatGptBackend":[6,2],"Codex.McpServer":[4,0],"Codex.Host":[3,0],"Codex.ClientApp":[6,0],"Codex.TelemetryCollector":[0,3],"Codex.Administrator":[1,6],"Codex.Integrator":[0,1]},"orders":{"Codex.Core":["Codex.Extensibility","Codex.Auth","Codex.AppServer","Codex.Persistence","Codex.ChatGptBackend","Codex.Tools","Codex.Environments","Codex.Safety","Codex.Config","Codex.Core","Codex.Models","Codex.ModelProvider"],"Codex.AppServer":["Codex.AppServer","Codex.Persistence","Codex.Cloud","Codex.ChatGptBackend","Codex.Auth","Codex.Config","Codex.Cli","Codex.Observability","Codex.Core"],"Codex.Tools":["Codex.Models","Codex.Observability","Codex.Core","Codex.Config","Codex.Safety","Codex.Extensibility","Codex.Tools","Codex.ClientApp","Codex.Environments"],"Codex.Extensibility":["Codex.Core","Codex.Config","Codex.Safety","Codex.McpServer","Codex.Environments","Codex.Extensibility","Codex.Auth","Codex.ChatGptBackend","Codex.Tools"],"Codex.Safety":["Codex.Host","Codex.Safety","Codex.Environments","Codex.Extensibility","Codex.Config","Codex.Core","Codex.Observability","Codex.Models"],"Codex.Config":["Codex.AppServer","Codex.ChatGptBackend","Codex.Auth","Codex.Extensibility","Codex.Safety","Codex.Config","Codex.Core"],"Codex.Cli":["Codex.Exec","Codex.AppServer","Codex.Auth","Codex.Config","Codex.Cli","Codex.Tui"],"Codex.Models":["Codex.ModelProvider","Codex.Models","Codex.Observability","Codex.Config","Codex.Auth","Codex.ChatGptBackend"],"Codex.Environments":["Codex.Cloud","Codex.Tools","Codex.Environments","Codex.Safety","Codex.Config","Codex.Core"]},"bends":[["Codex.Observability","Codex.TelemetryCollector"],["Codex.Config","Codex.ModelProvider"],["Codex.Safety","Codex.Config"],["Codex.Cli","Codex.Core"],["Codex.Models","Codex.Config"],["Codex.Auth","Codex.Config"],["Codex.Exec","Codex.Auth"],["Codex.ChatGptBackend","Codex.McpServer"],["Codex.Core","Codex.Auth"],["Codex.Persistence","Codex.ChatGptBackend"],["Codex.Extensibility","Codex.ModelProvider"],["Codex.Extensibility","Codex.Environments"],["Codex.Safety","Codex.Environments"],["Codex.Config","Codex.Host"],["Codex.Models","Codex.ModelProvider"],["Codex.Environments","Codex.Host"],["Codex.Exec","Codex.Sdk"],["Codex.Safety","Codex.Host"],["Codex.Extensibility","Codex.ChatGptBackend"],["Codex.Tools","Codex.Cloud"],["Codex.Sdk","Codex.Auth"],["Codex.Models","Codex.Host"],["Codex.Extensibility","Codex.Observability"],["Codex.Persistence","Codex.Cloud"],["Codex.Sdk","Codex.AppServer"],["Codex.Config","Codex.ClientApp"],["Codex.AppServer","Codex.Cloud"],["Codex.Observability","Codex.ModelProvider"],["Codex.Config","Codex.Observability"],["Codex.Core","Codex.ModelProvider"]]},"6":{"pos":{"Codex.Cli":[6,5],"Codex.Tui":[5,5],"Codex.Exec":[7,5],"Codex.Sdk":[7,4],"Codex.AppServer":[6,4],"Codex.Core":[5,1],"Codex.Models":[4,3],"Codex.Auth":[6,3],"Codex.Tools":[5,3],"Codex.Extensibility":[7,2],"Codex.Safety":[7,1],"Codex.Environments":[4,2],"Codex.Persistence":[4,5],"Codex.Config":[6,1],"Codex.Observability":[4,1],"Codex.Cloud":[5,6],"Codex.ModelProvider":[4,4],"Codex.ChatGptBackend":[6,2],"Codex.McpServer":[7,0],"Codex.Host":[2,5],"Codex.ClientApp":[3,0],"Codex.TelemetryCollector":[5,0],"Codex.Administrator":[7,6],"Codex.Integrator":[0,1]},"orders":{"Codex.Core":["Codex.Persistence","Codex.ModelProvider","Codex.Models","Codex.Environments","Codex.Core","Codex.Config","Codex.Safety","Codex.Extensibility","Codex.ChatGptBackend","Codex.Auth","Codex.AppServer","Codex.Tools"],"Codex.AppServer":["Codex.Observability","Codex.Core","Codex.Config","Codex.ChatGptBackend","Codex.Auth","Codex.AppServer","Codex.Cli","Codex.Cloud","Codex.Persistence"],"Codex.Tools":["Codex.ClientApp","Codex.Observability","Codex.Environments","Codex.Models","Codex.Tools","Codex.Core","Codex.Config","Codex.Safety","Codex.Extensibility"],"Codex.Extensibility":["Codex.McpServer","Codex.Safety","Codex.Extensibility","Codex.Auth","Codex.Tools","Codex.Environments","Codex.Core","Codex.Config","Codex.ChatGptBackend"],"Codex.Safety":["Codex.Extensibility","Codex.Safety","Codex.Config","Codex.Core","Codex.Observability","Codex.Environments","Codex.Models","Codex.Host"],"Codex.Config":["Codex.Core","Codex.Config","Codex.Safety","Codex.Extensibility","Codex.ChatGptBackend","Codex.Auth","Codex.AppServer"]},"bends":[["Codex.Tui","Codex.Persistence"],["Codex.Extensibility","Codex.Host"],["Codex.Tools","Codex.Environments"],["Codex.Auth","Codex.ChatGptBackend"],["Codex.Exec","Codex.AppServer"],["Codex.Core","Codex.Safety"],["Codex.Core","Codex.McpServer"],["Codex.Auth","Codex.Persistence"],["Codex.Safety","Codex.ClientApp"],["Codex.AppServer","Codex.Auth"],["Codex.Persistence","Codex.ModelProvider"],["Codex.Tui","Codex.AppServer"],["Codex.Models","Codex.Config"],["Codex.Exec","Codex.Sdk"],["Codex.Models","Codex.Environments"],["Codex.Sdk","Codex.Auth"],["Codex.Config","Codex.ChatGptBackend"],["Codex.Cli","Codex.Exec"],["Codex.AppServer","Codex.Core"],["Codex.Config","Codex.ClientApp"],["Codex.Cli","Codex.Tui"],["Codex.Safety","Codex.ChatGptBackend"],["Codex.Tools","Codex.McpServer"],["Codex.Environments","Codex.Observability"],["Codex.Auth","Codex.Safety"],["Codex.Auth","Codex.Environments"],["Codex.Config","Codex.Cloud"],["Codex.Extensibility","Codex.Environments"],["Codex.Models","Codex.ClientApp"],["Codex.Core","Codex.Auth"],["Codex.Environments","Codex.Config"],["Codex.Observability","Codex.ClientApp"],["Codex.Core","Codex.ModelProvider"],["Codex.Models","Codex.Tools"],["Codex.Tools","Codex.Config"],["Codex.Tools","Codex.Persistence"],["Codex.AppServer","Codex.Persistence"],["Codex.Extensibility","Codex.Persistence"],["Codex.AppServer","Codex.Cloud"],["Codex.Observability","Codex.Host"],["Codex.Core","Codex.Environments"],["Codex.Environments","Codex.ModelProvider"],["Codex.Models","Codex.Host"],["Codex.Environments","Codex.Persistence"],["Codex.AppServer","Codex.Tools"]]},"7":{"pos":{"Codex.Cli":[4,1],"Codex.Tui":[5,1],"Codex.Exec":[5,0],"Codex.Sdk":[6,0],"Codex.AppServer":[6,1],"Codex.Core":[5,3],"Codex.Models":[6,5],"Codex.Auth":[7,1],"Codex.Tools":[5,4],"Codex.Extensibility":[3,3],"Codex.Safety":[7,4],"Codex.Environments":[7,3],"Codex.Persistence":[5,2],"Codex.Config":[4,3],"Codex.Observability":[3,2],"Codex.Cloud":[8,3],"Codex.ModelProvider":[0,3],"Codex.ChatGptBackend":[7,2],"Codex.McpServer":[8,0],"Codex.Host":[6,6],"Codex.ClientApp":[3,0],"Codex.TelemetryCollector":[2,1],"Codex.Administrator":[8,5],"Codex.Integrator":[0,1]},"orders":{"Codex.Core":["Codex.Core","Codex.Persistence","Codex.AppServer","Codex.Auth","Codex.ChatGptBackend","Codex.Environments","Codex.Safety","Codex.Models","Codex.Tools","Codex.Config","Codex.Extensibility","Codex.ModelProvider"],"Codex.AppServer":["Codex.Cli","Codex.Observability","Codex.Config","Codex.Core","Codex.Persistence","Codex.AppServer","Codex.Auth","Codex.ChatGptBackend","Codex.Cloud"],"Codex.Tools":["Codex.Environments","Codex.Safety","Codex.Models","Codex.Tools","Codex.Core","Codex.Config","Codex.Extensibility","Codex.Observability","Codex.ClientApp"],"Codex.Extensibility":["Codex.Extensibility","Codex.Config","Codex.Core","Codex.Tools","Codex.Safety","Codex.Environments","Codex.ChatGptBackend","Codex.Auth","Codex.McpServer"],"Codex.Safety":["Codex.Observability","Codex.Extensibility","Codex.Config","Codex.Core","Codex.Environments","Codex.Safety","Codex.Models","Codex.Host"]},"bends":[["Codex.Tui","Codex.Persistence"],["Codex.Persistence","Codex.Config"],["Codex.Core","Codex.Environments"],["Codex.Core","Codex.Safety"],["Codex.AppServer","Codex.ModelProvider"],["Codex.Extensibility","Codex.Host"],["Codex.Environments","Codex.Config"],["Codex.Exec","Codex.AppServer"],["Codex.Tui","Codex.AppServer"],["Codex.Auth","Codex.Extensibility"],["Codex.Observability","Codex.TelemetryCollector"],["Codex.Auth","Codex.Persistence"],["Codex.Exec","Codex.Sdk"],["Codex.Auth","Codex.Config"],["Codex.AppServer","Codex.ChatGptBackend"],["Codex.Persistence","Codex.Cloud"],["Codex.Auth","Codex.Cloud"],["Codex.AppServer","Codex.Observability"],["Codex.Core","Codex.Cloud"],["Codex.Extensibility","Codex.McpServer"],["Codex.Auth","Codex.Safety"],["Codex.Models","Codex.Observability"],["Codex.Config","Codex.Observability"],["Codex.Cli","Codex.Observability"],["Codex.Models","Codex.Extensibility"],["Codex.Extensibility","Codex.ChatGptBackend"],["Codex.Core","Codex.Tools"],["Codex.Auth","Codex.Environments"],["Codex.Extensibility","Codex.Safety"],["Codex.Auth","Codex.ModelProvider"],["Codex.Auth","Codex.McpServer"],["Codex.Environments","Codex.ModelProvider"],["Codex.Extensibility","Codex.Persistence"],["Codex.Auth","Codex.Observability"],["Codex.Tools","Codex.ClientApp"],["Codex.Core","Codex.Config"],["Codex.AppServer","Codex.Cloud"],["Codex.Models","Codex.Auth"],["Codex.Models","Codex.Safety"],["Codex.Extensibility","Codex.Config"],["Codex.Observability","Codex.ClientApp"],["Codex.Core","Codex.Models"],["Codex.Safety","Codex.ModelProvider"],["Codex.Safety","Codex.Host"],["Codex.Environments","Codex.Host"],["Codex.Extensibility","Codex.ModelProvider"]]},"8":{"pos":{"Codex.Cli":[6,2],"Codex.Tui":[7,1],"Codex.Exec":[5,2],"Codex.Sdk":[5,1],"Codex.AppServer":[6,1],"Codex.Core":[4,3],"Codex.Models":[1,6],"Codex.Auth":[4,1],"Codex.Tools":[2,4],"Codex.Extensibility":[4,2],"Codex.Safety":[0,5],"Codex.Environments":[1,4],"Codex.Persistence":[6,0],"Codex.Config":[3,4],"Codex.Observability":[3,1],"Codex.Cloud":[5,3],"Codex.ModelProvider":[0,6],"Codex.ChatGptBackend":[5,0],"Codex.McpServer":[4,0],"Codex.Host":[0,4],"Codex.ClientApp":[2,6],"Codex.TelemetryCollector":[2,0],"Codex.Administrator":[8,6],"Codex.Integrator":[8,5]},"orders":{"Codex.Core":["Codex.AppServer","Codex.Persistence","Codex.ChatGptBackend","Codex.Auth","Codex.Extensibility","Codex.Core","Codex.Config","Codex.Tools","Codex.Environments","Codex.Safety","Codex.ModelProvider","Codex.Models"],"Codex.AppServer":["Codex.Observability","Codex.Auth","Codex.ChatGptBackend","Codex.Persistence","Codex.AppServer","Codex.Cli","Codex.Cloud","Codex.Core","Codex.Config"],"Codex.Tools":["Codex.ClientApp","Codex.Models","Codex.Safety","Codex.Environments","Codex.Tools","Codex.Config","Codex.Core","Codex.Extensibility","Codex.Observability"],"Codex.Extensibility":["Codex.Safety","Codex.Environments","Codex.Tools","Codex.Config","Codex.Core","Codex.Extensibility","Codex.Auth","Codex.McpServer","Codex.ChatGptBackend"]},"bends":[["Codex.Sdk","Codex.AppServer"],["Codex.Core","Codex.Models"],["Codex.ChatGptBackend","Codex.McpServer"],["Codex.Exec","Codex.Sdk"],["Codex.Cli","Codex.Auth"],["Codex.Safety","Codex.Host"],["Codex.Tui","Codex.AppServer"],["Codex.Tools","Codex.Extensibility"],["Codex.Cli","Codex.Cloud"],["Codex.ModelProvider","Codex.ChatGptBackend"],["Codex.Persistence","Codex.ModelProvider"],["Codex.Environments","Codex.ChatGptBackend"],["Codex.Core","Codex.Extensibility"],["Codex.Auth","Codex.Environments"],["Codex.AppServer","Codex.Auth"],["Codex.Environments","Codex.Observability"],["Codex.AppServer","Codex.Config"],["Codex.Cli","Codex.Core"],["Codex.Core","Codex.Config"],["Codex.Auth","Codex.Observability"],["Codex.Persistence","Codex.Observability"],["Codex.Cli","Codex.ChatGptBackend"],["Codex.Auth","Codex.ChatGptBackend"],["Codex.AppServer","Codex.Observability"],["Codex.Persistence","Codex.ChatGptBackend"],["Codex.AppServer","Codex.Extensibility"],["Codex.Cli","Codex.AppServer"],["Codex.Safety","Codex.ModelProvider"],["Codex.Auth","Codex.ModelProvider"],["Codex.AppServer","Codex.Environments"],["Codex.Cli","Codex.Persistence"],["Codex.AppServer","Codex.Core"],["Codex.Tools","Codex.Environments"],["Codex.Tools","Codex.Persistence"],["Codex.Extensibility","Codex.Environments"],["Codex.Observability","Codex.Cloud"],["Codex.Auth","Codex.Extensibility"],["Codex.Config","Codex.ClientApp"],["Codex.Models","Codex.ClientApp"],["Codex.Extensibility","Codex.McpServer"],["Codex.Extensibility","Codex.ModelProvider"],["Codex.Auth","Codex.Cloud"],["Codex.Cloud","Codex.ChatGptBackend"],["Codex.Models","Codex.Safety"],["Codex.Extensibility","Codex.ClientApp"],["Codex.Core","Codex.Cloud"],["Codex.Cli","Codex.Config"],["Codex.Models","Codex.ModelProvider"],["Codex.Models","Codex.Observability"],["Codex.Environments","Codex.ClientApp"],["Codex.Core","Codex.ModelProvider"],["Codex.Tools","Codex.ModelProvider"],["Codex.Config","Codex.Observability"],["Codex.Extensibility","Codex.Observability"],["Codex.Environments","Codex.Config"],["Codex.Tools","Codex.ClientApp"]]}}};  /*BAKED*/
+  // The path between two grid points: straight when aligned, else one 45-degree bend.
+  // variant 0 = diagonal part first (from the lower-numbered station), 1 = straight part first.
+  function route(x1, y1, x2, y2, v) {
+    const dx = x2 - x1, dy = y2 - y1, ax = Math.abs(dx), ay = Math.abs(dy);
+    if (!dx || !dy || ax === ay) return [x1, y1, x2, y2];
+    const m = Math.min(ax, ay), sx = Math.sign(dx), sy = Math.sign(dy);
+    return v ? [x1, y1, x2 - m * sx, y2 - m * sy, x2, y2] : [x1, y1, x1 + m * sx, y1 + m * sy, x2, y2];
+  }
+  const orient = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const onSeg = (ax, ay, bx, by, px, py) => orient(ax, ay, bx, by, px, py) === 0 && px >= Math.min(ax, bx) && px <= Math.max(ax, bx) && py >= Math.min(ay, by) && py <= Math.max(ay, by);
+  // 0 apart, 1 cross or touch, 2 run along each other
+  function rel(a, b) {
+    if (Math.max(a[0], a[2]) < Math.min(b[0], b[2]) || Math.max(b[0], b[2]) < Math.min(a[0], a[2]) || Math.max(a[1], a[3]) < Math.min(b[1], b[3]) || Math.max(b[1], b[3]) < Math.min(a[1], a[3])) return 0;
+    const o1 = orient(a[0], a[1], a[2], a[3], b[0], b[1]), o2 = orient(a[0], a[1], a[2], a[3], b[2], b[3]);
+    const o3 = orient(b[0], b[1], b[2], b[3], a[0], a[1]), o4 = orient(b[0], b[1], b[2], b[3], a[2], a[3]);
+    if (!o1 && !o2 && !o3 && !o4) {
+      const k = a[0] !== a[2] ? 0 : 1;
+      const ov = Math.min(Math.max(a[k], a[k + 2]), Math.max(b[k], b[k + 2])) - Math.max(Math.min(a[k], a[k + 2]), Math.min(b[k], b[k + 2]));
+      return ov > 0 ? 2 : ov === 0 ? 1 : 0;
+    }
+    if (o1 * o2 < 0 && o3 * o4 < 0) return 1;
+    if ((!o1 && onSeg(a[0], a[1], a[2], a[3], b[0], b[1])) || (!o2 && onSeg(a[0], a[1], a[2], a[3], b[2], b[3])) || (!o3 && onSeg(b[0], b[1], b[2], b[3], a[0], a[1])) || (!o4 && onSeg(b[0], b[1], b[2], b[3], a[2], a[3]))) return 1;
+    return 0;
+  }
+  function rng32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+  // ---- which lines exist, and the layout for them ---------------------------------
+  const cache = {};
+  function plan(min) {
+    if (cache[min]) return cache[min];
+    const lines = N.filter((f) => canLine(f) && decl[f].length >= min).sort((a, b) => decl[b].length - decl[a].length || idx[a] - idx[b]);
+    const isLine = new Set(lines);
+    const reached = new Set(lines); for (const h of lines) for (const t of decl[h]) reached.add(t);
+    // Declared connections of units without a line: undirected pairs, drawn thin.
+    const lm = new Map();
+    for (const l of L) if (l.declared && !isLine.has(l.a)) {
+      const u = Math.min(idx[l.a], idx[l.b]), v = Math.max(idx[l.a], idx[l.b]), k = u * 100 + v;
+      if (!lm.has(k)) lm.set(k, { u, v, k, walk: !reached.has(l.a) || !reached.has(l.b) });
+    }
+    const locals = [...lm.values()];
+
+    const n = N.length, px = new Int8Array(n), py = new Int8Array(n);
+    const occ = new Int16Array(COLS * ROWS).fill(-1);
+    const variant = new Map();
+    let orders = {}, edges = [], costEdges = [];
+
+    // cost of going straight from one stop to the next, for choosing the order of stops
+    const passOn = (r, u, v) => { let c = 0; for (let s = 0; s < n; s++) { if (s === u || s === v) continue; for (let i = 0; i + 3 < r.length; i += 2) if (onSeg(r[i], r[i + 1], r[i + 2], r[i + 3], px[s], py[s])) { c++; break; } } return c; };
+    function hop(u, v, used) {
+      const dx = Math.abs(px[u] - px[v]), dy = Math.abs(py[u] - py[v]);
+      const bent = dx && dy && dx !== dy;
+      let d = Math.max(dx, dy) + 0.414 * Math.min(dx, dy) * (bent ? 1 : 0) + (dx === dy ? 0.414 * dx : 0) + (bent ? 1.5 : 0);
+      if (used.has(Math.min(u, v) * 100 + Math.max(u, v))) d *= 0.6;
+      const a = Math.min(u, v), b = Math.max(u, v);
+      const p0 = passOn(route(px[a], py[a], px[b], py[b], 0), a, b);
+      return d + 30 * (bent ? Math.min(p0, passOn(route(px[a], py[a], px[b], py[b], 1), a, b)) : p0);
+    }
+    // Order of stops on each line: the shortest path that starts at the line's own unit
+    // and visits every stop once (exact, by dynamic programming over subsets).
+    function reorder() {
+      const used = new Set(); const out = {};
+      for (const h of lines) {
+        const T = [idx[h], ...decl[h].map((f) => idx[f])], m = T.length, full = (1 << m) - 1;
+        const d = T.map((a) => T.map((b) => (a === b ? 0 : hop(a, b, used))));
+        const dp = new Float64Array((1 << m) * m).fill(Infinity), from = new Int8Array((1 << m) * m).fill(-1);
+        for (let j = 0; j < m; j++) dp[(1 << j) * m + j] = 0;
+        for (let mask = 1; mask <= full; mask++) for (let j = 0; j < m; j++) {
+          const cur = dp[mask * m + j]; if (cur === Infinity) continue;
+          for (let k = 0; k < m; k++) { if (mask & (1 << k)) continue; const nm = mask | (1 << k), c = cur + d[j][k]; if (c < dp[nm * m + k]) { dp[nm * m + k] = c; from[nm * m + k] = j; } }
+        }
+        let best = 0; for (let j = 1; j < m; j++) if (dp[full * m + j] < dp[full * m + best]) best = j;
+        const seq = []; for (let mask = full, j = best; j >= 0; ) { seq.push(T[j]); const p = from[mask * m + j]; mask ^= 1 << j; j = p; }
+        out[h] = seq;
+        for (let i = 0; i + 1 < seq.length; i++) used.add(Math.min(seq[i], seq[i + 1]) * 100 + Math.max(seq[i], seq[i + 1]));
+      }
+      return out;
+    }
+    function build(ord) {
+      const m = new Map();
+      const add = (a, b, w, s) => { const u = Math.min(a, b), v = Math.max(a, b), k = u * 100 + v; let e = m.get(k); if (!e) m.set(k, (e = { u, v, k, w: 0, lines: [], local: null })); e.w += w; if (s.line) e.lines.push(s.line); else e.local = s.local; };
+      for (const h of lines) for (let i = 0; i + 1 < ord[h].length; i++) add(ord[h][i], ord[h][i + 1], 1, { line: h });
+      for (const p of locals) add(p.u, p.v, p.walk ? 0.5 : 0, { local: p });
+      const all = [...m.values()]; costEdges = all.filter((e) => e.w > 0);
+      return all;
+    }
+    // What makes a layout bad: long track, bends, track running over a station it does not
+    // serve, crossings, two tracks on top of each other, outside systems in the middle.
+    const TURN = [0, 0.3, 1, 2.5, 7];
+    function cost(count) {
+      let c = 0; const segs = [];
+      for (const e of costEdges) {
+        const r = route(px[e.u], py[e.u], px[e.v], py[e.v], variant.get(e.k) || 0);
+        const heavy = e.w >= 1;
+        for (let i = 0; i + 3 < r.length; i += 2) {
+          const s = [r[i], r[i + 1], r[i + 2], r[i + 3], e]; segs.push(s);
+          c += Math.max(1, e.w) * Math.hypot(s[2] - s[0], s[3] - s[1]);
+          for (let q = 0; q < n; q++) if (q !== e.u && q !== e.v && onSeg(s[0], s[1], s[2], s[3], px[q], py[q])) c += 30;
+        }
+        if (r.length > 4) c += 1.6 * Math.min(1, e.w);
+      }
+      for (let i = 0; i < segs.length; i++) {
+        const a = segs[i], ea = a[4], ha = ea.w >= 1;
+        for (let j = i + 1; j < segs.length; j++) {
+          const b = segs[j], eb = b[4]; if (ea === eb) continue;
+          const hb = eb.w >= 1;
+          const r = rel(a, b); if (!r) continue;
+          const share = ea.u === eb.u || ea.u === eb.v || ea.v === eb.u || ea.v === eb.v;
+          if (r === 2) c += 14;
+          else if (!share) { c += ha && hb ? 7 * Math.min(2, Math.max(ea.w, eb.w)) : ha || hb ? 4 : 2.5; if (count) count.x++; }
+        }
+      }
+      // a line that turns sharply at a station
+      for (const h of lines) {
+        const o = orders[h]; let pdx = 0, pdy = 0, has = false;
+        for (let i = 0; i + 1 < o.length; i++) {
+          const a = o[i], b = o[i + 1], u = Math.min(a, b), v = Math.max(a, b);
+          const r = route(px[u], py[u], px[v], py[v], variant.get(u * 100 + v) || 0), m = r.length;
+          let d1x, d1y, d2x, d2y;   // direction leaving a, direction arriving at b
+          if (a === u) { d1x = r[2] - r[0]; d1y = r[3] - r[1]; d2x = r[m - 2] - r[m - 4]; d2y = r[m - 1] - r[m - 3]; }
+          else { d1x = r[m - 4] - r[m - 2]; d1y = r[m - 3] - r[m - 1]; d2x = r[0] - r[2]; d2y = r[1] - r[3]; }
+          if (has) { const t = Math.abs(Math.atan2(pdx * d1y - pdy * d1x, pdx * d1x + pdy * d1y)) / (Math.PI / 4); c += TURN[Math.round(t)]; }
+          pdx = d2x; pdy = d2y; has = true;
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        if (isOut(N[i])) c += 1.1 * Math.min(px[i], COLS - 1 - px[i], py[i], ROWS - 1 - py[i]);
+        for (let j = i + 1; j < n; j++) if (py[i] === py[j] && Math.abs(px[i] - px[j]) === 1) c += 0.9;
+      }
+      return c;
+    }
+    function anneal(rand, iters, t0, t1) {
+      let cur = cost(), bestC = cur, snap = null;
+      const keep = () => { snap = { px: px.slice(), py: py.slice(), occ: occ.slice(), variant: new Map(variant), orders: Object.fromEntries(lines.map((h) => [h, orders[h].slice()])) }; };
+      keep();
+      const bent = () => costEdges.filter((e) => { const dx = Math.abs(px[e.u] - px[e.v]), dy = Math.abs(py[e.u] - py[e.v]); return dx && dy && dx !== dy; });
+      for (let it = 0; it < iters; it++) {
+        const T = t0 * Math.pow(t1 / t0, it / iters), r = rand();
+        let undo;
+        if (r < 0.1) {            // bend an edge the other way
+          const b = bent(); if (!b.length) continue;
+          const e = b[Math.floor(rand() * b.length)], old = variant.get(e.k) || 0;
+          variant.set(e.k, 1 - old); undo = () => variant.set(e.k, old);
+        } else if (r < 0.4) {     // change the order of stops on one line
+          const h = lines[Math.floor(rand() * lines.length)], o = orders[h], m = o.length, old = o.slice(), oe = edges, oc = costEdges;
+          let i = Math.floor(rand() * m), j = Math.floor(rand() * m); if (i === j) continue;
+          if (rand() < 0.5) { const [x] = o.splice(i, 1); o.splice(j, 0, x); } else { if (i > j) [i, j] = [j, i]; const mid = o.slice(i, j + 1).reverse(); o.splice(i, mid.length, ...mid); }
+          edges = build(orders); undo = () => { orders[h] = old; edges = oe; costEdges = oc; };
+        } else {                  // move a station (swap if the cell is taken)
+          const s = Math.floor(rand() * n); let x, y;
+          if (r < 0.85) { x = px[s] + Math.floor(rand() * 5) - 2; y = py[s] + Math.floor(rand() * 5) - 2; } else { x = Math.floor(rand() * COLS); y = Math.floor(rand() * ROWS); }
+          if (x < 0 || y < 0 || x >= COLS || y >= ROWS || (x === px[s] && y === py[s])) continue;
+          const o = occ[y * COLS + x], ox = px[s], oy = py[s];
+          const put = (a, ax, ay) => { px[a] = ax; py[a] = ay; occ[ay * COLS + ax] = a; };
+          occ[oy * COLS + ox] = -1; if (o >= 0) put(o, ox, oy); put(s, x, y);
+          undo = () => { occ[y * COLS + x] = -1; put(s, ox, oy); if (o >= 0) put(o, x, y); };
+        }
+        const nc = cost();
+        if (nc <= cur || rand() < Math.exp((cur - nc) / T)) { cur = nc; if (cur < bestC - 1e-9) { bestC = cur; keep(); } } else undo();
+      }
+      px.set(snap.px); py.set(snap.py); occ.set(snap.occ); variant.clear(); for (const [k, v] of snap.variant) variant.set(k, v);
+      orders = snap.orders; edges = build(orders);
+      return bestC;
+    }
+    // A layout found earlier by this same search (longer run) is kept in BAKED, keyed by layer
+    // and by the exact stations and declared connections. If those changed, or with ?recompute=1, the search runs here instead.
+    const baked = !Q.get("recompute") && !Q.get("k") && !Q.get("seeds") && BAKED[SIG] && BAKED[SIG][min];
+    if (baked && N.every((f) => baked.pos[f]) && lines.every((h) => baked.orders[h] && baked.orders[h].length === decl[h].length + 1)) {
+      N.forEach((f, i) => { px[i] = baked.pos[f][0]; py[i] = baked.pos[f][1]; });
+      for (const h of lines) orders[h] = baked.orders[h].map((f) => idx[f]);
+      for (const [a, b] of baked.bends) variant.set(Math.min(idx[a], idx[b]) * 100 + Math.max(idx[a], idx[b]), 1);
+      edges = build(orders);
+      const cnt = { x: 0 }, c = cost(cnt);
+      return (cache[min] = { lines, isLine, reached, locals, c, seed: "baked", crossings: cnt.x, px, py, variant, orders, edges, baked: true });
+    }
+    // Deterministic: fixed seeds, so the map is the same on every load. Best of a few runs.
+    let best = null;
+    const K = +Q.get("k") || 1, SCHED = Q.get("sched") ? Q.get("sched").split(",").map((x) => x.split(":").map(Number)) : [[12000 * K, 22, 2], [9000 * K, 2, 0.05]];
+    for (const seed of (Q.get("seeds") || "4,13").split(",").map(Number)) {
+      const rand = rng32(seed);
+      occ.fill(-1); variant.clear();
+      const cells = [...Array(COLS * ROWS).keys()]; for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+      for (let i = 0; i < n; i++) { px[i] = cells[i] % COLS; py[i] = Math.floor(cells[i] / COLS); occ[cells[i]] = i; }
+      orders = reorder(); edges = build(orders);
+      let c = 0;
+      for (const [iters, t0, t1] of SCHED) {
+        c = anneal(rand, iters, t0, t1);
+        const keepO = orders; orders = reorder(); edges = build(orders);        // exact re-ordering, kept only if it helps
+        const c2 = cost(); if (c2 < c) c = c2; else { orders = keepO; edges = build(orders); }
+      }
+      const cnt = { x: 0 }; cost(cnt);
+      if (!best || c < best.c) best = { c, seed, crossings: cnt.x, px: px.slice(), py: py.slice(), variant: new Map(variant), orders, edges };
+    }
+    return (cache[min] = { lines, isLine, reached, locals, ...best });
+  }
+
+  // For baking: the current plan in a form that survives reordering of the model.
+  window.m03export = (min) => { const P = plan(min); return { sig: SIG, mins: MINS, def: DEF, c: +P.c.toFixed(1), x: P.crossings, seed: P.seed, plan: { pos: Object.fromEntries(N.map((f, i) => [f, [P.px[i], P.py[i]]])), orders: Object.fromEntries(P.lines.map((h) => [h, P.orders[h].map((i) => N[i])])), bends: [...P.variant].filter(([, v]) => v).map(([k]) => [N[Math.floor(k / 100)], N[k % 100]]) } }; };
+
+  // ---- drawing ------------------------------------------------------------------------
+  const LW = 5, GAP = 1.2, LOCW = 1.8;
+  const svgEl = document.getElementById("map");
+  const meas = document.createElement("canvas").getContext("2d");
+
+  function draw() {
+    const t0 = performance.now();
+    const P = plan(st.min), n = N.length;
+    if (st.line && !P.isLine.has(st.line)) st.line = null;
+    const W = svgEl.clientWidth, H = svgEl.clientHeight, padT = 86, padB = 72, padX = 96;
+    let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (let i = 0; i < n; i++) { x0 = Math.min(x0, P.px[i]); x1 = Math.max(x1, P.px[i]); y0 = Math.min(y0, P.py[i]); y1 = Math.max(y1, P.py[i]); }
+    const pitch = Math.min((W - 2 * padX) / Math.max(1, x1 - x0), (H - padT - padB) / Math.max(1, y1 - y0), 132);
+    const offX = (W - pitch * (x1 - x0)) / 2, offY = padT + (H - padT - padB - pitch * (y1 - y0)) / 2;
+    const X = (c) => offX + (c - x0) * pitch, Y = (r) => offY + (r - y0) * pitch;
+
+    // what is lit
+    const act = st.hover || st.line;                       // an active line
+    const S = !act && st.station ? st.station : null;      // a selected station
+    const callers = S ? P.lines.filter((h) => decl[h].includes(S)) : [];
+    const litLine = (h) => (act ? h === act : S ? callers.includes(h) || h === S : true);
+    const litSt = (f) => (act ? f === act || decl[act].includes(f) : S ? f === S || callers.includes(f) || decl[S].includes(f) || !!(linkOf[f + "|" + S] && linkOf[f + "|" + S].declared) : true);
+    const localShown = (p) => p.walk || st.local || (S && (N[p.u] === S || N[p.v] === S));
+    const localHot = (p) => S && (N[p.u] === S || N[p.v] === S);
+
+    // strands on every edge, side by side
+    const lineIdx = Object.fromEntries(P.lines.map((h, i) => [h, i]));
+    const rad = new Float64Array(n).fill(0);
+    const geo = [];
+    for (const e of P.edges) {
+      const strands = e.lines.slice().sort((a, b) => lineIdx[a] - lineIdx[b]).map((h) => ({ line: h, w: LW }));
+      if (e.local && localShown(e.local)) strands.push({ local: e.local, w: LOCW });
+      if (!strands.length) continue;
+      const total = strands.reduce((s, x) => s + x.w, 0) + GAP * (strands.length - 1);
+      let o = -total / 2; for (const s of strands) { s.off = o + s.w / 2; o += s.w + GAP; }
+      let r = route(P.px[e.u], P.py[e.u], P.px[e.v], P.py[e.v], P.variant.get(e.k) || 0), curve = null;
+      if (!e.lines.length && !e.local.walk) {
+        // A thin link that was not part of the layout search: of the two bends and the
+        // straight line, take the one that runs closest to no other station.
+        const near = (q) => { let c = 0; for (let s = 0; s < n; s++) { if (s === e.u || s === e.v) continue; for (let i = 0; i + 3 < q.length; i += 2) { const ax = q[i], ay = q[i + 1], bx = q[i + 2], by = q[i + 3], l2 = (bx - ax) ** 2 + (by - ay) ** 2; const t = Math.max(0, Math.min(1, ((P.px[s] - ax) * (bx - ax) + (P.py[s] - ay) * (by - ay)) / l2)); if (Math.hypot(P.px[s] - ax - t * (bx - ax), P.py[s] - ay - t * (by - ay)) < 0.36) { c++; break; } } } return c; };
+        const ax = P.px[e.u], ay = P.py[e.u], bx = P.px[e.v], by = P.py[e.v], len = Math.hypot(bx - ax, by - ay);
+        const bow = (k) => { const cx = (ax + bx) / 2 - ((by - ay) / len) * k, cy = (ay + by) / 2 + ((bx - ax) / len) * k, q = []; for (let i = 0; i <= 12; i++) { const t = i / 12; q.push((1 - t) * (1 - t) * ax + 2 * t * (1 - t) * cx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * cy + t * t * by); } q.ctrl = [cx, cy]; return q; };
+        const cands = [r, route(ax, ay, bx, by, 1), [ax, ay, bx, by], bow(0.5), bow(-0.5), bow(0.9), bow(-0.9), bow(1.6), bow(-1.6), bow(2.3), bow(-2.3)];
+        r = cands.reduce((b, q) => (near(q) < near(b) ? q : b));
+        if (r.ctrl) curve = `M${X(ax).toFixed(1)} ${Y(ay).toFixed(1)}Q${X(r.ctrl[0]).toFixed(1)} ${Y(r.ctrl[1]).toFixed(1)} ${X(bx).toFixed(1)} ${Y(by).toFixed(1)}`;
+      }
+      const pts = []; for (let i = 0; i < r.length; i += 2) pts.push([X(r[i]), Y(r[i + 1])]);
+      const lineW = e.lines.length ? e.lines.length * LW + GAP * (e.lines.length - 1) : 0;
+      rad[e.u] = Math.max(rad[e.u], total / 2); rad[e.v] = Math.max(rad[e.v], total / 2);
+      geo.push({ e, strands, total, pts, lineW, curve });
+    }
+    const R = (i) => Math.max(isOut(N[i]) ? 6 : 7.5, rad[i] + 3.5);
+    // a polyline moved sideways by `off`, with the bend rounded
+    function pathD(pts, off) {
+      const q = [];
+      const nrm = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+      if (pts.length === 2) { const m = nrm(pts[0], pts[1]); q.push([pts[0][0] + m[0] * off, pts[0][1] + m[1] * off], [pts[1][0] + m[0] * off, pts[1][1] + m[1] * off]); }
+      else { const a = nrm(pts[0], pts[1]), b = nrm(pts[1], pts[2]), k = 1 + a[0] * b[0] + a[1] * b[1]; q.push([pts[0][0] + a[0] * off, pts[0][1] + a[1] * off], [pts[1][0] + ((a[0] + b[0]) * off) / k, pts[1][1] + ((a[1] + b[1]) * off) / k], [pts[2][0] + b[0] * off, pts[2][1] + b[1] * off]); }
+      const f = (p) => p[0].toFixed(1) + " " + p[1].toFixed(1);
+      if (q.length === 2) return `M${f(q[0])}L${f(q[1])}`;
+      const toward = (a, b, d) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = Math.min(0.45, d / l); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+      const rr = pitch * 0.22;
+      return `M${f(q[0])}L${f(toward(q[1], q[0], rr))}Q${f(q[1])} ${f(toward(q[1], q[2], rr))}L${f(q[2])}`;
+    }
+
+    let h = "";
+    // thin links first, then the bundles (most lines last, so trunks sit on top)
+    for (const g of geo) for (const s of g.strands) if (s.local) h += `<path class="local ${localHot(s.local) ? "hot" : ""} ${(act || S) && !localHot(s.local) ? "dim" : ""}" d="${g.curve || pathD(g.pts, s.off)}" data-pair="${g.e.u},${g.e.v}"><title>${esc(SG.name(N[g.e.u]))} – ${esc(SG.name(N[g.e.v]))}: declared connection (click for the sentences)</title></path>`;
+    for (const g of geo.filter((g) => g.lineW).sort((a, b) => a.e.lines.length - b.e.lines.length)) {
+      const anyLit = g.e.lines.some(litLine);
+      h += `<path class="casing ${anyLit ? "" : "dim"}" stroke-width="${g.lineW + 5}" d="${pathD(g.pts, g.strands[0].off + (g.lineW - LW) / 2)}"/>`;
+      for (const s of g.strands) if (s.line) h += `<path class="strand ${litLine(s.line) ? "" : "dim"}" stroke="${SD.color(s.line)}" stroke-width="${LW}" d="${pathD(g.pts, s.off)}" data-line="${esc(s.line)}"><title>${esc(SG.name(s.line))} line</title></path>`;
+    }
+    // stations
+    for (let i = 0; i < n; i++) {
+      const f = N[i], r = R(i), cx = X(P.px[i]), cy = Y(P.py[i]), home = P.isLine.has(f);
+      const stroke = home ? SD.color(f) : isOut(f) ? "#8a8a8f" : "#2b2b30", sw = home ? 4 : 2.4;
+      const shape = SG.isExternal(f) ? `<rect class="disc" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" rx="3.5" fill="#fff" stroke="${stroke}" stroke-width="${sw}"/>`
+        : SG.isActor(f) ? `<path class="disc" d="M${cx} ${cy - r - 2}L${cx + r + 2} ${cy}L${cx} ${cy + r + 2}L${cx - r - 2} ${cy}Z" fill="#fff" stroke="${stroke}" stroke-width="${sw}"/>`
+        : `<circle class="disc" cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${stroke}" stroke-width="${sw}"/>`;
+      const sel = f === S || f === act ? `<circle cx="${cx}" cy="${cy}" r="${r + 6}" fill="none" stroke="${home ? SD.color(f) : "#2b2b30"}" stroke-width="1.5" stroke-dasharray="3 3"/>` : "";
+      const k = P.lines.filter((l) => l === f || decl[l].includes(f)).length;
+      const tip = act && act !== f && decl[act].includes(f) ? `${SG.name(act)} → ${SG.name(f)}: click for the sentences` : `${SG.name(f)} · served by ${k} line${k === 1 ? "" : "s"}. ${SG.summary(f)}`;
+      h += `<g class="stn ${litSt(f) ? "" : "dim"}" data-st="${esc(f)}">${sel}${shape}${home ? `<circle cx="${cx}" cy="${cy}" r="3" fill="${SD.color(f)}"/>` : ""}<title>${esc(tip)}</title></g>`;
+    }
+    // labels: for each station, the first of eight positions that hits no track, station or label
+    meas.font = "600 12.5px -apple-system, BlinkMacSystemFont, Inter, 'Segoe UI', sans-serif";
+    const rects = [];
+    const hitSeg = (rc, a, b, pad) => { // rectangle vs thick segment (sampled)
+      const steps = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5));
+      for (let i = 0; i <= steps; i++) { const x = a[0] + ((b[0] - a[0]) * i) / steps, y = a[1] + ((b[1] - a[1]) * i) / steps; if (x > rc[0] - pad && x < rc[2] + pad && y > rc[1] - pad && y < rc[3] + pad) return true; }
+      return false;
+    };
+    const ord = [...Array(n).keys()].sort((a, b) => R(b) - R(a) || a - b);
+    const lab = [];
+    for (const i of ord) {
+      const f = N[i], r = R(i) + (SG.isActor(f) ? 2 : 0), cx = X(P.px[i]), cy = Y(P.py[i]), w = meas.measureText(SG.name(f)).width + 2, d = r * 0.72;
+      const cands = [
+        [cx + r + 7, cy + 4.5, "start", 0], [cx - r - 7, cy + 4.5, "end", 0.2], [cx, cy + r + 16, "middle", 0.4], [cx, cy - r - 7, "middle", 0.5],
+        [cx + d + 5, cy - d - 5, "start", 1], [cx + d + 5, cy + d + 14, "start", 1], [cx - d - 5, cy - d - 5, "end", 1.2], [cx - d - 5, cy + d + 14, "end", 1.2],
+        [cx + 3, cy + r + 16, "start", 1.5], [cx - 3, cy + r + 16, "end", 1.5], [cx + 3, cy - r - 7, "start", 1.6], [cx - 3, cy - r - 7, "end", 1.6],
+        [cx + r + 20, cy + 4.5, "start", 3], [cx - r - 20, cy + 4.5, "end", 3], [cx, cy + r + 30, "middle", 3.2], [cx, cy - r - 21, "middle", 3.2],
+        [cx + d + 16, cy - d - 16, "start", 4], [cx + d + 16, cy + d + 25, "start", 4], [cx - d - 16, cy - d - 16, "end", 4], [cx - d - 16, cy + d + 25, "end", 4],
+      ];
+      let bestC = null, bestS = Infinity;
+      for (const c of cands) {
+        const xl = c[2] === "start" ? c[0] : c[2] === "end" ? c[0] - w : c[0] - w / 2, rc = [xl - 2, c[1] - 12, xl + w + 2, c[1] + 4];
+        let s = c[3];
+        if (rc[0] < 6 || rc[2] > W - 6 || rc[1] < 64 || rc[3] > H - 34) s += 500;
+        for (const g of geo) { if (g.strands.every((x) => x.local) && !g.e.local.walk) continue; for (let k = 0; k + 1 < g.pts.length; k++) if (hitSeg(rc, g.pts[k], g.pts[k + 1], g.total / 2 + 2)) { s += g.lineW ? 100 : 40; break; } }
+        for (let j = 0; j < n; j++) if (j !== i) { const rj = R(j) + 3, x = X(P.px[j]), y = Y(P.py[j]); if (x + rj > rc[0] && x - rj < rc[2] && y + rj > rc[1] && y - rj < rc[3]) s += 100; }
+        for (const o of rects) if (o[2] > rc[0] && o[0] < rc[2] && o[3] > rc[1] && o[1] < rc[3]) s += 100;
+        if (s < bestS) { bestS = s; bestC = [c, rc]; }
+      }
+      rects.push(bestC[1]); lab.push([i, bestC[0], bestS >= 40 ? bestC[1] : null]);
+    }
+    for (const [i, c, plate] of lab) {
+      const f = N[i], home = P.isLine.has(f);
+      if (plate) h += `<rect class="${litSt(f) ? "" : "dim"}" x="${plate[0].toFixed(1)}" y="${(plate[1] + 0.5).toFixed(1)}" width="${(plate[2] - plate[0]).toFixed(1)}" height="15.5" rx="3" fill="#fdfcf9" fill-opacity="0.9" pointer-events="none"/>`;
+      h += `<text class="st ${isOut(f) ? "ext" : ""} ${litSt(f) ? "" : "dim"}" x="${c[0].toFixed(1)}" y="${c[1].toFixed(1)}" text-anchor="${c[2]}" ${home ? `style="fill:${SD.color(f)}"` : ""} data-name="${esc(f)}">${esc(SG.name(f))}<title>Open ${esc(SG.name(f))} in the source panel</title></text>`;
+    }
+    svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    svgEl.innerHTML = h;
+    drawChrome(P);
+    svgEl.dataset.ms = Math.round(performance.now() - t0); svgEl.dataset.cost = P.c.toFixed(1) + " x" + P.crossings + " seed" + P.seed;
+  }
+
+  function drawChrome(P) {
+    const dl = L.filter((l) => l.declared), onLines = P.lines.reduce((s, h) => s + decl[h].length, 0);
+    const walk = dl.filter((l) => !P.isLine.has(l.a) && (!P.reached.has(l.a) || !P.reached.has(l.b))).length;
+    const rest = dl.length - onLines - walk, ment = L.filter((l) => !l.declared).length;
+    document.getElementById("rule").innerHTML =
+      `${SD.label("computed")} <b>The rule:</b> a top-level unit gets a line when it (or anything inside it) declares connections to at least <span class="seg">${MINS.map((m) => `<button data-min="${m}" class="${m === st.min ? "on" : ""}">${m}</button>`).join("")}</span> other top-level units. ` +
+      `The line runs through that unit and calls at every unit it declares a connection to. <b>${P.lines.length} lines</b> carry ${onLines} of the ${dl.length} declared connections at this level.`;
+    const sw = (inner) => `<svg width="30" height="18">${inner}</svg>`;
+    document.getElementById("key").innerHTML =
+      `<span class="k">${sw('<circle cx="15" cy="9" r="7" fill="#fff" stroke="#1e63d6" stroke-width="3.5"/><circle cx="15" cy="9" r="2.5" fill="#1e63d6"/>')}runs a line of its color</span>` +
+      `<span class="k">${sw('<circle cx="15" cy="9" r="6.5" fill="#fff" stroke="#2b2b30" stroke-width="2.4"/>')}unit (bigger: more lines abreast)</span>` +
+      `<span class="k">${sw('<rect x="9" y="3" width="12" height="12" rx="3" fill="#fff" stroke="#8a8a8f" stroke-width="2.4"/>')}external system</span>` +
+      `<span class="k">${sw('<path d="M15 2L22 9L15 16L8 9Z" fill="#fff" stroke="#8a8a8f" stroke-width="2.4"/>')}actor</span>` +
+      `<span class="k">${sw('<path d="M2 9H28" stroke="#9d9da3" stroke-width="1.8"/>')}declared by a unit with no line</span>` +
+      `<label title="Drawn by default: the ${walk} that reach a station no line serves"><input type="checkbox" id="loc" ${st.local ? "checked" : ""}> all ${walk + rest} of these (${walk} drawn)</label>`;
+
+    const side = document.getElementById("side");
+    let s = `<h2>Lines ${SD.label("computed")}</h2>`;
+    s += P.lines.map((h) => `<div class="ln-row ${st.line === h ? "on" : ""}" data-line="${esc(h)}"><span class="sw" style="background:${SD.color(h)}"></span><span class="nm">${esc(SG.name(h))} line</span><span class="ct">${decl[h].length} stops</span></div>`).join("");
+    s += `<p class="note">Position and the order of stops along a line are chosen by the page to keep track short and crossings few. They are not a sequence in the sysdef: a line only says “this unit declares a connection to each of its stops”. ${P.crossings} crossing${P.crossings === 1 ? "" : "s"} remain${P.crossings === 1 ? "s" : ""} in this layout${P.baked ? "" : " (searched just now: no stored layout matches this data)"}. Connections that are only mentioned in prose (${ment} at this level) are not drawn; select a station to list them.</p>`;
+    s += selection(P);
+    side.innerHTML = s;
+  }
+
+  const cnt = (l) => (l ? [l.declared ? `${l.declared} declared` : "", l.mentioned ? `${l.mentioned} mentioned` : ""].filter(Boolean).join(" · ") : "");
+  const stopRow = (a, b, lead, label) => `<div class="stop" data-link="${esc(a)}|${esc(b)}" title="Show the sentences behind ${esc(SG.name(a))} → ${esc(SG.name(b))}"><span class="i">${lead}</span><span>${label}</span><span class="c">${cnt(linkOf[a + "|" + b])}<u>›</u></span></div>`;
+  const dot = (f) => `<span class="dot" style="--sub:${SD.color(f)}"></span>`;
+  function selection(P) {
+    if (st.line) {
+      const h = st.line, seq = P.orders[h].map((i) => N[i]).filter((f) => f !== h);
+      const ment = L.filter((l) => l.a === h && !l.declared).map((l) => l.b);
+      return `<h2>Selected line</h2><div class="sel-head"><span class="sw" style="background:${SD.color(h)}"></span>${SD.refChip(h, SG.name(h))} line <button data-clear>clear</button></div>` +
+        `<div class="prose small sum">${esc(SG.summary(h))}</div>` +
+        `<h2>Stops, in map order ${SD.label("source")}</h2>` + seq.map((f, i) => stopRow(h, f, i + 1, `${dot(f)}${esc(SG.name(f))}`)).join("") +
+        `<p class="note">Each stop is one declared connection from ${esc(SG.name(h))}. Click a stop here, or its station on the map, for the sentences.</p>` +
+        `<h2>Mentioned only, not on the line</h2>` + (ment.length ? ment.map((f) => stopRow(h, f, "", `${dot(f)}${esc(SG.name(f))}`)).join("") : `<div class="none">none</div>`);
+    }
+    if (st.station) {
+      const f = st.station, callers = P.lines.filter((h) => decl[h].includes(f));
+      const kind = SG.isActor(f) ? "actor" : SG.isExternal(f) ? "external system" : "unit";
+      const bar = (h) => `<span class="b" style="background:${SD.color(h)}"></span>`;
+      const otherIn = L.filter((l) => l.b === f && l.declared && !P.isLine.has(l.a)).map((l) => l.a);
+      const mOut = L.filter((l) => l.a === f && !l.declared).map((l) => l.b), mIn = L.filter((l) => l.b === f && !l.declared).map((l) => l.a);
+      let s = `<h2>Selected station</h2><div class="sel-head">${SD.refChip(f, SG.name(f))} <span class="kind">${kind}</span><button data-clear>clear</button></div><div class="prose small sum">${esc(SG.summary(f))}</div>`;
+      s += `<h2>Lines that call here ${SD.label("computed")}</h2>` + (callers.length ? callers.map((h) => stopRow(h, f, bar(h), `${esc(SG.name(h))} line`)).join("") : `<div class="none">No line calls here.</div>`);
+      s += `<h2>What ${esc(SG.name(f))} declares</h2>`;
+      if (P.isLine.has(f)) s += `<div class="ln-row" data-line="${esc(f)}"><span class="sw" style="background:${SD.color(f)}"></span><span class="nm">It runs the ${esc(SG.name(f))} line</span><span class="ct">${decl[f].length} stops</span></div>`;
+      else s += decl[f].length ? decl[f].map((t) => stopRow(f, t, "→", `${dot(t)}${esc(SG.name(t))}`)).join("") : `<div class="none">It declares no connection at this level.</div>`;
+      if (otherIn.length) s += `<h2>Declared by units without a line</h2>` + otherIn.map((a) => stopRow(a, f, "←", `${dot(a)}${esc(SG.name(a))}`)).join("");
+      s += `<h2>Mentioned only, not drawn</h2>` + (mOut.length + mIn.length ? mOut.map((t) => stopRow(f, t, "→", `${dot(t)}${esc(SG.name(t))}`)).join("") + mIn.map((a) => stopRow(a, f, "←", `${dot(a)}${esc(SG.name(a))}`)).join("") : `<div class="none">none</div>`);
+      return s;
+    }
+    return `<h2>Reading it</h2><p class="note" style="margin-top:0">Hover or click a line to follow it. Click a station to see which lines call there and what it declares itself. Click a station’s name to read it in the source panel. Every row with a › opens the sentences behind that connection.</p>`;
+  }
+
+  // ---- interaction ---------------------------------------------------------------------
+  function sync() {
+    const q = new URLSearchParams();
+    if (st.min !== DEF) q.set("min", st.min);
+    if (st.line) q.set("line", st.line);
+    if (st.station) q.set("station", st.station);
+    if (st.local) q.set("local", "1");
+    history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : ""));
+    draw();
+  }
+  const pick = (line, station) => { st.line = line; st.station = station; st.hover = null; SG.hideLink(); sync(); };
+  svgEl.addEventListener("click", (ev) => {
+    const nm = ev.target.closest("[data-name]"); if (nm) { SD.panel.open(nm.dataset.name); return; }
+    const sn = ev.target.closest("[data-st]");
+    if (sn) {
+      const f = sn.dataset.st;
+      if (st.line && f !== st.line && decl[st.line].includes(f)) { SG.showLink(st.line, f); return; }   // a stop of the selected line
+      pick(null, st.station === f ? null : f); return;
+    }
+    const ln = ev.target.closest("[data-line]"); if (ln) { pick(st.line === ln.dataset.line ? null : ln.dataset.line, null); return; }
+    const pr = ev.target.closest("[data-pair]"); if (pr) { const [u, v] = pr.dataset.pair.split(",").map(Number); SG.showLink(N[u], N[v]); return; }
+    if (st.line || st.station) pick(null, null);
+  });
+  let hoverT = null;
+  const setHover = (h) => { if (st.hover === h) return; st.hover = h; draw(); };
+  svgEl.addEventListener("mouseover", (ev) => { const ln = ev.target.closest(".strand"); clearTimeout(hoverT); if (ln && !st.line) hoverT = setTimeout(() => setHover(ln.dataset.line), 60); else if (!ln && st.hover) hoverT = setTimeout(() => setHover(null), 120); });
+  svgEl.addEventListener("mouseleave", () => { clearTimeout(hoverT); if (st.hover) setHover(null); });
+  const side = document.getElementById("side");
+  side.addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref")) return;                       // chips open the source panel (SD.wire)
+    if (ev.target.closest("[data-clear]")) return pick(null, null);
+    const lk = ev.target.closest("[data-link]"); if (lk) { const [a, b] = lk.dataset.link.split("|"); return SG.showLink(a, b); }
+    const ln = ev.target.closest("[data-line]"); if (ln) return pick(st.line === ln.dataset.line ? null : ln.dataset.line, null);
+  });
+  document.getElementById("rule").addEventListener("click", (ev) => { const b = ev.target.closest("[data-min]"); if (b) { st.min = +b.dataset.min; st.line = null; sync(); } });
+  document.getElementById("key").addEventListener("change", (ev) => { if (ev.target.id === "loc") { st.local = ev.target.checked; sync(); } });
+  window.addEventListener("resize", draw);
+  SD.wire();
+  draw();
+})();
+</script>
+</body>
+</html>

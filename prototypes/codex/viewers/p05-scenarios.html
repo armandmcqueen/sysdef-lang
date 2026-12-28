@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P5 · Scenario casebook</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: 400px minmax(0, 1fr); height: calc(100vh - 43px); }
+  nav.idx { border-right: 1px solid var(--line); overflow: auto; padding: 14px 12px 60px 14px; background: var(--panel); }
+  /* While the source panel is open the index gives way, so the line being checked stays visible beside it. */
+  body.panel-open .layout { grid-template-columns: minmax(0, 1fr); }
+  body.panel-open nav.idx { display: none; }
+  body.panel-open main { padding-right: min(620px, 92vw); }
+  body.panel-open main .inner { padding-left: 22px; padding-right: 22px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .filters .cap { width: 100%; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); margin-top: 4px; }
+  .pill .dot { width: 8px; height: 8px; margin-right: 4px; }
+  .pill .c { color: var(--faint); margin-left: 3px; }
+  .pill.on .c { color: #ccc; }
+  .thin-link { display: block; margin: 10px 0 4px; padding: 7px 10px; border: 1px dashed var(--warn); border-radius: 7px; background: var(--warn-soft); color: var(--warn); font-size: 13.5px; cursor: pointer; }
+  .thin-link:hover { text-decoration: none; }
+  .thin-link.cur { border-style: solid; font-weight: 600; }
+  .grp { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 14px 0 4px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .sc { padding: 7px 8px; border-radius: 6px; cursor: pointer; }
+  .sc:hover { background: var(--line-soft); }
+  .sc.cur { background: var(--accent-soft); }
+  .sc .t { font-size: 14px; line-height: 1.35; }
+  .sc .tags { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 3px 9px; font-size: 11.5px; color: var(--muted); align-items: center; }
+  .sc .tags .dot { width: 7px; height: 7px; margin-right: 3px; }
+  .sc .tags .g { color: var(--warn); }
+  .sc .tags .rm { color: var(--no); }
+
+  main { overflow: auto; }
+  main .inner { max-width: 860px; margin: 0 auto; padding: 26px 34px 120px; }
+  .cat { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  h1.q { font-size: 27px; letter-spacing: -0.01em; line-height: 1.25; margin: 4px 0 10px; }
+  .said { font-size: 16px; line-height: 1.5; }   /* the LLM's plain statement: sans, never serif */
+  .situation { font-size: 17px; color: #333; margin-bottom: 12px; }
+  .answer { border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--panel); border-radius: 0 8px 8px 0; padding: 9px 13px; margin: 0 0 12px; cursor: pointer; }
+  .answer.none { border-left-color: var(--warn); background: var(--warn-soft); }
+  .answer .k { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-right: 8px; }
+  .answer.none .k { color: var(--warn); }
+  .subs { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); align-items: center; margin-bottom: 6px; }
+  .note-removed { background: var(--no-soft); border: 1px solid #f3c9c5; color: var(--no); border-radius: 7px; padding: 8px 12px; font-size: 13.5px; margin: 12px 0; }
+  .notice { background: var(--warn-soft); border: 1px solid #f3dcc0; color: var(--warn); border-radius: 7px; padding: 8px 12px; font-size: 13.5px; margin: 0 0 16px; }
+  h2.sec { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 5px; margin: 28px 0 10px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  h2.sec .n { color: var(--faint); font-weight: 500; text-transform: none; letter-spacing: 0; }
+  h2.sec .tog { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
+  .checked { font-size: 12.5px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; margin-bottom: 6px; line-height: 1.55; }
+  .checked b { color: var(--ink); font-weight: 600; }
+
+  .hopcap { font-size: 11px; color: var(--muted); padding: 12px 0 4px 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .hopcap .u { text-transform: uppercase; letter-spacing: 0.06em; }
+  .ord { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 3px; cursor: help; }
+  .ord.stated { background: var(--computed-soft); color: var(--computed); }
+  .ord.inferred { background: var(--llm-soft); color: var(--llm); }
+  .ord.linked { background: #efece4; color: #5c5a52; }
+  .caution { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; font-size: 12px; color: var(--warn); }
+  .caution .c { background: var(--warn-soft); border: 1px solid #f3dcc0; border-radius: 4px; padding: 1px 7px; }
+  .origin { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 2px 0 10px; }
+  .blk { border-left: 4px solid var(--sub, var(--line)); padding: 4px 0 6px 12px; border-bottom: 1px solid var(--line-soft); }
+  .blk .foot { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 2px 0 4px 40px; font-size: 11.5px; color: var(--muted); }
+  .where { font-size: 10.5px; font-weight: 600; background: #efece4; color: #5c5a52; padding: 1px 6px; border-radius: 3px; }
+  .rec { font-size: 10.5px; font-weight: 600; background: var(--llm-soft); color: var(--llm); padding: 1px 6px; border-radius: 3px; cursor: help; }
+  .ln { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 6px 0; cursor: pointer; position: relative; border-radius: 5px; }
+  .ln:hover { background: var(--line-soft); }
+  .ln.hit { background: #fffbe6; }
+  .ln .num { font-weight: 650; font-size: 13px; color: var(--accent); padding-top: 2px; text-align: right; }
+  /* Story mode: the quote appears on hover (floating, after a short delay) or pinned on click. */
+  .ln .q { display: none; margin-top: 4px; }
+  .ln .q .quote { margin: 0; }
+  .ln.open .q, body.allq .ln .q { display: block; }
+  body:not(.allq) .ln:not(.open) .q { display: block; position: absolute; left: 40px; right: 0; top: calc(100% - 2px); z-index: 12; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 8px 24px rgba(0,0,0,0.12); padding: 8px 10px; visibility: hidden; opacity: 0; pointer-events: none; transition: opacity 150ms ease 350ms, visibility 0s linear 350ms; }
+  body:not(.allq) .ln:not(.open):hover .q { visibility: visible; opacity: 1; }
+  .row { display: grid; grid-template-columns: 30px 1fr; gap: 10px; padding: 10px 0 10px 12px; margin: 6px 0; border-radius: 0 7px 7px 0; }
+  .row .num { font-weight: 650; font-size: 13px; padding-top: 2px; text-align: right; }
+  .row.gap { border-left: 4px dashed var(--warn); background: var(--warn-soft); }
+  .row.gap .num, .row.gap .lead { color: var(--warn); }
+  .row.gap .lead { font-weight: 650; }
+  .row.gap .how { font-size: 11.5px; color: var(--muted); margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .row.branch { border-left: 4px double var(--faint); background: #f1efe9; padding-top: 6px; padding-bottom: 6px; font-size: 13.5px; color: #555; }
+  .row.branch .num { color: var(--faint); }
+  .row.branch .lead { font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-right: 6px; }
+  .row.removed { border-left: 4px dotted var(--no); background: var(--no-soft); color: var(--no); font-size: 13.5px; }
+  .outcome { background: var(--ok-soft); border: 1px solid #cfe8da; border-radius: 9px; padding: 12px 14px; }
+  .reqrow { padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .reqrow .tag { font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 6px; border-radius: 3px; margin-right: 6px; }
+  .reqrow .tag.must { background: var(--ok-soft); color: var(--ok); }
+  .reqrow .tag.must_not { background: var(--no-soft); color: var(--no); }
+
+  .thin .g { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+  .thin .g .btw { font-size: 12.5px; color: var(--muted); margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .thin h3 { font-size: 15px; margin: 22px 0 2px; cursor: pointer; }
+  .thin h3:hover { color: var(--accent); }
+  .lede { font-size: 14px; color: var(--muted); margin: 6px 0 14px; max-width: 720px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="idx" id="idx"></nav>
+  <main id="main"><div class="inner" id="content"></div></main>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P5 · Scenario casebook", "A design shows most clearly at its edges: each case pulls one thread through units that ownership scatters. Every trace line is cited text; where no text states what happens, a gap is shown instead.", ["source", "computed", "llm"]);
+  const d = await SD.derived("scenarios");
+  const content = document.getElementById("content"), idx = document.getElementById("idx");
+  if (!d || !d.items.length) { content.innerHTML = '<p class="empty">derived/scenarios.json is not built. Run: uv run derive.py scenarios</p>'; return; }
+
+  const CATS = ["interruption", "failure", "permission", "scale", "other"];
+  const S = d.items, GP = d.gap_pass || {};
+  const esc = SD.esc, pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const isLine = (t) => !!t.fqn, isBeh = (f) => SD.kind(f) === "behavior";
+  // computed: a scenario's subsystems = the subsystems of everything it cites, in order of first appearance
+  const citesOf = (s) => [...s.trace.filter(isLine), ...(s.outcome ? [s.outcome.cite] : []), ...s.requirements];
+  S.forEach((s, i) => {
+    s.i = i; s.subs = [...new Set(citesOf(s).map((c) => SD.subsystem(c.fqn)))];
+    // computed: count what is cited, not how many lines the LLM cut it into
+    const L = s.trace.filter(isLine);
+    s.nSteps = new Set(L.filter((t) => t.step).map((t) => t.fqn + "#" + t.step)).size;
+    s.nBeh = new Set(L.filter((t) => t.step).map((t) => t.fqn)).size;
+    s.nOther = new Set(L.filter((t) => !t.step).map((t) => t.fqn)).size;
+    s.cited = `${pl(s.nSteps, "step")} in ${pl(s.nBeh, "behavior")}${s.nOther ? ` + ${pl(s.nOther, "other entry").replace("entrys", "entries")}` : ""}`;
+  });
+  const subDot = (sub) => `<span><span class="dot" style="--sub:${SD.color("Codex." + sub)}"></span>${esc(sub)}</span>`;
+  const count = (arr) => { const m = {}; arr.forEach((x) => (m[x] = (m[x] || 0) + 1)); return m; };
+  const catN = count(S.map((s) => s.category)), subN = count(S.flatMap((s) => s.subs));
+  const allSubs = SD.subsystems().filter((x) => subN[x]);
+  const totals = { lines: 0, gaps: 0, removed: 0, recovered: 0 };
+  S.forEach((s) => { totals.lines += s.lines_kept; totals.gaps += s.gaps; totals.removed += s.lines_removed; totals.recovered += s.lines_recovered || 0; });
+
+  // computed: does the sysdef itself connect two consecutive cited entities? Yes when the
+  // earlier entity's text references the later line's entity or its unit, or the later one
+  // references the earlier ("Run by [X] when ...") (model.refs).
+  const refFrom = (a, b) => (SD.out[a.fqn] || []).find((r) => r.target === b.fqn || r.target === SD.unitOf(b.fqn));
+  // "stated" only when the EARLIER entity points at the later one; the reverse is a link without a direction.
+  const hopKind = (prev, t) => { const f = refFrom(prev, t); if (f) return { kind: "stated", ref: f }; const b = refFrom(t, prev); return b ? { kind: "linked", ref: b } : { kind: "inferred" }; };
+  const hopTotals = { stated: 0, linked: 0, inferred: 0 };
+  // An "Otherwise ..." quote is the second branch of a condition whose first branch the line does not carry.
+  const SECOND_BRANCH = /^[\s"“'(]*(otherwise|else|if not)\b/i;
+
+  S.forEach((s) => { let prev = null; for (const t of s.trace) { if (!isLine(t)) { prev = null; continue; } if (prev && prev.fqn !== t.fqn) hopTotals[hopKind(prev, t).kind]++; prev = t; } });
+  let allq = false; try { allq = localStorage.getItem("p05-allq") === "1"; } catch {}
+  document.body.classList.toggle("allq", allq);
+  const state = { cat: null, sub: null, view: 0, notice: "" };   // view: scenario index or "thin"
+  const shown = () => S.filter((s) => (!state.cat || s.category === state.cat) && (!state.sub || s.subs.includes(state.sub)));
+
+  const drawIndex = () => {
+    const list = shown();
+    let h = `<div class="filters"><span class="cap">Kind of trouble</span>${CATS.filter((c) => catN[c]).map((c) => `<span class="pill ${state.cat === c ? "on" : ""}" data-cat="${c}">${c}<span class="c">${catN[c]}</span></span>`).join("")}
+      <span class="cap">Subsystem cited ${SD.label("computed")}</span>${allSubs.map((x) => `<span class="pill ${state.sub === x ? "on" : ""}" data-sub="${esc(x)}"><span class="dot" style="--sub:${SD.color("Codex." + x)}"></span>${esc(x)}<span class="c">${subN[x]}</span></span>`).join("")}</div>`;
+    h += `<div class="origin">Where these ${S.length} situations come from: they were proposed by an LLM from the sysdef and then edited after review (three removed, three added by a reviewer who confirmed the sysdef has material for them). The titles and traces are written by the LLM.</div>`;
+    h += `<a class="thin-link ${state.view === "thin" ? "cur" : ""}" data-view="thin">Where the traces are thin — ${pl(totals.gaps, "gap")} in ${pl(S.filter((s) => s.gaps).length, "scenario")}</a>`;
+    for (const c of CATS) {
+      const g = list.filter((s) => s.category === c); if (!g.length) continue;
+      h += `<div class="grp"><span>${c}</span><span>${g.length}</span></div>`;
+      h += g.map((s) => `<div class="sc ${state.view === s.i ? "cur" : ""}" data-view="${s.i}"><div class="t">${esc(s.title)}</div><div class="tags">${s.subs.map(subDot).join("")}<span>${s.cited}</span>${s.gaps ? `<span class="g">${pl(s.gaps, "gap")}</span>` : ""}${s.lines_removed ? `<span class="rm">${s.lines_removed} removed</span>` : ""}</div></div>`).join("");
+    }
+    if (!list.length) h += '<p class="empty">No scenario matches both filters.</p>';
+    idx.innerHTML = h;
+  };
+
+  // What kind of entry states a line that is not a numbered step.
+  const whereTag = (t) => {
+    if (t.step) return "";
+    const k = SD.kind(t.fqn);
+    const w = { unit: "stated in the unit's description", actor: "stated in the actor's description", must: "stated in a requirement", must_not: "stated in a requirement", data: "stated in a data entry", config: "stated in a config entry", behavior: "stated in the behavior's prose, not a numbered step" }[k] || "stated in a " + k;
+    return `<span class="where">${w}${SD.E[t.fqn].layers.fsl ? "" : " (HL)"}</span>`;
+  };
+  const lineHtml = (t) => `<div class="ln" data-n="${t.n}"><div class="num">${t.n}</div><div><div class="said">${esc(t.text)}${t.recovered ? ` <span class="rec" title="The first pass put a gap here (“${esc(t.was_gap || "")}”). A second pass was asked to find text that answers it, and this quote passed the check.">recovered by the second pass</span>` : ""}</div>${SECOND_BRANCH.test(t.quote) ? `<div class="caution">${SD.label("computed")}<span class="c" title="computed: the quote begins with “${esc(t.quote.trim().split(/\s+/)[0])}”">this quote is the second branch of a condition; the first branch is in the same ${t.step ? "step" : "entry"}; open it with the chip below</span></div>` : ""}<div class="q"><div class="quote">“${SD.inline(t.quote)}”</div></div></div></div>`;
+  const blockHtml = (g) => {
+    const first = g[0];
+    const chip = SD.cite(g.length === 1 ? first : { fqn: first.fqn, step: first.step });
+    return `<div class="blk" style="--sub:${SD.color(first.fqn)}">${g.map(lineHtml).join("")}<div class="foot">${chip}${whereTag(first)}${g.length > 1 ? `<span>${g.length} lines from this ${first.step ? "step" : "entry"}</span>` : ""}</div></div>`;
+  };
+  const gapHtml = (t) => `<div class="row gap" data-n="${t.n}"><div class="num">${t.n}</div><div><div class="said"><span class="lead">No cited text says:</span> ${esc(t.gap)}</div>
+    <div class="how">${SD.label("llm")} a claim of absence, which no machine check can confirm.${t.verified ? " A second pass searched for a quote that answers it and found none." : " The second pass did not return a verdict for it."}</div>
+    ${t.searched?.length ? `<div class="how">looked in: ${t.searched.map((f) => SD.refChip(f)).join(" ")}</div>` : ""}</div></div>`;
+  const branchHtml = (t) => `<div class="row branch"><div class="num">${t.n}</div><div><span class="lead">Branch taken in this scenario</span>${esc(t.branch)}</div></div>`;
+  const removedHtml = (t) => `<div class="row removed"><div class="num">${t.n}</div><div>A trace line was written here, but its citation failed the grounding check, so it is not shown.</div></div>`;
+
+  const traceHtml = (s) => {
+    let h = "", prev = null, prevUnit = null, i = 0;   // prev: the last line, only if nothing came between
+    const T = s.trace;
+    while (i < T.length) {
+      const t = T[i];
+      if (!isLine(t)) { h += t.gap != null ? gapHtml(t) : t.branch != null ? branchHtml(t) : removedHtml(t); prev = null; i++; continue; }
+      const g = [t]; while (T[i + 1] && isLine(T[i + 1]) && T[i + 1].fqn === t.fqn && (T[i + 1].step || "") === (t.step || "")) g.push(T[++i]);
+      i++;
+      const unit = SD.unitOf(t.fqn);
+      let cap = unit !== prevUnit ? `<span class="u"><span class="dot" style="--sub:${SD.color(t.fqn)}"></span>in ${esc(SD.short(unit))}</span>` : "";
+      if (prev && prev.fqn !== t.fqn) {
+        const k = hopKind(prev, t), r = k.ref;
+        cap += k.kind === "stated" ? `<span class="ord stated" title="computed: the text of ${esc(SD.short(prev.fqn))} (the earlier line) references ${esc(SD.short(r.target))} — “${esc(r.sentence)}”">order stated</span>`
+             : k.kind === "linked" ? `<span class="ord linked" title="computed: the text of ${esc(SD.short(t.fqn))} (the later line) references ${esc(SD.short(r.target))} — “${esc(r.sentence)}”. The two are connected in the sysdef, but the earlier one does not say the later one comes next.">linked, direction not stated</span>`
+                 : `<span class="ord inferred" title="computed: the text of ${esc(SD.short(prev.fqn))} does not reference ${esc(SD.short(t.fqn))} or its unit, nor the reverse, so placing this line next is the LLM's reading">order inferred by the LLM</span>`;
+      }
+      if (cap) h += `<div class="hopcap">${cap}</div>`;
+      h += blockHtml(g);
+      prev = g[g.length - 1]; prevUnit = unit;
+    }
+    return h;
+  };
+
+  const drawScenario = (s) => {
+    const units = []; s.trace.forEach((t) => { if (isLine(t)) { const u = SD.unitOf(t.fqn); if (!units.includes(u)) units.push(u); } });
+    const a = s.answer?.n ? s.trace.find((t) => t.n === s.answer.n) : null;
+    let h = state.notice ? `<div class="notice">${esc(state.notice)}</div>` : "";
+    h += `<div class="cat">${esc(s.category)} · scenario ${s.i + 1} of ${S.length}</div><h1 class="q">${esc(s.title)}</h1>`;
+    h += `<div class="said situation">${esc(s.situation)}</div>`;
+    h += a && isLine(a) ? `<div class="answer" data-jump="${a.n}"><span class="k">Answer: line ${a.n}</span><span class="said">${esc(a.text)}</span></div>`
+       : `<div class="answer none" ${a ? `data-jump="${a.n}"` : ""}><span class="k">Answer: not stated in the sysdef</span>${a ? `<span class="said">see the gap at ${a.n}: ${esc(a.gap)}</span>` : '<span class="said">no entry in the trace answers the title’s question</span>'}</div>`;
+    h += `<div class="subs">${SD.label("computed")} cites ${s.cited}, passing through ${pl(units.length, "unit")}: ${units.map((u) => SD.refChip(u)).join(" ")}</div>`;
+    if (s.lines_removed) h += `<div class="note-removed">The grounding check removed ${s.lines_removed} of the ${s.lines_removed + s.lines_kept} trace lines the LLM wrote for this scenario (the quote was not found in the cited entity or step). Their positions are marked below; the trace is incomplete there.</div>`;
+    h += `<h2 class="sec">Trace <span class="n">${s.cited}${s.gaps ? ` · ${pl(s.gaps, "gap")}` : ""}${s.lines_recovered ? ` · ${pl(s.lines_recovered, "line")} recovered from gaps` : ""}</span><label class="tog"><input type="checkbox" id="allq" ${allq ? "checked" : ""}> show all quotes</label><span class="n" style="width:100%">Each line is the LLM’s plain statement of the cited text. Hover or click a line for the sysdef’s own words; the chip opens the source there.</span></h2>`;
+    h += `<div class="checked"><b>Checked by machine:</b> each quote is in the cited entity (and step). <b>Not checked:</b> that the plain line says no more than its quote; the order between lines from different behaviors; every gap.</div>`;
+    h += `<div class="trace">${traceHtml(s)}</div><h2 class="sec">Outcome</h2>`;
+    h += s.outcome ? `<div class="outcome"><div class="said">${esc(s.outcome.text)}</div>${SD.quote(s.outcome.cite)}</div>` : `<div class="note-removed">The LLM wrote an outcome, but its citation failed the grounding check, so it is not shown.</div>`;
+    h += `<h2 class="sec">Requirements this shows being enforced <span class="n">${s.requirements.length}</span></h2>`;
+    h += s.requirements.length ? s.requirements.map((r) => { const k = SD.kind(r.fqn); return `<div class="reqrow"><span class="tag ${k}">${k === "must" ? "must" : "must not"}</span>${SD.quote(r)}</div>`; }).join("") : '<p class="empty">None cited for this scenario.</p>';
+    h += provHtml();
+    content.innerHTML = h;
+  };
+
+  const provHtml = () => `<div style="margin-top:34px">${SD.provenance(d)}${GP.gaps_checked != null ? `<div class="small muted" style="margin-top:3px">${SD.label("llm")} second pass over gaps: the first pass claimed ${pl(GP.gaps_first_pass, "gap")}; ${GP.recovered} were fully answered by a quote and became lines, ${GP.narrowed} were partly answered and narrowed, ${pl(totals.gaps, "gap")} remain · ${totals.removed} trace lines removed by the quote check</div>` : ""}<div class="small muted" style="margin-top:3px">${SD.label("computed")} hops between cited entities, all scenarios: ${hopTotals.stated} order stated (the earlier entity references the later), ${hopTotals.linked} linked with direction not stated (the later references the earlier), ${hopTotals.inferred} order inferred by the LLM</div></div>`;
+
+  const drawThin = () => {
+    let h = `<div class="cat">all scenarios</div><h1 class="q">Where the traces are thin</h1>`;
+    h += `<p class="lede">Every place a trace needed a fact and no cited text states it. The LLM was not allowed to write a line there. Each gap was then given to a second pass whose only job was to find a quote that answers it; the ones listed here survived. They are still an LLM’s claim of absence: the chips show where it looked, so you can check.</p>`;
+    h += `<div class="subs">${SD.label("computed")} ${pl(totals.gaps, "gap")} remain across ${S.length} scenarios · the first pass claimed ${GP.gaps_first_pass ?? "?"}, of which ${GP.recovered ?? "?"} were overturned and ${GP.narrowed ?? "?"} narrowed by the second pass · ${pl(S.filter((s) => !s.gaps).length, "scenario")} with no gap</div><div class="thin">`;
+    for (const s of S) {
+      if (!s.gaps) continue;
+      h += `<h3 data-view="${s.i}">${esc(s.title)}</h3><div class="subs">${s.subs.map(subDot).join("")}</div>`;
+      s.trace.forEach((t, k) => {
+        if (t.gap == null) return;
+        const before = s.trace.slice(0, k).reverse().find(isLine), after = s.trace.slice(k + 1).find(isLine);
+        h += `<div class="g"><div class="said"><b style="color:var(--warn)">No cited text says:</b> ${esc(t.gap)}</div>
+          ${t.searched?.length ? `<div class="btw">${SD.label("llm")} looked in: ${t.searched.map((f) => SD.refChip(f)).join(" ")}</div>` : ""}
+          <div class="btw">${SD.label("computed")} ${before ? "after " + SD.cite(before) : "at the start"} ${after ? "and before " + SD.cite(after) : "· at the end of the trace"}</div></div>`;
+      });
+    }
+    const without = S.filter((s) => !s.gaps);
+    if (without.length) h += `<h2 class="sec">Scenarios with no gap <span class="n">${without.length}</span></h2>${without.map((s) => `<div class="sc" data-view="${s.i}"><div class="t">${esc(s.title)}</div></div>`).join("")}`;
+    h += `</div>${provHtml()}`;
+    content.innerHTML = h;
+  };
+
+  const draw = () => {
+    drawIndex();
+    state.view === "thin" ? drawThin() : drawScenario(S[state.view] || S[0]);
+    document.getElementById("main").scrollTop = 0;
+    document.querySelector(".idx .cur")?.scrollIntoView({ block: "nearest" });
+  };
+  const hashOf = (v) => "#" + (v === "thin" ? "thin" : "s" + (v + 1));
+  const fromHash = () => {
+    const hsh = decodeURIComponent(location.hash.slice(1)), m = hsh.match(/^s(\d+)$/);
+    state.notice = "";
+    if (hsh === "thin") state.view = "thin";
+    else if (m && S[m[1] - 1]) state.view = m[1] - 1;
+    else { state.view = 0; if (hsh) state.notice = `There is no scenario at “#${hsh}” (scenarios are #s1 to #s${S.length}, the gap list is #thin). Showing the first scenario.`; }
+  };
+  const go = (v) => { state.view = v; state.notice = ""; history.pushState(null, "", hashOf(v)); draw(); };
+
+  SD.wire();
+  document.addEventListener("click", (ev) => {
+    if (ev.target.closest(".sd-panel")) return;
+    const ref = ev.target.closest("a.ref");
+    if (ref) { const b = ref.closest(".blk, .row, .outcome, .reqrow"); if (b) setTimeout(() => b.scrollIntoView({ block: "center", behavior: "smooth" }), 220); return; }
+    if (ev.target.id === "allq") { allq = ev.target.checked; document.body.classList.toggle("allq", allq); try { localStorage.setItem("p05-allq", allq ? "1" : "0"); } catch {} return; }
+    if (ev.target.closest(".tog")) return;
+    const c = ev.target.closest("[data-cat]"), s = ev.target.closest("[data-sub]"), v = ev.target.closest("[data-view]"), j = ev.target.closest("[data-jump]"), ln = ev.target.closest(".ln");
+    if (c) { state.cat = state.cat === c.dataset.cat ? null : c.dataset.cat; drawIndex(); }
+    else if (s) { state.sub = state.sub === s.dataset.sub ? null : s.dataset.sub; drawIndex(); }
+    else if (v) go(v.dataset.view === "thin" ? "thin" : +v.dataset.view);
+    else if (j) { const t = content.querySelector(`.trace [data-n="${j.dataset.jump}"]`); if (t) { t.scrollIntoView({ block: "center" }); t.classList.add("hit", "open"); } }
+    else if (ln) ln.classList.toggle("open");
+  });
+  // The shared panel only toggles its own class; mirror it on <body> so the layout can make room.
+  new MutationObserver(() => document.body.classList.toggle("panel-open", !!document.querySelector(".sd-panel.open")))
+    .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"], childList: true });
+  window.addEventListener("popstate", () => { fromHash(); draw(); });
+  fromHash(); draw();
+})();
+</script>
+</body>
+</html>

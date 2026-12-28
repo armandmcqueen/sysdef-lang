@@ -1,0 +1,74 @@
+component: Codex.Models.Catalog
+description: >
+  Which models exist and how Codex should drive each one. Crate
+  `codex-models-manager`. The catalog is data, not code: per-model behavior
+  (reasoning levels, context window, which shell and patch tool shape to
+  expose, truncation policy, model-specific prompt messages) comes from a
+  `ModelInfo` record, so new server-side models need no client release. A
+  bundled `models.json` ships in the binary as the offline fallback (at this
+  commit: the gpt-5.5, gpt-5.6, gpt-6.x families plus hidden internal
+  entries).
+
+must:
+  usable-offline: >
+    The bundled catalog is always available, so a failed or slow catalog
+    fetch never blocks a session; remote results are merged over the
+    bundled fallback.
+
+data:
+  model-info:
+    description: One catalog entry (`ModelInfo`).
+    fields:
+      slug / display_name / description: Identity.
+      priority: Sort key for listings; lower is first.
+      visibility: "`list` (shown in pickers) or `hide`."
+      supported_in_api: False means the model is only offered to ChatGPT-family logins.
+      default_reasoning_level / supported_reasoning_levels: Bounds for [Codex.Models.model-reasoning-effort].
+      supports_reasoning_summary_parameter / default_reasoning_summary: Reasoning summary behavior.
+      support_verbosity / default_verbosity: Whether `text.verbosity` is sent.
+      context_window / max_context_window / auto_compact_token_limit / effective_context_window_percent: Inputs to [Codex.Core.Compaction].
+      shell_type / apply_patch_tool_type / web_search_tool_type: Which tool shapes [Codex.Tools] exposes for this model.
+      truncation_policy: How tool output is truncated for this model.
+      model_messages: Model-specific prompt text, e.g. content-filter guidance.
+      service_tiers / default_service_tier: Tiers the model accepts.
+      use_responses_lite: Request variant with tools as an input item.
+      input_modalities: E.g. text, image.
+      upgrade: Suggested replacement model with migration text and retirement date.
+  models-cache:
+    description: >
+      `CODEX_HOME/models_cache.json`: the last fetched catalog with the
+      provider/account identity it was fetched for, the client version and
+      the endpoint's ETag. Fresh for 5 minutes; after that an ETag
+      revalidation can renew it without downloading. Never used for a
+      different identity.
+
+config:
+  model-catalog-json:
+    description: >
+      Config key `model_catalog_json`: path to a JSON catalog that replaces
+      fetching. Applied at startup only.
+    type: path
+
+behavior:
+  refresh: |
+    Strategies: online, offline, online-if-uncached, in-memory.
+    1. If [Codex.Models.Catalog.model-catalog-json] is set, use it.
+    2. Otherwise use [Codex.Models.Catalog.models-cache] if fresh and for
+       the same identity.
+    3. Otherwise fetch `GET {base}/models?client_version=X.Y.Z` with the
+       provider's credentials (for ChatGPT logins this is the Codex backend,
+       not the public `/v1/models`; a provider's `model_catalog_url`
+       overrides it). A refresh triggered by an auth change is best-effort
+       with a 5-second deadline.
+    4. Merge with the bundled catalog and write the cache.
+  default-model-selection: |
+    When the user has not set [Codex.Models.model].
+    1. Sort the catalog by priority.
+    2. Drop models not `supported_in_api` unless the login is ChatGPT-family.
+    3. The first picker-visible model is the default; if none is visible,
+       the first model.
+    A configured model is kept even if the catalog does not list it.
+
+connects_to:
+  Codex.Models.ModelClient: Fetches `/models` through the provider's client.
+  Codex.ChatGptBackend: Serves the Codex-format catalog for ChatGPT-family logins.

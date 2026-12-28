@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>M19 · Request trace on the map</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="graph.css">
+<style>
+  html, body { height: 100%; overflow: hidden; }
+  .m19 { display: grid; grid-template-columns: 214px minmax(0, 1fr) 338px; height: calc(100vh - 43px); }
+
+  /* left: which trace to play */
+  .pick { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .pick .main { margin: 10px 10px 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; background: var(--bg); }
+  .pick .main b { display: block; font-size: 13px; }
+  .pick .main span { font-size: 11.5px; color: var(--muted); }
+  .pick .main.cur { border-color: var(--accent); background: var(--accent-soft); }
+  .pick input { margin: 2px 10px 6px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12.5px; background: var(--bg); }
+  .pick .list { overflow: auto; flex: 1; padding: 0 6px 30px; }
+  .pick .grp { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 10px 6px 3px; }
+  .pick .bh { padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+  .pick .bh:hover { background: var(--line-soft); }
+  .pick .bh.cur { background: var(--accent-soft); }
+  .pick .bh .nm { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; line-height: 1.3; }
+  .pick .bh .m { font-size: 11px; color: var(--faint); }
+  .pick .bh.zero { cursor: default; opacity: 0.55; }
+  .pick .bh .u { color: var(--warn); }
+
+  /* middle: the map */
+  .mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .mhead { display: flex; align-items: baseline; gap: 10px; padding: 7px 14px 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .mhead .what { font-weight: 650; color: var(--ink); font-size: 14px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 3px 14px 0; font-size: 11px; color: var(--muted); align-items: center; white-space: nowrap; }
+  .legend svg { vertical-align: -3px; margin-right: 4px; }
+  #mapbox { flex: 1; min-height: 0; position: relative; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .colh { font-size: 10.5px; fill: var(--faint); text-anchor: middle; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .node rect { fill: #f6f4ee; stroke: #d9d5cb; stroke-width: 1; }
+  .node text.nm { font-size: 12px; font-weight: 600; fill: #a9a59c; text-anchor: middle; cursor: pointer; }
+  .node text.nm:hover { text-decoration: underline; }
+  .node.ext rect { stroke-dasharray: 4 3; }
+  .node.in rect { fill: #fff; stroke: var(--c); stroke-width: 1.4; }
+  .node.in text.nm { fill: var(--ink); }
+  .node.lit rect { fill: var(--t); stroke: var(--c); stroke-width: 2; }
+  .node.now rect { stroke: var(--ink); stroke-width: 3; }
+  .node .dotc { fill: #fff; stroke: var(--c); stroke-width: 1.2; }
+  .node .dotc.done { fill: var(--c); }
+  .node .dotc.cur { fill: var(--ink); stroke: var(--ink); }
+  .node .more { font-size: 10px; fill: var(--muted); }
+  .node.nul rect { fill: #fff; stroke: var(--warn); stroke-dasharray: 3 3; stroke-width: 1.2; }
+  .node.nul.lit rect { fill: var(--warn-soft); stroke-dasharray: none; stroke-width: 2; }
+  .node.nul text.nm { fill: var(--warn); cursor: default; text-decoration: none; }
+  .lanebg { fill: #fdf8f0; stroke: #f0e2cc; }
+  .lanecap { font-size: 10.5px; fill: var(--warn); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+  .lanenone { font-size: 11.5px; fill: var(--faint); }
+
+  .trk { fill: none; stroke: #cdc8bd; stroke-width: 2; }
+  .trk.unstated { stroke-dasharray: 2 5; stroke-linecap: round; }
+  .trk.lit { stroke: #3a3a3e; stroke-width: 2.4; }
+  .trkhit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+  .active { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+  .badge rect { fill: #fff; stroke: #cdc8bd; }
+  .badge text { font-size: 10.5px; font-weight: 650; fill: #a9a59c; text-anchor: middle; font-variant-numeric: tabular-nums; }
+  .badge.lit rect { stroke: #3a3a3e; }
+  .badge.lit text { fill: var(--ink); }
+  .badge { cursor: pointer; }
+  #marker circle { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+  #marker text { fill: #fff; font-size: 11px; font-weight: 700; text-anchor: middle; }
+  .pulse { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+
+  /* the hop being shown */
+  .cap { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 16px 6px; height: 128px; overflow: hidden; }
+  .cap .l2 { margin-top: 3px; }
+  .cap .l1 { display: flex; gap: 8px; align-items: center; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .cap .n { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cap .lab { color: var(--llm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .cap .q { font-family: var(--serif); font-size: 15.5px; line-height: 1.4; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cap .note { font-size: 11.5px; color: var(--warn); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .party { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+  .party .nu { font-size: 10.5px; font-weight: 600; color: var(--warn); border: 1px dashed var(--warn); border-radius: 3px; padding: 0 4px; }
+  .arrow { color: var(--faint); }
+
+  .bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px 9px; background: var(--panel); font-size: 12.5px; }
+  .bar button { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 3px 10px; color: var(--ink); min-width: 34px; }
+  .bar button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .bar #play { min-width: 74px; font-weight: 650; background: var(--accent); color: #fff; border-color: var(--accent); }
+  .bar input[type=range] { flex: 1; accent-color: var(--accent); }
+  .bar .cnt { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 58px; text-align: right; }
+  .bar .sp { color: var(--faint); margin-left: 6px; }
+
+  /* right: every hop, with its quote */
+  .log { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .log .lh { padding: 9px 14px 8px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .log .lh b { color: var(--ink); font-size: 13px; }
+  .log .items { overflow: auto; flex: 1; padding-bottom: 40px; }
+  .hop { display: grid; grid-template-columns: 26px 1fr; gap: 0 8px; padding: 8px 14px 8px 10px; border-bottom: 1px solid var(--line-soft); cursor: pointer; opacity: 0.45; }
+  .hop.done, .hop.cur { opacity: 1; }
+  .hop.cur { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .hop .num { width: 22px; height: 22px; border-radius: 11px; background: #ece9e1; color: var(--muted); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .hop.done .num { background: #3a3a3e; color: #fff; }
+  .hop.cur .num { background: var(--accent); color: #fff; }
+  .hop .ends { font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+  .hop .ends .in { font-weight: 500; color: var(--muted); font-size: 11px; }
+  .hop .lab { font-size: 12px; color: var(--llm); }
+  .hop .qq { font-family: var(--serif); font-size: 13.5px; line-height: 1.4; margin-top: 2px; }
+  .hop .qq a.ref { font-size: 10.5px; }
+  .hop .x { font-size: 11px; color: var(--warn); }
+  .hop .go { font-size: 11px; }
+  .hop .x.q0 { color: var(--faint); }
+  .sdot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--sub, #999); }
+</style>
+</head>
+<body>
+<div class="m19">
+  <nav class="pick">
+    <div class="main" id="pk-route"></div>
+    <input id="q" placeholder="Filter behaviors…">
+    <div class="list" id="pk-list"></div>
+  </nav>
+  <div class="mid">
+    <div class="mhead" id="mhead"></div>
+    <div class="legend" id="legend"></div>
+    <div id="mapbox"><svg id="map"></svg></div>
+    <div class="cap" id="cap"></div>
+    <div class="bar">
+      <button id="prev" title="Back one hop (←)">◀</button>
+      <button id="play" title="Play / pause (space)">▶ Play</button>
+      <button id="next" title="Forward one hop (→)">▶</button>
+      <input type="range" id="scrub" min="0" max="1" step="1" value="0">
+      <span class="cnt" id="cnt"></span>
+      <span class="sp">speed</span>
+      <button class="spd" data-s="0.5">½×</button><button class="spd on" data-s="1">1×</button><button class="spd" data-s="2">2×</button><button class="spd" data-s="4">4×</button>
+    </div>
+  </div>
+  <aside class="log"><div class="lh" id="lh"></div><div class="items" id="items"></div></aside>
+</div>
+<script src="common.js"></script>
+<script>window.SG_FORCE_LAYER = "fsl"; // the traces are read from FSL behaviors; the HL has one behavior</script>
+<script src="graph.js"></script>
+<script>
+(async function () {
+  await SG.load();
+  SD.header("M19 · Request trace on the map", "A marker rides one behavior across a fixed map of the top-level units, hop by hop, each hop with the sentence it was read from.", ["source", "computed", "llm"]);
+  SD.wire();
+  const $ = (id) => document.getElementById(id), esc = SD.esc;
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+
+  const seq = await SD.derived("sequences"), cont = await SD.derived("continuations");
+  if (!seq) { $("cap").innerHTML = '<div class="empty">derived/sequences.json is missing.</div>'; return; }
+
+  // ---------- the fixed map: the 25 top-level nodes ----------
+  const TOP = SG.visible(new Set()), topSet = new Set(TOP);
+  const topOf = (fqn) => { const n = SG.nodeOf(fqn); return n ? SG.rep(n, topSet) : null; };
+  const topLinks = SG.linksAmong(topSet);
+  const stated = new Set(); for (const l of topLinks) { stated.add(l.a + "|" + l.b); stated.add(l.b + "|" + l.a); }
+  // Column rule (computed, from the references alone): build a left-to-right order by
+  // repeatedly taking, among the units not yet placed, the one with the largest share of its
+  // references pointing out to the others (rather than in from them). Cut that order into
+  // columns of four. Actors and external systems, which only ever get referred to, go last.
+  const inner = TOP.filter((f) => !SG.isActor(f) && !SG.isExternal(f)), outer = TOP.filter((f) => SG.isActor(f) || SG.isExternal(f));
+  const innerSet = new Set(inner), iLinks = topLinks.filter((l) => innerSet.has(l.a) && innerSet.has(l.b));
+  const front = [], back = []; let rest = [...inner];
+  while (rest.length) {
+    const R = new Set(rest), o = {}, n = {}; for (const f of rest) o[f] = n[f] = 0;
+    for (const l of iLinks) if (R.has(l.a) && R.has(l.b)) { o[l.a] += l.n; n[l.b] += l.n; }
+    const share = (f) => (o[f] + 0.01) / (o[f] + n[f] + 0.02);
+    const pick = rest.reduce((a, b) => (share(b) > share(a) ? b : a));
+    front.push(pick); rest = rest.filter((f) => f !== pick);
+  }
+  const ORDER = [...front, ...back], rank = Object.fromEntries(ORDER.map((f, i) => [f, i]));
+  const PER = 4, nInner = Math.ceil(ORDER.length / PER);
+  const COLS = []; ORDER.forEach((f, i) => (COLS[Math.floor(i / PER)] ||= []).push(f)); if (outer.length) COLS.push(outer);
+  let fwd = 0, tot = 0; for (const l of iLinks) { tot += l.n; if (rank[l.a] < rank[l.b]) fwd += l.n; }
+  const colName = (i) => (i >= nInner ? "actors · external systems" : i === 0 ? "refers to others →" : i === nInner - 1 ? "→ is referred to" : "");
+
+  // ---------- traces ----------
+  const byB = Object.fromEntries(seq.items.map((i) => [i.behavior, i]));
+  const unitLabel = (fqn) => { const n = SG.nodeOf(fqn); return n ? SD.short(n) : SD.short(fqn); };
+  function behaviorTrace(item) {
+    const P = Object.fromEntries(item.participants.map((p) => [p.id, p]));
+    const end = (pid, isStated) => {
+      const p = P[pid]; if (!p) return { key: "null:" + pid, label: pid, entity: null, stated: isStated };
+      const t = p.entity ? topOf(p.entity) : null;
+      return { key: t || "null:" + p.id, label: p.label, entity: t ? p.entity : null, whole: p.entity && !t ? p.entity : null, stated: isStated };
+    };
+    const hops = item.messages.map((m) => ({ from: end(m.from, m.from_stated), to: end(m.to, m.to_stated), label: m.label, cite: { fqn: m.fqn, step: m.step, quote: m.quote }, when: m.when }));
+    return { id: item.behavior, title: SD.short(item.behavior), behavior: item.behavior, hops };
+  }
+  function routeTrace() {
+    const r = cont?.route || []; const hops = [];
+    r.forEach((s, i) => {
+      const mk = (x) => ({ key: topOf(x.fqn), label: unitLabel(x.fqn), entity: SG.nodeOf(x.fqn), stated: true });
+      const prev = r[i - 1];
+      const join = prev && cont.items.find((c) => c.from.fqn === prev.fqn && c.to.fqn === s.fqn);
+      hops.push({ from: prev ? mk(prev) : null, to: mk(s), label: s.stage, cite: { fqn: s.fqn, quote: s.quote }, join, behavior: s.fqn });
+    });
+    return { id: "route", title: "Main route of a request", hops };
+  }
+  const ROUTE = routeTrace();
+  const traces = { route: ROUTE }; for (const it of seq.items) traces[it.behavior] = behaviorTrace(it);
+  const stats = (t) => { const keys = new Set(); let inside = 0; for (const h of t.hops) { if (h.from) keys.add(h.from.key); keys.add(h.to.key); if (!h.from || h.from.key === h.to.key) inside++; } const nul = [...keys].filter((k) => k.startsWith("null:")).length; return { units: keys.size - nul, nul, inside, n: t.hops.length }; };
+
+  // ---------- state ----------
+  const qs = new URLSearchParams(location.search);
+  let T = traces[qs.get("b")] || ROUTE, N = T.hops.length;
+  let pos = 0, playing = false, speed = 1, stopAt = null, lastTs = 0, shownHop = -2;
+  const HOP_MS = 3000, TRAVEL = 0.5;
+  let G = null; // geometry + svg handles for the current trace
+
+  // ---------- picker ----------
+  function drawPicker() {
+    const s = stats(ROUTE);
+    $("pk-route").className = "main" + (T === ROUTE ? " cur" : "");
+    $("pk-route").innerHTML = `<b>Main route of a request</b><span>${s.n} stages across ${s.units} units · ${SD.label("llm")}</span>`;
+    const ql = $("q").value.toLowerCase(); const groups = {};
+    for (const it of seq.items) { if (ql && !it.behavior.toLowerCase().includes(ql)) continue; (groups[topOf(it.behavior) || SG.root] ||= []).push(it); }
+    $("pk-list").innerHTML = TOP.filter((g) => groups[g]).map((g) => `<div class="grp"><span class="dot" style="--sub:${SD.color(g)}"></span>${esc(SG.name(g))} · ${groups[g].length}</div>` + groups[g].map((it) => ({ it, s: stats(traces[it.behavior]) })).sort((a, b) => b.s.units + b.s.nul - (a.s.units + a.s.nul) || b.s.n - a.s.n).map(({ it, s }) =>
+      `<div class="bh ${T.id === it.behavior ? "cur" : ""} ${s.n ? "" : "zero"}" data-b="${esc(it.behavior)}" title="${esc(it.behavior)}"><div class="nm">${esc(it.behavior.slice(g.length + 1))}</div><div class="m">${s.n ? `${s.n} hops · ${s.units} unit${s.units === 1 ? "" : "s"}${s.nul ? ` · <span class="u">${s.nul} not a unit</span>` : ""}` : "no messages between parties"}</div></div>`).join("")).join("") || '<div class="empty">No behavior matches.</div>';
+  }
+  $("pk-route").onclick = () => choose("route");
+  $("q").oninput = drawPicker;
+  $("pk-list").onclick = (ev) => { const b = ev.target.closest(".bh:not(.zero)"); if (b) choose(b.dataset.b); };
+
+  // ---------- drawing the map for the current trace ----------
+  const BW = 124, BH = 44;
+  function build() {
+    const svg = $("map"); svg.innerHTML = "";
+    const W = $("mapbox").clientWidth, H = $("mapbox").clientHeight; svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const LANE = 62, top0 = 30, bodyH = H - top0 - LANE - 16;
+    const nC = COLS.length, mx = 34, pitchX = (W - 2 * mx - BW) / (nC - 1);
+    const at = {};
+    COLS.forEach((col, ci) => {
+      const x = mx + BW / 2 + ci * pitchX, pitch = Math.min(bodyH / col.length, 92), y0 = top0 + (bodyH - pitch * col.length) / 2 + pitch / 2;
+      el("text", { class: "colh", x, y: 17 }, svg).textContent = colName(ci);
+      col.forEach((f, i) => (at[f] = { x, y: y0 + i * pitch, w: BW, h: BH, col: ci, row: i }));
+    });
+    // the side lane: parties of this trace that are not units
+    const laneY = H - LANE - 6;
+    el("rect", { class: "lanebg", x: 8, y: laneY, width: W - 16, height: LANE, rx: 6 }, svg);
+    el("text", { class: "lanecap", x: 18, y: laneY + 15 }, svg).textContent = "named in the prose · not a unit on this map";
+    const nullKeys = []; const nullInfo = {};
+    for (const h of T.hops) for (const e of [h.from, h.to]) if (e && e.key.startsWith("null:") && !nullInfo[e.key]) { nullInfo[e.key] = e; nullKeys.push(e.key); }
+    if (!nullKeys.length) el("text", { class: "lanenone", x: 18, y: laneY + 38 }, svg).textContent = "none in this trace: every party resolved to a unit or an actor";
+    const nw = nullKeys.map((k) => Math.min(250, Math.max(70, (nullInfo[k].whole ? SD.short(nullInfo[k].whole).length : nullInfo[k].label.length) * 7 + 22)));
+    const lane0 = 320, nwAll = nw.reduce((a, b) => a + b + 24, -24); // keep clear of the lane's caption
+    let nx = Math.max(lane0, lane0 + (W - 20 - lane0 - nwAll) / 2);
+    nullKeys.forEach((k, i) => { at[k] = { x: nx + nw[i] / 2, y: laneY + 38, w: nw[i], h: 28, nul: true }; nx += nw[i] + 24; });
+
+    // tracks: one per directed pair of places, carrying the numbers of the hops that use it
+    const gT = el("g", {}, svg), gA = el("g", {}, svg), gN = el("g", {}, svg), gB = el("g", {}, svg);
+    const pairs = new Map(), inside = {}, placed = [], corr = {};
+    T.hops.forEach((h, i) => {
+      if (!h.from || h.from.key === h.to.key) { (inside[h.to.key] ||= []).push(i); h.kind = "inside"; return; }
+      h.kind = "move"; const k = h.from.key + "|" + h.to.key; if (!pairs.has(k)) pairs.set(k, { a: h.from.key, b: h.to.key, hops: [] }); pairs.get(k).hops.push(i); h.pair = pairs.get(k);
+    });
+    // Where each track meets a box: tracks sharing one edge of a box are spread along it, ordered
+    // by where their other end is, so they fan out instead of piling onto one point.
+    const ports = {};
+    const port = (p, end, key, side, o) => (ports[key + ":" + side] ||= []).push({ p, end, oy: o.y, ox: o.x, tie: p.a < p.b ? 0 : 1 });
+    for (const p of pairs.values()) {
+      const A = at[p.a], B = at[p.b];
+      if (A.nul || B.nul) { p.kind = "lane"; const down = !A.nul; port(p, down ? "a" : "b", down ? p.a : p.b, down ? "R" : "L", down ? B : A); port(p, down ? "b" : "a", down ? p.b : p.a, "T", down ? A : B); }
+      else if (A.col === B.col) { p.kind = "col"; const side = B.y > A.y ? "R" : "L"; port(p, "a", p.a, side, B); port(p, "b", p.b, side, A); }
+      else { p.kind = "x"; const r = B.col > A.col; port(p, "a", p.a, r ? "R" : "L", B); port(p, "b", p.b, r ? "L" : "R", A); }
+    }
+    for (const k in ports) {
+      const top = k.endsWith(":T"), L = ports[k].sort((u, v) => (top ? u.ox - v.ox : u.oy - v.oy) || u.tie - v.tie);
+      const gap = top ? 18 : Math.min(12, (BH - 12) / Math.max(1, L.length - 1));
+      L.forEach((q, i) => (q.p["o" + q.end] = (i - (L.length - 1) / 2) * gap));
+    }
+    for (const p of pairs.values()) {
+      const A = at[p.a], B = at[p.b]; let d;
+      if (p.kind === "lane") {         // down a gap between columns to the lane (or back up)
+        const U = A.nul ? B : A, L = A.nul ? A : B, down = !A.nul, sx = down ? 1 : -1;
+        const uy = U.y + (down ? p.oa : p.ob), ex = U.x + sx * U.w / 2, gx = ex + sx * 20, ty = L.y - L.h / 2, lx = L.x + (down ? p.ob : p.oa);
+        d = down ? `M${ex},${uy} Q${gx},${uy} ${gx},${uy + 20} L${gx},${ty - 46} C${gx},${ty - 14} ${lx},${ty - 30} ${lx},${ty}` : reversePath(ex, uy, gx, ty, lx);
+      } else if (p.kind === "col") {   // same column: bow out to the side (right going down, left going up)
+        const down = B.y > A.y, sx = down ? 1 : -1, x = A.x + sx * BW / 2, bow = Math.min(42, 22 + 5 * Math.abs(B.row - A.row));
+        d = `M${x},${A.y + p.oa} C${x + sx * bow},${A.y + p.oa} ${x + sx * bow},${B.y + p.ob} ${x},${B.y + p.ob}`;
+      } else {                          // across columns: leave and arrive on facing edges
+        const sx = B.col > A.col ? 1 : -1, x1 = A.x + sx * BW / 2, x2 = B.x - sx * BW / 2, dx = Math.abs(x2 - x1) * 0.5;
+        if (Math.abs(B.col - A.col) === 1) d = `M${x1},${A.y + p.oa} C${x1 + sx * dx},${A.y + p.oa} ${x2 - sx * dx},${B.y + p.ob} ${x2},${B.y + p.ob}`;
+        else {                          // more than one column apart: run along a corridor between the rows of the columns in between
+          const ya = A.y + p.oa, yb = B.y + p.ob, g = (pitchX - BW) / 2, ys = [];
+          for (let c = A.col + sx; c !== B.col; c += sx) ys.push(COLS[c].map((f) => at[f].y));
+          const rows = ys[0], pit = rows.length > 1 ? rows[1] - rows[0] : 90, cand = [rows[0] - pit / 2, ...rows.map((y) => y + pit / 2)];
+          const clear = (c) => ys.every((col) => col.every((y) => Math.abs(y - c) > BH / 2 + 6));
+          const best = cand.filter(clear).sort((u, v) => Math.abs(ya - u) + Math.abs(yb - u) - Math.abs(ya - v) - Math.abs(yb - v))[0] ?? cand[0];
+          const k = (corr[best] = (corr[best] ?? -1) + 1), cy = best + [0, -8, 8, -16, 16][k % 5];
+          d = `M${x1},${ya} C${x1 + sx * g},${ya} ${x1 + sx * g},${cy} ${x1 + sx * 2 * g},${cy} L${x2 - sx * 2 * g},${cy} C${x2 - sx * g},${cy} ${x2 - sx * g},${yb} ${x2},${yb}`;
+        }
+      }
+      const isStated = !A.nul && !B.nul && stated.has(p.a + "|" + p.b);
+      p.path = el("path", { class: "trk" + (isStated ? "" : " unstated"), d, "marker-end": "url(#ah)" }, gT);
+      p.len = p.path.getTotalLength();
+      const hit = el("path", { class: "trkhit", d }, gT);
+      el("title", {}, hit).textContent = A.nul || B.nul ? "One end is not a unit, so the sysdef has no connection to show." : isStated ? "Click: the sentences in the sysdef that connect these two units" : "The sysdef states no connection between these two units; this hop is the LLM's reading of one step. Click to check.";
+      const open = () => { if (!A.nul && !B.nul) SG.showLink(p.a, p.b); };
+      hit.addEventListener("click", open);
+      // badge with the hop numbers, at the first spot along the track that is clear of boxes and other badges
+      const txt = p.hops.slice(0, 4).map((i) => i + 1).join(" · ") + (p.hops.length > 4 ? ` +${p.hops.length - 4}` : ""), bw = txt.length * 6 + 12;
+      let m = null; const hitBox = (q, r) => Math.abs(q.x - r.x) < (bw + r.w) / 2 + 3 && Math.abs(q.y - r.y) < (17 + r.h) / 2 + 3;
+      for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.12, 0.88]) { const q = p.path.getPointAtLength(p.len * t); if (!placed.some((r) => hitBox(q, r)) && !Object.values(at).some((r) => hitBox(q, r))) { m = q; break; } }
+      m ||= p.path.getPointAtLength(p.len * 0.5); placed.push({ x: m.x, y: m.y, w: bw, h: 17 });
+      p.badge = el("g", { class: "badge", transform: `translate(${m.x},${m.y})` }, gB);
+      el("rect", { x: -bw / 2, y: -8.5, width: bw, height: 17, rx: 8.5 }, p.badge); el("text", { y: 3.8 }, p.badge).textContent = txt;
+      el("title", {}, p.badge).textContent = "Hops " + p.hops.map((i) => i + 1).join(", ") + ": " + (at[p.a].nul ? nullInfo[p.a].label : SG.name(p.a)) + " → " + (at[p.b].nul ? nullInfo[p.b].label : SG.name(p.b));
+      p.badge.addEventListener("click", () => jump(p.hops[0] + 1));
+    }
+    const defs = el("defs", {}, svg); const mk = el("marker", { id: "ah", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 5.5, markerHeight: 5.5, orient: "auto-start-reverse" }, defs); el("path", { d: "M0,1 L10,5 L0,9 z", fill: "context-stroke" }, mk);
+
+    // boxes
+    const inTrace = new Set(); for (const h of T.hops) { if (h.from) inTrace.add(h.from.key); inTrace.add(h.to.key); }
+    const nodes = {};
+    for (const k of [...TOP, ...nullKeys]) {
+      const a = at[k], nul = !!a.nul;
+      const g = el("g", { class: "node" + (nul ? " nul in" : (SG.isExternal(k) ? " ext" : "") + (inTrace.has(k) ? " in" : "")), transform: `translate(${a.x},${a.y})` }, gN);
+      if (!nul) g.setAttribute("style", `--c:${SD.color(k)};--t:${SG.tint(k, 0.22)}`);
+      const rx = !nul && SG.isActor(k) ? a.h / 2 : 6;
+      el("rect", { x: -a.w / 2, y: -a.h / 2, width: a.w, height: a.h, rx, style: "fill:#fff;stroke:none" }, g);   // keeps tracks behind a tinted box hidden
+      el("rect", { x: -a.w / 2, y: -a.h / 2, width: a.w, height: a.h, rx }, g);
+      const ins = inside[k] || [];
+      const t = el("text", { class: "nm", y: ins.length ? -3 : 4.5 }, g);
+      if (nul) { const e = nullInfo[k]; const full = e.whole ? SD.short(e.whole) : e.label; t.textContent = full.length > 33 ? full.slice(0, 32) + "…" : full; el("title", {}, g).textContent = e.whole ? `${e.whole} is named in the sysdef, but it is not a unit or actor on this map (the FSL layer does not declare it)` : `“${e.label}”: the LLM found this party in the prose; the sysdef has no unit or actor for it`; }
+      else { t.textContent = SG.name(k); el("title", {}, t).textContent = SG.summary(k); t.addEventListener("click", () => SD.panel.open(k)); }
+      // one dot per hop that stays inside this box
+      const dots = []; const show = Math.min(ins.length, 9), more = ins.length - show, dw = show * 10 + (more ? 20 : 0);
+      for (let i = 0; i < show; i++) { const c = el("circle", { class: "dotc", cx: -dw / 2 + 5 + i * 10, cy: 11, r: 3.4 }, g); el("title", {}, c).textContent = `Hop ${ins[i] + 1} stays inside ${nul ? "this party" : SG.name(k)}`; c.style.cursor = "pointer"; c.addEventListener("click", () => jump(ins[i] + 1)); dots.push(c); }
+      if (more) el("text", { class: "more", x: -dw / 2 + show * 10 + 2, y: 14.5 }, g).textContent = "+" + more;
+      nodes[k] = { g, dots, ins };
+    }
+    const active = el("path", { class: "active", d: "" }, gA), pulse = el("rect", { class: "pulse", rx: 8 }, svg);
+    const marker = el("g", { id: "marker" }, svg); el("circle", { r: 11 }, marker); el("text", { y: 4 }, marker);
+    G = { at, nodes, pairs: [...pairs.values()], active, pulse, marker };
+  }
+  // The "up from the lane" twin of a lane track: same shape mirrored into the gap on the other side.
+  function reversePath(ex, uy, gx, ty, lx) { return `M${lx},${ty} C${lx},${ty - 30} ${gx},${ty - 14} ${gx},${ty - 46} L${gx},${uy + 20} Q${gx},${uy} ${ex},${uy}`; }
+
+  // ---------- what the picture looks like at a position ----------
+  // pos counts hops: 3 = three hops done; 3.4 = the fourth is under way.
+  const ease = (x) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+  function paint() {
+    if (!N) return;
+    let cur = Math.min(Math.floor(pos), N - 1), f = pos >= N ? 1 : pos - cur;
+    if (f === 0 && pos > 0) { cur--; f = 1; }
+    const h = T.hops[cur], p = f >= 1 ? 1 : ease(Math.min(1, f / TRAVEL)), doneUpTo = f >= 1 ? cur : cur - 1;
+    const lit = new Set(), doneHop = (i) => i <= doneUpTo;
+    T.hops.forEach((x, i) => { if (doneHop(i)) { if (x.from) lit.add(x.from.key); lit.add(x.to.key); } });
+    lit.add((h.from || h.to).key); if (p >= 1) lit.add(h.to.key);
+    const nowKey = h.kind === "move" && p < 1 && f > 0 ? null : (pos === 0 ? (h.from || h.to).key : h.to.key);
+    for (const k in G.nodes) {
+      const n = G.nodes[k]; n.g.classList.toggle("lit", lit.has(k)); n.g.classList.toggle("now", k === nowKey);
+      n.dots.forEach((c, j) => { const i = n.ins[j]; c.classList.toggle("done", doneHop(i)); c.classList.toggle("cur", i === cur && !doneHop(i) && pos > 0 || (i === cur && doneHop(i))); });
+    }
+    for (const pr of G.pairs) { const on = pr.hops.some(doneHop) || (h.pair === pr && f > 0); pr.path.classList.toggle("lit", on); pr.badge.classList.toggle("lit", on); }
+    // the marker, and the part of the track it has covered
+    if (h.kind === "move" && f > 0 && p < 1) {
+      const pt = h.pair.path.getPointAtLength(h.pair.len * p);
+      G.marker.style.display = ""; G.marker.setAttribute("transform", `translate(${pt.x},${pt.y})`); G.marker.querySelector("text").textContent = cur + 1;
+      G.active.setAttribute("d", h.pair.path.getAttribute("d")); G.active.setAttribute("stroke-dasharray", `${h.pair.len * p} ${h.pair.len}`); G.active.style.display = "";
+    } else { G.marker.style.display = "none"; G.active.style.display = "none"; }
+    // a hop that stays inside one box: a ring breathes around it
+    if (h.kind === "inside" && f > 0 && f < 1) {
+      const a = G.at[h.to.key], g = 4 + 9 * Math.sin(Math.min(1, f / TRAVEL) * Math.PI);
+      G.pulse.style.display = ""; G.pulse.setAttribute("x", a.x - a.w / 2 - g); G.pulse.setAttribute("y", a.y - a.h / 2 - g); G.pulse.setAttribute("width", a.w + 2 * g); G.pulse.setAttribute("height", a.h + 2 * g); G.pulse.setAttribute("opacity", 1 - 0.6 * Math.min(1, f / TRAVEL));
+    } else G.pulse.style.display = "none";
+    $("scrub").value = Math.round(pos >= N ? N : f >= 1 ? cur + 1 : cur + (f > 0 ? 1 : 0));
+    $("cnt").textContent = `${pos === 0 ? 0 : cur + 1} / ${N}`;
+    $("play").textContent = playing ? "❚❚ Pause" : pos >= N ? "↺ Replay" : "▶ Play";
+    const state = cur + ":" + doneUpTo + ":" + (pos === 0);
+    if (state !== shownHop) { shownHop = state; caption(cur, pos === 0); markLog(cur, doneUpTo, pos === 0); }
+  }
+
+  // ---------- words: caption under the map, and the full list on the right ----------
+  const partyHtml = (e) => !e ? "" : e.key.startsWith("null:")
+    ? `<span class="party">${esc(e.label)} <span class="nu" title="The LLM found this party in the prose; the sysdef has no unit or actor for it.">${e.whole ? "not a unit or actor in the FSL" : "not a unit in the sysdef"}</span></span>`
+    : `<span class="party"><span class="sdot" style="--sub:${SD.color(e.key)}"></span>${esc(e.label)}</span>${e.label === SD.short(e.entity) ? "" : " " + SD.refChip(e.entity, SD.short(e.entity))}`;
+  const notes = (h) => { const out = []; if (h.from && h.from.stated === false) out.push("sender"); if (h.to.stated === false) out.push("receiver"); return out.length ? `the step does not name the ${out.join(" or the ")}: who it is is the LLM's reading` : ""; };
+  function caption(i, before) {
+    const h = T.hops[i];
+    const where = !h.from ? `starts at ${partyHtml(h.to)}` : `${partyHtml(h.from)} <span class="arrow">→</span> ${partyHtml(h.to)}`;
+    const n = notes(h), w = h.when ? `${esc(h.when.type)}: ${esc(h.when.label)}` : "";
+    $("cap").innerHTML = `<div class="l1"><span class="n">${before ? "next: " : ""}hop ${i + 1} of ${N}</span><span class="lab" title="The LLM's name for this hop">${esc(h.label)}</span>${SD.label("llm")}</div><div class="l1 l2">${where}</div>
+      <div class="q">“${SD.inline(h.cite.quote)}” ${SD.cite(h.cite)}</div>${n || w ? `<div class="note">${[w && "only when · " + w, n].filter(Boolean).join(" · ")}</div>` : ""}`;
+  }
+  const short = (e) => !e ? "" : `<span class="sdot" style="--sub:${e.key.startsWith("null:") ? "var(--warn)" : SD.color(e.key)}"></span> ${esc(e.label)}`;
+  function drawLog() {
+    const s = stats(T);
+    $("lh").innerHTML = `<b>${N} hops</b> · click one to jump to it<div style="margin-top:4px">${SD.provenance(T === ROUTE ? cont : seq)}</div>`;
+    $("items").innerHTML = T.hops.map((h, i) => {
+      const same = h.from && h.from.key === h.to.key && !h.to.key.startsWith("null:");
+      const ends = !h.from ? `starts at ${short(h.to)}` : h.from.label === h.to.label ? `${short(h.to)} <span class="in">· to itself</span>` : `${short(h.from)} <span class="arrow">→</span> ${short(h.to)}${same ? ` <span class="in">· both inside ${esc(SG.name(h.to.key))}</span>` : ""}`;
+      const n = notes(h);
+      const join = T !== ROUTE || !h.from ? "" : h.join ? `<div class="qq">hand-off: “${SD.inline(h.join.from.quote)}” ${SD.cite(h.join.from)}</div>` : `<div class="x q0">no hand-off sentence extracted from the previous stage; the order is the LLM's</div>`;
+      const go = h.behavior && byB[h.behavior]?.messages.length ? `<a class="go" data-go="${esc(h.behavior)}">play this behavior's own ${byB[h.behavior].messages.length} hops ▸</a>` : "";
+      return `<div class="hop" data-i="${i}"><div class="num">${i + 1}</div><div><div class="ends">${ends}</div><div class="lab">${esc(h.label)}</div><div class="qq">“${SD.inline(h.cite.quote)}” ${SD.cite(h.cite)}</div>${join}${h.when ? `<div class="x">only when · ${esc(h.when.type)}: ${esc(h.when.label)}</div>` : ""}${n ? `<div class="x">${n}</div>` : ""}${go}</div></div>`;
+    }).join("");
+    $("mhead").innerHTML = `<span class="what">${T === ROUTE ? "Main route of a request" : ""}</span>${T === ROUTE ? "" : SD.refChip(T.behavior)}<span>${s.n} hops · ${s.units} of ${TOP.length} units and actors visited · ${s.inside} stay inside one unit${s.nul ? ` · <span style="color:var(--warn)">${s.nul} part${s.nul === 1 ? "y" : "ies"} not a unit</span>` : ""}</span>`;
+  }
+  function markLog(cur, doneUpTo, before) {
+    let curEl = null;
+    for (const d of $("items").children) { const i = +d.dataset.i; d.classList.toggle("done", i <= doneUpTo); const c = i === cur && !before; d.classList.toggle("cur", c); if (c) curEl = d; }
+    if (curEl) { const box = $("items"), r = curEl.getBoundingClientRect(), b = box.getBoundingClientRect(); if (r.top < b.top + 4 || r.bottom > b.bottom - 4) box.scrollTop += r.top - b.top - 60; } else $("items").scrollTop = 0;
+  }
+  $("items").addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref")) return;
+    const go = ev.target.closest("[data-go]"); if (go) { choose(go.dataset.go); return; }
+    const h = ev.target.closest(".hop"); if (h) jump(+h.dataset.i + 1);
+  });
+
+  $("legend").innerHTML =
+    `<span title="Order: repeatedly take the unit whose references among those not yet placed point outward the most. Cut into columns of four. Actors and external systems go last.">${SD.label("computed")} left = refers to others, right = is referred to (${fwd} of ${tot} references point rightward)</span>` +
+    `<span><svg width="30" height="12"><rect x="1" y="1" width="28" height="10" rx="3" fill="#f6f4ee" stroke="#d9d5cb"/></svg>not in this trace</span>` +
+    `<span><svg width="30" height="12"><rect x="1" y="1" width="28" height="10" rx="3" fill="#fff" stroke="#2f5bd7" stroke-width="1.4"/></svg>on the way</span>` +
+    `<span><svg width="30" height="12"><rect x="1" y="1" width="28" height="10" rx="3" fill="rgba(47,91,215,.22)" stroke="#2f5bd7" stroke-width="2"/></svg>visited</span>` +
+    `<span><svg width="26" height="12"><circle cx="6" cy="6" r="3.4" fill="#2f5bd7"/><circle cx="16" cy="6" r="3.4" fill="#fff" stroke="#2f5bd7" stroke-width="1.2"/></svg>a hop inside the unit</span>` +
+    `<span><svg width="30" height="12"><path d="M1,6H29" stroke="#3a3a3e" stroke-width="2.4"/></svg>a connection the sysdef states</span>` +
+    `<span><svg width="30" height="12"><path d="M2,6H29" stroke="#3a3a3e" stroke-width="2.4" stroke-dasharray="2 5" stroke-linecap="round"/></svg>one it does not</span>`;
+
+  // ---------- transport ----------
+  function tick(ts) {
+    if (!playing) return;
+    const dt = Math.min(100, ts - (lastTs || ts)); lastTs = ts;
+    pos += (dt / HOP_MS) * speed;
+    const lim = stopAt ?? N; if (pos >= lim) { pos = lim; playing = false; stopAt = null; syncUrl(); }
+    paint(); if (playing) requestAnimationFrame(tick);
+  }
+  const play = (until = null) => { if (!N) return; if (pos >= N) pos = 0; stopAt = until; if (!playing) { playing = true; lastTs = 0; requestAnimationFrame(tick); } paint(); };
+  const pause = () => { playing = false; stopAt = null; paint(); syncUrl(); };
+  const jump = (p) => { playing = false; stopAt = null; pos = Math.max(0, Math.min(N, p)); paint(); syncUrl(); };
+  const syncUrl = () => { const u = new URLSearchParams(); if (T !== ROUTE) u.set("b", T.id); if (pos > 0) u.set("t", String(Math.round(pos * 100) / 100)); history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : "")); };
+  function choose(id, start = true) {
+    T = traces[id] || ROUTE; N = T.hops.length; pos = 0; playing = false; stopAt = null; shownHop = -2;
+    $("scrub").max = N; build(); drawLog(); drawPicker(); paint(); syncUrl();
+    document.title = "M19 · " + T.title;
+    if (start) setTimeout(() => { if (pos === 0 && !playing) play(); }, 700);
+  }
+  $("play").onclick = () => (playing ? pause() : play());
+  $("next").onclick = () => { if (pos < N) { const to = Math.floor(pos) + 1; pos = Math.floor(pos) + (pos % 1 || 0); play(to); } };
+  $("prev").onclick = () => jump(Math.ceil(pos) - 1);
+  $("scrub").oninput = (e) => jump(+e.target.value);
+  for (const b of document.querySelectorAll(".spd")) b.onclick = () => { speed = +b.dataset.s; document.querySelectorAll(".spd").forEach((x) => x.classList.toggle("on", x === b)); };
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.tagName === "INPUT" && ev.target.type !== "range") return;
+    if (ev.key === " ") { ev.preventDefault(); $("play").click(); } else if (ev.key === "ArrowRight") { ev.preventDefault(); $("next").click(); } else if (ev.key === "ArrowLeft") { ev.preventDefault(); $("prev").click(); }
+  });
+  let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(() => { build(); shownHop = -2; paint(); }, 120); });
+
+  // ?b=<behavior> picks the trace, ?t=<hops> opens it paused at that point (t may be fractional: mid-hop).
+  const t0 = qs.get("t");
+  choose(T.id, t0 == null);
+  if (t0 != null) { pos = Math.max(0, Math.min(N, +t0 || 0)); paint(); }
+  document.querySelector(".pick .cur")?.scrollIntoView({ block: "center" });
+})();
+</script>
+</body>
+</html>

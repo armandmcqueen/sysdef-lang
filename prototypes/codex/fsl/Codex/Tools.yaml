@@ -1,0 +1,206 @@
+component: Codex.Tools
+description: >
+  The tool framework and the built-in tools. Every model step gets a freshly
+  assembled tool set: a registry of runnable tools plus the list of tool
+  declarations sent to the model in the Responses API `tools` field. A tool
+  call the model emits is routed back to the registered runtime, run (through
+  approval and sandboxing when it touches the machine), and its output is
+  recorded in history as a `function_call_output` or `custom_tool_call_output`.
+
+  Code lives in `codex-rs/core/src/tools/` (registry, router, orchestrator,
+  parallel runtime, handlers) and the shared crate `codex-tools` (`ToolSpec`,
+  `ToolExecutor`, `ToolExposure`, schema adaptation). Tools come from five
+  sources that all register into one registry: built-in handlers (this unit),
+  MCP servers ([Codex.Extensibility.Mcp]), extension contributors such as
+  image generation and standalone web search ([Codex.Core.ExtensionHost]),
+  client-supplied "dynamic tools" declared by an app-server client
+  ([Codex.AppServer]) and executed by that client, and the sub-agent tools of
+  [Codex.Core.MultiAgent].
+
+  Abstraction level chosen: tool names, schemas-in-outline, exposure rules,
+  defaults and limits, and the dispatch/approval/sandbox sequence; not every
+  handler, feature flag or telemetry tag. The policy decisions themselves
+  (what needs approval, what the sandbox allows) belong to [Codex.Safety].
+
+must:
+  tools-follow-the-step: >
+    The tool set is rebuilt for every step from the current config, model,
+    environments, MCP state and policy, and a call is always dispatched against
+    the router of the step that advertised it, even if the call runs later.
+  every-call-gets-an-output: >
+    Every tool call the model emits gets exactly one output item, including
+    unknown tools, malformed arguments, rejections, sandbox denials and
+    aborts, so the next request is always well-formed. Errors the model can act
+    on are returned to it as tool output rather than failing the turn.
+  bounded-output: >
+    Tool output entering history is bounded by the model's truncation policy;
+    see [Codex.Tools.truncate-output].
+
+must_not:
+  external-tool-shadows-builtin: >
+    An MCP, dynamic or extension tool must not replace a built-in. Names
+    `exec_command` and `shell_command` are reserved, and a duplicate name is
+    skipped (and recorded as a collision) rather than overriding the first
+    registration.
+
+data:
+  tool-spec:
+    description: >
+      One model-visible declaration, serialized as a Responses API tool.
+      Implemented as `codex_tools::ToolSpec`.
+    type: >
+      function (JSON-schema parameters, optional output schema) | namespace (a
+      named group of functions, used for MCP servers and built-in groups such
+      as `permissions` or `image_gen`) | custom (freeform input constrained by a
+      Lark grammar, used by apply_patch and code mode) | tool_search (client-
+      executed search over deferred tools) | web_search (hosted by the provider)
+  tool-name: >
+    Optional namespace plus name. Namespaced tools are flattened to
+    `namespace + name` only at legacy boundaries (hooks, telemetry).
+  tool-exposure:
+    description: >
+      Where a registered tool is visible. Direct and deferred are mutually
+      exclusive. Deferred tools must carry search metadata.
+    type: >
+      Direct (initial list, and nested in code mode) | DirectModelOnly |
+      Deferred (found via tool_search, and nested in code mode) |
+      DeferredModelOnly | CodeModeOnly | Hidden (dispatchable, never shown)
+  tool-call:
+    description: >
+      A call parsed from a model output item by [Codex.Tools.Router].
+    fields:
+      tool_name: tool-name
+      call_id: The model's call id; reserved per turn so it cannot run twice.
+      payload: Function (raw JSON argument string) | ToolSearch (query, limit) | Custom (raw text input)
+      source: Direct | CodeMode (nested call from a running script cell)
+
+config:
+  tool-output-token-limit:
+    description: >
+      `tool_output_token_limit`. Overrides the model's truncation budget for
+      tool output (converted to bytes for byte-mode models).
+    type: integer, tokens
+    default: unset; the model catalog's `truncation_policy` applies (10000 bytes for unknown models)
+  web-search:
+    description: >
+      `web_search`, the hosted search mode. the `tools.web_search` table adds filters,
+      user location and context size.
+    type: disabled | cached | indexed | live
+    default: cached
+  update-plan:
+    description: Whether the update_plan tool is offered (`tools.update_plan` table).
+    default: enabled
+  request-user-input:
+    description: Whether request_user_input is offered (`tools.experimental_request_user_input` table).
+    default: enabled
+
+behavior:
+  assemble-tools: |
+    Runs once per step (`spec_plan::build_tool_router`).
+    1. Start from the session's tool policy, intersected with any extension
+       restriction. A policy can require a managed sandbox; if any selected
+       environment is not managed, no core tools that touch the machine are
+       added at all.
+    2. Add core tools gated by features and the model catalog entry
+       ([Codex.Models.Catalog]): exec_command and write_stdin (or one-shot
+       exec_command when unified exec is disabled, see [Codex.Tools.Shell]),
+       MCP resource tools when servers exist, update_plan, request_user_input,
+       request_permissions, view_image, apply_patch when the model declares an
+       `apply_patch_tool_type`, and the multi-agent tools.
+    3. Add MCP tools, then extension tools, then dynamic tools. Each gets an
+       exposure from the server's `omit_tools_from` lists and whether the
+       model supports tool search: with search, MCP tools default to Deferred.
+    4. Pick the hosted tools: web_search from the configured mode, unless the
+       provider lacks hosted search, the model uses the "Responses Lite" wire
+       shape, or standalone search (extension tool `web.run`) replaces it.
+    5. If any deferred tool exists and the model supports search, add the
+       tool_search tool. In code mode, register the exec and wait tools
+       ([Codex.Tools.CodeMode]); a third-party tool that collides with them
+       is removed.
+    6. Build the model-visible list: every Direct tool, hosted tools, with MCP
+       functions merged into one namespace per server. Optionally fail the
+       turn on any name or namespace collision
+       (`features.tool_registry.error_on_tool_collisions`).
+  truncate-output: |
+    1. Tools that produce large text (exec, MCP, resource reads) truncate in
+       the middle, keeping head and tail, with a marker like
+       `…N tokens truncated…` or `…N chars truncated…`.
+    2. When an output item is recorded into history it is stamped with the
+       step's truncation policy, so replay applies the same budget.
+    3. Exec output additionally reserves room for its metadata header so the
+       history pass never truncates an already-truncated body twice.
+
+components:
+  Router:
+  Orchestrator:
+  Shell:
+  ApplyPatch:
+  CodeMode:
+  ToolSearch:
+    description: >
+      `tool_search`, a client-executed tool (Responses `tool_search` item with
+      `execution: "client"`). BM25 ranking over the name, description and
+      schema text of deferred tools; `limit` defaults to 8. Matching tools are
+      returned as full declarations the model can then call directly.
+  UpdatePlan:
+    description: >
+      `update_plan` takes an optional `explanation` and a `plan` list of
+      `{step, status}` with status pending | in_progress | completed, at most
+      one in_progress. It changes nothing on disk; it exists so clients can
+      render a checklist (a plan event / turn item), and returns "Plan updated".
+  RequestUserInput:
+    description: >
+      `request_user_input` asks the user one to a few multiple-choice
+      questions (`questions` of `{id, header, question, options of {label,
+      description}}`) and blocks until the client answers. Root thread only,
+      and only in collaboration modes that allow it (Plan mode by default).
+      An async variant in the `message_user` namespace exists for some models.
+  ViewImage:
+    description: >
+      `view_image` reads an image file from the selected environment's
+      filesystem and injects it into the conversation as an input image, with
+      an optional `detail` of original when the model supports it.
+  WebSearch:
+    description: >
+      A hosted tool: the provider runs the search and returns
+      `web_search_call` items with an action (search, open_page,
+      find_in_page) that Codex only displays. Mode maps to
+      `external_web_access` (false for cached, true for live and indexed) and
+      `indexed_web_access` (true for indexed). A client-side alternative,
+      `web.run`, is an extension tool calling the ChatGPT backend's search.
+  ImageGeneration:
+    description: >
+      `image_gen.imagegen`, contributed by the image-generation extension. Only
+      registered when the feature is on, the account is not on the Free plan,
+      the provider supports it, the model accepts image input and auth goes
+      through the Codex backend. Results are saved under `generated_images/`.
+  UtilityTools:
+    description: >
+      Smaller built-ins gated by features or model support: MCP resource
+      listing and reading (`list_mcp_resources`, `list_mcp_resource_templates`,
+      `read_mcp_resource`), `request_permissions` (ask for extra filesystem or
+      network permission for later commands, see [Codex.Safety.Permissions]),
+      current time and sleep, context-window tools, environment info and
+      `wait_for_environment`, and plugin-install suggestions
+      ([Codex.Extensibility.Plugins]).
+  FileSearch:
+    description: >
+      Not a model tool. Crate `codex-file-search` is the fuzzy path finder
+      behind `@` mentions in [Codex.Tui] and the app-server
+      `fuzzyFileSearch` method: an `ignore` walker (honors .gitignore) feeds
+      the `nucleo` matcher; defaults are 20 results and 2 threads.
+  UserShellCommand:
+    description: >
+      Not a model tool. A command the user runs directly (`!cmd` in the TUI)
+      executes outside the sandbox and without approval, since the user typed
+      it, and its output is recorded in history as a `<user_shell_command>`
+      fragment so the model sees it.
+
+connects_to:
+  Codex.Core.Turn: >
+    Receives the per-step router; the turn sends `model_visible_specs` with
+    every request and hands each tool-call output item to the router.
+  Codex.Models.Catalog: >
+    Reads the per-model tool facts: `shell_type`, `apply_patch_tool_type`,
+    `tool_mode`, `supports_search_tool`, `truncation_policy`.
+  Codex.Config.Features: Reads feature flags that gate individual tools.

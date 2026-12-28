@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P8 · The nouns</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: 440px minmax(0, 1fr); height: calc(100vh - 43px); }
+  nav.idx { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  .idx .ctl { padding: 12px 12px 8px; border-bottom: 1px solid var(--line); }
+  .idx .ctl .row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; align-items: center; }
+  .idx .ctl .cap { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 2px; }
+  .idx .ctl .row.off .pill { opacity: 0.4; pointer-events: none; }
+  .idx .count { font-size: 12px; color: var(--faint); margin-top: 6px; }
+  .idx .count a { cursor: pointer; }
+  #list { overflow: auto; flex: 1; padding: 4px 6px 40px; }
+  .grp { font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); padding: 12px 6px 4px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .grp .n { color: var(--faint); font-weight: 500; }
+  .grp .why { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); flex-basis: 100%; }
+  .grp a.ref { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .unitline { font-family: var(--serif); font-size: 13.5px; line-height: 1.4; color: #444; padding: 0 6px 6px; border-bottom: 1px solid var(--line-soft); }
+  .nrow { padding: 6px 8px; border-radius: 6px; cursor: pointer; border-bottom: 1px solid var(--line-soft); }
+  .nrow:hover { background: var(--line-soft); }
+  .nrow.cur { background: var(--accent-soft); }
+  .nrow .top { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+  .nrow .nm { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+  .unit { font-family: var(--mono); font-size: 11px; color: #555; background: #f4f2ec; border-left: 3px solid var(--sub, #999); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+  .nrow .marks { margin-left: auto; display: flex; gap: 3px; align-items: baseline; }
+  .mk { font-size: 9.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+  .mk.hit { background: var(--computed-soft); color: var(--computed); border-color: transparent; font-weight: 600; }
+  .mk.cnt { border: 0; color: var(--computed); font-size: 10.5px; }
+  .nrow .s { font-family: var(--serif); font-size: 13.5px; line-height: 1.4; color: #444; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .nrow .s.mono { font-family: var(--mono); font-size: 11.5px; color: #555; }
+  main { overflow: auto; }
+  main .inner { max-width: 880px; margin: 0 auto; padding: 24px 34px 120px; }
+  .noun h1 { font-size: 26px; font-family: var(--mono); letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .noun .meta { font-size: 12px; color: var(--faint); margin: 5px 0 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .noun .meta .file { font-family: var(--mono); }
+  .noun section { margin-top: 26px; }
+  .noun section > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 5px; margin-bottom: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .noun section > h2 .n { color: var(--faint); font-weight: 500; }
+  .noun h3 { font-size: 12.5px; color: var(--muted); margin: 14px 0 5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .noun h3 .x { font-weight: 400; color: var(--faint); }
+  .noun table.fields td.fn { white-space: normal; overflow-wrap: anywhere; width: auto; min-width: 110px; max-width: 260px; }
+  .note { font-size: 13px; color: var(--muted); }
+  .states { display: flex; flex-wrap: wrap; gap: 5px; }
+  .states .st { font-family: var(--mono); font-size: 12.5px; background: #f1efe9; border: 1px solid var(--line); border-radius: 11px; padding: 1px 10px; }
+  .diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px; overflow-x: auto; margin-bottom: 10px; }
+  .diagram svg { display: block; }
+  .diagram .node rect { fill: #f1efe9; stroke: #b9b4a6; }
+  .diagram .node text { font-family: var(--mono); font-size: 12.5px; fill: var(--ink); }
+  .diagram .edge { fill: none; stroke: #7a3fc4; stroke-width: 1.4; }
+  .diagram .elabel { font-family: var(--sans); font-size: 11.5px; fill: #444; }
+  .diagram .enum { font-family: var(--sans); font-size: 10.5px; font-weight: 700; fill: #fff; }
+  .tr { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .tr .num { width: 18px; height: 18px; border-radius: 9px; background: var(--llm); color: #fff; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 3px; }
+  .tr .line { font-size: 14px; }
+  .tr .line code { font-size: 12.5px; }
+  .srcref { display: grid; grid-template-columns: max-content 1fr; gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+  .srcref .s { font-family: var(--serif); font-size: 14.5px; color: #333; }
+  .srcref .also { font-family: var(--sans); font-size: 11px; color: var(--llm); white-space: nowrap; }
+  .op { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 1px 7px; border-radius: 3px; background: var(--llm-soft); color: var(--llm); }
+  .rel { display: flex; gap: 6px 10px; flex-wrap: wrap; align-items: baseline; margin: 6px 0; }
+  .rel .cap { font-size: 12.5px; color: var(--muted); min-width: 190px; }
+  .rel .w { font-size: 12px; color: var(--faint); }
+  .rel .pw { white-space: nowrap; }
+  .rel .w mark, .srcref mark, .quote mark, .nrow mark, .unitline mark { background: #fff1a8; border-radius: 2px; padding: 1px 0; }
+  .pair { display: grid; grid-template-columns: max-content 18px 1fr; gap: 6px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
+  .pair > a.ref { justify-self: start; }
+  .pair .arrow { color: var(--faint); }
+  .pair .s { grid-column: 1 / -1; font-family: var(--serif); font-size: 13.5px; color: #555; }
+  details.more { margin: 4px 0; }
+  details.more summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="idx">
+    <div class="ctl">
+      <input class="search" id="q" placeholder="Find a noun: name, unit or text…  ( / )">
+      <div class="row" id="sortrow"><span class="cap">Sort</span><span class="pill" data-sort="mentions">most mentioned</span><span class="pill" data-sort="az">A–Z</span><span class="pill" data-sort="sub">by subsystem</span></div>
+      <div class="row"><span class="cap">Only</span><span class="pill" data-f="oneof"></span><span class="pill" data-f="fields"></span><span class="pill" data-f="transitions"></span></div>
+      <div class="count" id="count"></div>
+    </div>
+    <div id="list"></div>
+  </nav>
+  <main id="main"><div class="inner" id="content"></div></main>
+</div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P8 · The nouns", "You understand a system when you know its things: thread, turn, item, rollout. Learn the vocabulary before any behavior.", ["source", "computed", "llm"]);
+  const derived = await SD.derived("nouns");
+  const D = {}; for (const it of derived?.items || []) D[it.data] = it;
+  const esc = SD.esc, reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  const flat = (s) => String(s || "").replace(/\s+/g, " ").trim();
+
+  // ---- marking a span inside the sysdef's own sentence -----------------------
+  // Everything below shows the sysdef's words unchanged: it only picks the
+  // sentence that contains a span and marks the span.
+  const sentenceBounds = (T, s, e) => {
+    let st = 0, m; const rb = /[.!?]["')]?\s+(?=\S)/g, before = T.slice(0, s);
+    while ((m = rb.exec(before))) st = m.index + m[0].length;
+    const re = /[.!?]["')]?(?=\s|$)/g; re.lastIndex = Math.max(s, e - 1); m = re.exec(T);
+    let en = m ? m.index + m[0].length : T.length, pre = "", post = "";
+    if (en - st > 420) {
+      if (s - st > 170) { st = T.indexOf(" ", s - 170) + 1; pre = "… "; }
+      if (en - e > 170) { en = T.lastIndexOf(" ", e + 170); post = " …"; }
+    }
+    return { st, en, pre, post };
+  };
+  const markSpan = (T, s, e) => {
+    const { st, en, pre, post } = sentenceBounds(T, s, e), seg = T.slice(st, en);
+    s -= st; e -= st;
+    if (e - s >= seg.length - 12) return pre + SD.inline(seg) + post;   // the span is the whole sentence: nothing to single out
+    // never split a `code` span or a [Reference]: widen the mark to cover it
+    for (const m of seg.matchAll(/\[[A-Za-z][\w.-]*\]|`[^`\n]+`/g)) { const a = m.index, b = a + m[0].length; if (s > a && s < b) s = a; if (e > a && e < b) e = b; }
+    const html = SD.inline(seg.slice(0, s) + "\u0001" + seg.slice(s, e) + "\u0002" + seg.slice(e));
+    return pre + html.replace("\u0001", "<mark>").replace("\u0002", "</mark>") + post;
+  };
+  // A citation's quote shown inside its whole sentence (or step), so a fragment is readable.
+  const stepText = (rec, step) => { for (const s of rec.steps || []) { if (s.n === String(step)) return s.text; for (const x of s.sub || []) if (s.n + x.n === String(step)) return x.text; } return null; };
+  const inContext = (c) => {
+    const Q = flat(c.quote), cands = [];
+    for (const rec of Object.values(SD.E[c.fqn]?.layers || {})) { if (c.step) { const t = stepText(rec, c.step); if (t) cands.unshift(t); } cands.push(rec.text); }
+    for (const t of cands) { const T = flat(t), i = T.indexOf(Q); if (i >= 0) return markSpan(T, i, i + Q.length); }
+    return SD.inline(c.quote);
+  };
+  const quoteHtml = (c) => `<div class="quote">“${inContext(c)}” ${SD.cite(c)}</div>`;
+
+  // ---- the nouns (computed from the model) ---------------------------------
+  const layerOf = (fqn) => (SD.E[fqn].layers.fsl ? "fsl" : "hl");
+  const entryOf = (fqn) => SD.rec(fqn).entry || {};
+  // "One of": the alternatives a top-level `type` lists, separated by "|".
+  const altsOf = (fqn) => { const t = entryOf(fqn).type; if (t === undefined || !String(t).includes("|")) return []; return String(t).split("|").map((s) => s.trim()).filter(Boolean); };
+  const nouns = Object.values(SD.E).filter((e) => Object.values(e.layers).some((r) => r.kind === "data")).map((e) => {
+    const en = entryOf(e.fqn), d = D[e.fqn];
+    return { fqn: e.fqn, name: e.name, owner: e.owner, hl: !e.layers.fsl, text: flat(SD.rec(e.fqn).text),
+      sentence: en.description ? SD.firstSentence(en.description) : "",
+      // no description: the entry's own type or field names stand in (source)
+      own: en.description ? "" : en.type !== undefined ? "type: " + flat(en.type) : en.fields ? "fields: " + Object.keys(en.fields).join(", ") : "",
+      oneof: altsOf(e.fqn).length > 0, hasFields: !!en.fields, hasTransitions: !!(d?.transitions?.length) };
+  });
+  const N = {}; for (const n of nouns) N[n.fqn] = n;
+
+  // "Named in N other entries": entries OUTSIDE the noun's own unit that name it
+  // as a [Reference], as a `code token` (hyphen / space / underscore / CamelCase
+  // forms all reduce to the same letters), or in plain words. Plain words count
+  // only for multi-word names, because one-word names (session, event, other)
+  // match ordinary English.
+  const tokIdx = {};
+  for (const t of SD.model.tokens) for (const seg of new Set(t.token.split(/[^A-Za-z0-9_-]+/).filter(Boolean).map(squash))) (tokIdx[seg] ||= []).push(t);
+  const allText = Object.values(SD.E).map((e) => ({ fqn: e.fqn, unit: SD.unitOf(e.fqn), T: flat(Object.values(e.layers).map((r) => r.text).join(" \n ")) }));
+  const wordsRx = (name, flags) => { const p = name.split("-"); return new RegExp("(?<![A-Za-z0-9_.\\[-])" + p.map(reEsc).join("[\\s_-]?") + "s?(?![A-Za-z0-9_-])", flags); };
+  for (const n of nouns) {
+    const outside = (src) => src !== n.fqn && SD.unitOf(src) !== n.owner;
+    n.refsOutside = (SD.back[n.fqn] || []).filter((r) => outside(r.src));
+    const seen = new Set();
+    n.tokenHits = (tokIdx[squash(n.name)] || []).filter((t) => outside(t.src) && !seen.has(t.src + t.sentence) && seen.add(t.src + t.sentence));
+    n.strict = new Set([...n.refsOutside.map((r) => r.src), ...n.tokenHits.map((t) => t.src)]);
+    n.wordHits = [];
+    if (n.name.includes("-")) { const rx = wordsRx(n.name, "i"); for (const t of allText) if (outside(t.fqn) && !n.strict.has(t.fqn)) { const m = rx.exec(t.T); if (m) n.wordHits.push({ src: t.fqn, T: t.T, s: m.index, e: m.index + m[0].length }); } }
+    n.mentions = n.strict.size + n.wordHits.length;
+  }
+  // References between data entries (both ends are data entries).
+  const d2d = []; const seenPair = new Set();
+  for (const r of SD.model.refs) if (N[r.src] && N[r.target] && r.src !== r.target && !seenPair.has(r.src + ">" + r.target)) { seenPair.add(r.src + ">" + r.target); d2d.push(r); }
+
+  // ---- index ---------------------------------------------------------------
+  const state = { sort: "mentions", f: new Set(), q: "", current: null };
+  const fLabels = { oneof: "one-of type", fields: "has fields", transitions: "has transitions" };
+  const fTest = { oneof: (n) => n.oneof, fields: (n) => n.hasFields, transitions: (n) => n.hasTransitions };
+  document.querySelectorAll("[data-f]").forEach((p) => { p.textContent = `${fLabels[p.dataset.f]} · ${nouns.filter(fTest[p.dataset.f]).length}`; });
+
+  // The query matches across hyphen / space / underscore / dot / CamelCase and a plural "s".
+  const queryRx = (q) => { const w = q.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s\-_./]+/).filter(Boolean).map((x) => reEsc(x.length > 3 ? x.replace(/s$/i, "") : x) + "s?"); return w.length ? new RegExp(w.join("(?:[-_./]|\\s+)?"), "i") : null; };
+  const unitTag = (fqn) => `<span class="unit" style="--sub:${SD.color(fqn)}">${esc(SD.short(fqn))}</span>`;
+  const byMentions = (a, b) => b.mentions - a.mentions || a.name.localeCompare(b.name) || a.fqn.localeCompare(b.fqn);
+  const az = (a, b) => a.name.localeCompare(b.name) || a.fqn.localeCompare(b.fqn);
+  const row = (n, hit, snippet) => {
+    const line = snippet ? `<div class="s">${snippet}</div>` : n.sentence ? `<div class="s">${SD.inline(n.sentence)}</div>` : n.own ? `<div class="s mono">${esc(n.own)}</div>` : '<div class="s"><span class="empty">No description, type or fields in the sysdef.</span></div>';
+    return `<div class="nrow ${n.fqn === state.current ? "cur" : ""}" data-n="${esc(n.fqn)}"><div class="top"><span class="nm">${esc(n.name)}</span>${unitTag(n.owner)}<span class="marks">${hit ? `<span class="mk hit">${hit} match</span>` : ""}${n.mentions ? `<span class="mk cnt" title="Entries outside its own unit that name it: as a [reference], as a code token, or (multi-word names only) in plain words">named in ${n.mentions}</span>` : ""}${n.hasFields ? '<span class="mk">fields</span>' : ""}${n.oneof ? '<span class="mk">one of</span>' : ""}${n.hasTransitions ? '<span class="mk">transitions</span>' : ""}</span></div>${line}</div>`;
+  };
+  const grp = (title, n, why) => `<div class="grp">${title}${n != null ? `<span class="n">${n}</span>` : ""}${why ? `<span class="why">${why}</span>` : ""}</div>`;
+  const unitFirst = (u) => SD.inline(SD.firstSentence(SD.describe(u, "hl") || SD.describe(u)) || "");
+
+  const drawList = () => {
+    const shown = nouns.filter((n) => [...state.f].every((k) => fTest[k](n)));
+    const rx = state.q ? queryRx(state.q) : null;
+    let h = "", total = shown.length;
+    if (rx) {
+      const qn = squash(state.q), rank = (n) => (squash(n.name) === qn ? 0 : squash(n.name).startsWith(qn) ? 1 : 2);
+      const byName = shown.filter((n) => rx.test(n.name)).sort((a, b) => rank(a) - rank(b) || byMentions(a, b));
+      const taken = new Set(byName.map((n) => n.fqn));
+      if (byName.length) h += grp("Name matches", byName.length) + byName.map((n) => row(n, "name")).join("");
+      // A concept that is a unit, not a data entry: show the unit's own words, then its data entries.
+      const units = Object.values(SD.E).filter((e) => e.kind === "unit" && rx.test(SD.short(e.fqn)));
+      const empty = [];
+      for (const u of units.sort((a, b) => a.fqn.length - b.fqn.length)) {
+        const owned = shown.filter((n) => n.owner === u.fqn && !taken.has(n.fqn)).sort(byMentions);
+        if (!owned.length) { if (!nouns.some((n) => n.owner === u.fqn)) empty.push(u); continue; }
+        owned.forEach((n) => taken.add(n.fqn));
+        h += grp(`Data entries of ${SD.refChip(u.fqn)}`, owned.length) + `<div class="unitline">${SD.label("source")} ${unitFirst(u.fqn)}</div>` + owned.map((n) => row(n, "unit")).join("");
+      }
+      const byText = shown.filter((n) => !taken.has(n.fqn)).map((n) => ({ n, m: rx.exec(n.text) })).filter((x) => x.m).sort((a, b) => byMentions(a.n, b.n));
+      if (byText.length) h += grp("Text matches", byText.length) + byText.map(({ n, m }) => row(n, "text", markSpan(n.text, m.index, m.index + m[0].length))).join("");
+      if (empty.length) h += grp("Units with this name that own no data entries", empty.length, "they are units, not nouns; the chip opens the unit's own text") + empty.slice(0, 12).map((u) => `<div class="unitline" style="padding-top:5px">${SD.refChip(u.fqn)} ${unitFirst(u.fqn)}</div>`).join("");
+      total = taken.size + byText.length;
+    } else {
+      const start = shown.filter((n) => n.hl);
+      if (start.length) h += grp("Start here", start.length, "the three nouns the HL itself defines") + start.map((n) => row(n)).join("");
+      const rest = shown.filter((n) => !n.hl);
+      if (state.sort === "sub") for (const sub of SD.subsystems()) {
+        const g = rest.filter((n) => SD.subsystem(n.fqn) === sub).sort(az);
+        if (g.length) h += grp(`<span class="dot" style="--sub:${SD.color("Codex." + sub)}"></span>${esc(sub)}`, g.length) + g.map((n) => row(n)).join("");
+      } else if (rest.length) h += (state.sort === "az" ? grp("All data entries, A–Z", rest.length) : grp("All data entries, most mentioned first", rest.length, `${SD.label("computed")} “named in N” = entries outside its own unit that name it as a [reference], as a code token, or in plain words (plain words only for multi-word names: a one-word name is also an ordinary word); ${rest.filter((n) => n.mentions).length} of ${rest.length} are named anywhere else`)) + rest.sort(state.sort === "az" ? az : byMentions).map((n) => row(n)).join("");
+    }
+    document.getElementById("list").innerHTML = h || '<div class="empty" style="padding:14px">No data entry or unit matches.</div>';
+    const noDesc = nouns.filter((n) => !n.sentence).length;
+    document.getElementById("count").innerHTML = `${total} of ${nouns.length} data entries${rx ? " · ranked: name, then owning unit, then text" : ""} · each line is the sysdef's own first sentence${noDesc ? ` (its type or field names for the ${noDesc} with no description)` : ""} ${SD.label("source")} · <a data-pairs>references between data entries · ${d2d.length}</a>`;
+    document.querySelectorAll("[data-sort]").forEach((p) => p.classList.toggle("on", p.dataset.sort === state.sort));
+    document.getElementById("sortrow").classList.toggle("off", !!rx);
+    document.querySelectorAll("[data-f]").forEach((p) => p.classList.toggle("on", state.f.has(p.dataset.f)));
+  };
+
+  // ---- state diagram -------------------------------------------------------
+  // Nodes are the state names the transitions use; an arrow per transition,
+  // numbered to match the list beneath. Layout: columns by distance from a
+  // state nothing leads into, one row per state within a column.
+  const normState = (s) => String(s).split(/[\s({]/)[0].toLowerCase().replace(/[^a-z0-9]/g, "");
+  const wrap = (text, width) => { const out = []; let cur = ""; for (const w of String(text).split(/\s+/)) { if (cur && (cur + " " + w).length > width) { out.push(cur); cur = w; } else cur = cur ? cur + " " + w : w; } if (cur) out.push(cur); return out; };
+  const diagram = (trans) => {
+    const nodes = new Map();
+    const node = (label) => { const k = normState(label); if (!nodes.has(k)) nodes.set(k, { k, label, depth: null, row: 0 }); return nodes.get(k); };
+    const edges = trans.map((t, i) => ({ a: node(t.from), b: node(t.to), n: i + 1, trigger: t.trigger }));
+    const targets = new Set(edges.filter((e) => e.a !== e.b).map((e) => e.b.k));
+    let frontier = [...nodes.values()].filter((n) => !targets.has(n.k));
+    if (!frontier.length) frontier = [[...nodes.values()][0]];
+    frontier.forEach((n) => (n.depth = 0));
+    while (frontier.length) { const next = []; for (const n of frontier) for (const e of edges) if (e.a === n && e.b.depth === null) { e.b.depth = n.depth + 1; next.push(e.b); } frontier = next; }
+    const perCol = {}; for (const n of nodes.values()) { n.depth ??= 0; n.row = (perCol[n.depth] = (perCol[n.depth] ?? -1) + 1); }
+    const COL = 330, ROW = 78, NH = 28, SEG = 200, PADX = 14, PADY = 46;
+    for (const n of nodes.values()) { n.w = Math.max(64, n.label.length * 7.8 + 22); n.x = PADX + n.depth * COL; n.y = PADY + n.row * ROW; }
+    const W = Math.max(...[...nodes.values()].map((n) => n.x + n.w)) + PADX, H = Math.max(...[...nodes.values()].map((n) => n.y + NH)) + 30;
+    const incoming = {};
+    let g = "";
+    for (const e of edges) {
+      if (e.a === e.b) continue;
+      const k = (incoming[e.b.k] = (incoming[e.b.k] ?? -1) + 1);
+      const lines = wrap(e.trigger || "", 30);
+      let lx, ly, path;
+      const sy = e.a.y + NH / 2, ty = e.b.y + NH / 2;
+      if (e.b.depth > e.a.depth) {
+        // curve to the target's row, then a straight run that carries the label
+        const sx = e.a.x + e.a.w, tx = e.b.x - 3, bx = tx - SEG;
+        path = `M${sx},${sy} C${sx + 40},${sy} ${bx - 40},${ty} ${bx},${ty} L${tx},${ty}`;
+        lx = bx + 4; ly = k % 2 === 0 ? ty - 7 - (lines.length - 1) * 13 : ty + 15;
+      } else {
+        const sx = e.a.x + e.a.w / 2, tx = e.b.x + e.b.w / 2, up = e.a.y <= e.b.y;
+        const y1 = up ? e.a.y + NH : e.a.y, y2 = up ? e.b.y - 3 : e.b.y + NH + 3, mx = (sx + tx) / 2 + 60, my = (y1 + y2) / 2;
+        path = `M${sx},${y1} Q${mx},${my} ${tx},${y2}`; lx = mx - 20; ly = my;
+      }
+      g += `<path class="edge" d="${path}" marker-end="url(#arr)"/><circle cx="${lx + 8}" cy="${ly - 4}" r="8" fill="#7a3fc4"/><text class="enum" x="${lx + 8}" y="${ly}" text-anchor="middle">${e.n}</text>`;
+      g += `<text class="elabel" x="${lx + 21}" y="${ly}">${lines.map((l, i) => `<tspan x="${lx + 21}" dy="${i ? 13 : 0}">${esc(l)}</tspan>`).join("")}</text>`;
+    }
+    for (const n of nodes.values()) g += `<g class="node"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${NH}" rx="14"/><text x="${n.x + n.w / 2}" y="${n.y + 18.5}" text-anchor="middle">${esc(n.label)}</text></g>`;
+    return { svg: `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a3fc4"/></marker></defs>${g}</svg>`, keys: new Set(nodes.keys()) };
+  };
+
+  // ---- entry page ----------------------------------------------------------
+  const sec = (title, n, label, html) => `<section><h2>${esc(title)}${n != null ? ` <span class="n">${n}</span>` : ""} ${label || ""}</h2>${html}</section>`;
+  const nounChip = (fqn) => `<a class="ref" data-noun="1" data-fqn="${esc(fqn)}" style="--sub:${SD.color(fqn)}">${esc(SD.short(fqn))}</a>`;
+  const srcChip = (fqn, quote, step) => SD.cite({ fqn, quote, step });
+  // The one sentence of a longer text that contains the reference.
+  const around = (text, mark) => { const T = flat(text), i = T.indexOf(mark); return i < 0 ? SD.inline(T) : markSpan(T, i, i + mark.length); };
+  const fold = (rows, label, limit = 8) => rows.length <= limit ? rows.join("") : rows.slice(0, limit).join("") + `<details class="more"><summary>${rows.length - limit} more ${label}</summary>${rows.slice(limit).join("")}</details>`;
+  const OPS = [["create", "creates it"], ["read", "reads it"], ["update", "updates it"], ["persist", "persists it"], ["delete", "deletes it"], [null, "involved (the text does not say how)"]];
+  const opWord = Object.fromEntries(OPS);
+
+  // Other data entries this entry's own text names: multi-word names in any written
+  // form; one-word names only when written as a `code token`.
+  const namesInText = (n) => {
+    const out = [], mine = new Set(SD.model.tokens.filter((t) => t.src === n.fqn).flatMap((t) => t.token.split(/[^A-Za-z0-9_-]+/).map(squash)));
+    for (const o of nouns) {
+      if (o.fqn === n.fqn || o.name === n.name) continue;
+      if (o.name.includes("-")) { const m = wordsRx(o.name, "i").exec(n.text); if (m) out.push({ fqn: o.fqn, word: m[0] }); }
+      else if (mine.has(squash(o.name))) out.push({ fqn: o.fqn, word: "`" + o.name + "`" });
+    }
+    return out;
+  };
+  let namesAll = null;   // every noun's namesInText, built once on first use, to read it backwards too
+  const namedBack = (fqn) => { namesAll ||= nouns.map((o) => ({ from: o.fqn, names: namesInText(o) })); return namesAll.flatMap((x) => x.names.filter((y) => y.fqn === fqn).map((y) => ({ fqn: x.from, word: y.word }))); };
+
+  const pairsPage = () => {
+    const deg = {}; for (const r of d2d) { deg[r.src] = (deg[r.src] || 0) + 1; deg[r.target] = (deg[r.target] || 0) + 1; }
+    const max = Math.max(0, ...Object.values(deg)), ends = Object.keys(deg).length;
+    let h = `<div class="noun"><h1>References between data entries</h1><div class="meta">${SD.label("computed")} every [reference] whose source and target are both data entries</div>`;
+    h += `<p class="note">${d2d.length} references connect ${ends} of the ${nouns.length} data entries. ${max <= 1 ? `No entry takes part in more than one, so they form ${d2d.length} separate pairs and there is no graph to draw.` : `The most connected entry takes part in ${max}.`} The other ${nouns.length - ends} data entries neither reference nor are referenced by another data entry.</p>`;
+    h += d2d.map((x) => `<div class="pair">${nounChip(x.src)}<span class="arrow">→</span>${nounChip(x.target)}<span class="s">${around(x.sentence, "[" + x.target + "]")}</span></div>`).join("");
+    return h + "</div>";
+  };
+
+  const page = (fqn) => {
+    const n = N[fqn], e = SD.E[fqn], rec = SD.rec(fqn), en = entryOf(fqn), d = D[fqn], layer = layerOf(fqn);
+    const alts = altsOf(fqn), trans = d?.transitions || [];
+    let h = `<div class="noun"><h1><span class="dot" style="--sub:${SD.color(fqn)}"></span>${esc(e.name)}</h1>`;
+    h += `<div class="meta">${SD.label(layer)} <span>data entry of</span> ${SD.refChip(e.owner)} <span class="file">${esc(rec.file)}:${rec.line}</span> <a class="ref" data-fqn="${esc(fqn)}" style="--sub:${SD.color(fqn)}">see it in its unit</a></div>`;
+
+    // The entry's own words. Type and fields get their own sections below.
+    if (en.description) h += SD.prose(en.description);
+    else h += `<p class="note">This entry has no description in the sysdef; what it has is below.</p>`;
+    if (en.type !== undefined && !alts.length) h += `<div class="default" style="margin-top:8px">type: ${SD.inline(String(en.type))}</div>`;
+    if (en.default !== undefined) h += `<div class="default">default: ${SD.inline(String(en.default))}</div>`;
+
+    if (alts.length) h += sec("One of", alts.length, SD.label("source", "source · the alternatives its type lists"), `<div class="states">${alts.map((x) => `<span class="st">${SD.inline(x)}</span>`).join("")}</div>`);
+
+    if (trans.length) {
+      const dg = diagram(trans);
+      let t = `<div class="diagram">${dg.svg}</div>`;
+      if (alts.length) { const idle = alts.filter((x) => !dg.keys.has(normState(x))); if (idle.length) t += `<p class="note">${SD.label("llm")} No transition was extracted for: ${idle.map((x) => `<code>${esc(x)}</code>`).join(" ")}. The entry's own text above may still say how they are reached.</p>`; }
+      else t += `<p class="note">This entry's type does not list alternatives; the state names here are the ones the cited text uses.</p>`;
+      t += trans.map((x, i) => `<div class="tr"><span class="num">${i + 1}</span><div><div class="line"><code>${esc(x.from)}</code> → <code>${esc(x.to)}</code> &nbsp;on ${esc(x.trigger)}</div>${quoteHtml(x)}</div></div>`).join("");
+      h += sec("Transitions", trans.length, SD.label("llm"), t);
+    }
+
+    if (en.fields) h += sec("Fields", Object.keys(en.fields).length, SD.label("source"), SD.entryBody({ fields: en.fields }));
+
+    // Who touches it: the YAML's own references, then what an LLM read out of the prose.
+    const back = (SD.back[fqn] || []).filter((r) => r.src !== fqn);
+    const kindOf = (f) => SD.kind(f);
+    // An LLM use that only quotes a requirement's "Met by" line is the reference again, not a use.
+    const circular = (u) => /^met by\b/i.test(flat(u.quote)) && /^must/.test(kindOf(u.fqn));
+    const sameAsRef = (u) => back.find((r) => r.src === u.fqn && (!u.step || !r.step || String(r.step) === String(u.step)));
+    const all = d?.usage || [], dupes = all.filter((u) => !circular(u) && sameAsRef(u)), usage = all.filter((u) => !circular(u) && !sameAsRef(u)), nCirc = all.filter(circular).length;
+    let w = `<h3>${SD.label("source")} References to it in the sysdef · ${back.length}</h3>`;
+    w += back.length ? fold(back.map((r) => { const also = dupes.filter((u) => sameAsRef(u) === r); return `<div class="srcref">${srcChip(r.src, r.sentence, r.step)}<span class="s">${around(r.sentence, "[" + fqn + "]")}${also.length ? ` <span class="also">also cited by the LLM · ${esc([...new Set(also.map((u) => opWord[u.op ?? null]))].join(", "))}</span>` : ""}</span></div>`; }), "references") : `<p class="note">Nothing in the sysdef references this entry by name.</p>`;
+    w += `<h3>${SD.label("llm")} Uses found in the prose · ${usage.length} <span class="x">the LLM was asked for up to 6 per entry, its choice of the most informative${dupes.length ? `; ${dupes.length} repeating a reference above ${dupes.length > 1 ? "are" : "is"} shown there` : ""}${nCirc ? `; ${nCirc} left out for only quoting a requirement's “Met by” line` : ""}</span></h3>`;
+    if (!d) w += `<p class="note">No LLM-read data for this entry.</p>`;
+    else if (!usage.length) w += `<p class="note">${all.length ? "No further use was found." : "No use of this entry was found in the sysdef's behaviors, requirements or units."}</p>`;
+    else for (const [op, label] of OPS) { const g = usage.filter((u) => (u.op ?? null) === op); if (g.length) w += `<div style="margin:10px 0 2px"><span class="op">${esc(label)}</span></div>${g.map(quoteHtml).join("")}`; }
+    if (derived) w += `<div style="margin-top:12px">${SD.provenance(derived)}</div>`;
+    h += sec("Who touches it", null, "", w);
+
+    // Named elsewhere: the count the index ranks by, with every match shown.
+    let m = `<p class="note">Entries outside <code>${esc(SD.short(e.owner))}</code> that name <code>${esc(e.name)}</code>: ${n.refsOutside.length ? `${new Set(n.refsOutside.map((r) => r.src)).size} by [reference] (listed above)` : "none by [reference]"}, ${n.tokenHits.length ? `${new Set(n.tokenHits.map((t) => t.src)).size} as a code token` : "none as a code token"}, ${n.wordHits.length ? `${n.wordHits.length} more in plain words` : "none in plain words"}. ${n.mentions} distinct ${n.mentions === 1 ? "entry" : "entries"} in all; this is the “named in N” the index sorts by.${nouns.some((o) => o.name === e.name && o.fqn !== fqn) ? " Another data entry has the same name, so a code token may mean either." : ""}</p>`;
+    if (n.tokenHits.length) m += `<h3>As a code token · ${n.tokenHits.length}</h3>` + fold(n.tokenHits.map((t) => { const T = flat(t.sentence), i = T.indexOf("`" + t.token + "`"); return `<div class="srcref">${srcChip(t.src, t.sentence)}<span class="s">${i < 0 ? SD.inline(T) : markSpan(T, i, i + t.token.length + 2)}</span></div>`; }), "code-token matches");
+    if (e.name.includes("-")) m += `<h3>As plain words · ${n.wordHits.length} <span class="x">“${esc(e.name.replace(/-/g, " "))}” in hyphen, space, underscore or CamelCase form, in entries not already listed</span></h3>` + (n.wordHits.length ? fold(n.wordHits.map((x) => `<div class="srcref">${srcChip(x.src, x.T.slice(x.s, x.e))}<span class="s">${markSpan(x.T, x.s, x.e)}</span></div>`), "plain-word matches", 5) : `<p class="note">No match.</p>`);
+    else m += `<p class="note">Plain words are not counted for one-word names: “${esc(e.name)}” is also an ordinary word.</p>`;
+    h += sec("Named elsewhere", n.mentions, SD.label("computed"), m);
+
+    // Related nouns.
+    const same = nouns.filter((o) => o.name === e.name && o.fqn !== fqn);
+    const outs = d2d.filter((r) => r.src === fqn), ins = d2d.filter((r) => r.target === fqn);
+    const names = namesInText(n).filter((x) => !outs.some((r) => r.target === x.fqn));
+    const namedBy = namedBack(fqn).filter((x) => !ins.some((r) => r.src === x.fqn));
+    let r = "";
+    if (same.length) r += `<div class="rel"><span class="cap">same name in another unit</span>${same.map((o) => nounChip(o.fqn)).join("")}<span class="w">matched: the name <mark>${esc(e.name)}</mark></span></div>`;
+    if (outs.length) r += `<div class="rel"><span class="cap">it references</span>${outs.map((x) => nounChip(x.target)).join("")}<span class="w">a [reference] in its text</span></div>`;
+    if (ins.length) r += `<div class="rel"><span class="cap">referenced by</span>${ins.map((x) => nounChip(x.src)).join("")}<span class="w">a [reference] in their text</span></div>`;
+    if (names.length) r += `<div class="rel"><span class="cap">its text names</span>${names.map((x) => `<span class="pw">${nounChip(x.fqn)} <span class="w">matched: <mark>${esc(x.word)}</mark></span></span>`).join("")}</div>`;
+    if (namedBy.length) r += `<div class="rel"><span class="cap">named in the text of</span>${namedBy.map((x) => `<span class="pw">${nounChip(x.fqn)} <span class="w">matched: <mark>${esc(x.word)}</mark></span></span>`).join("")}</div>`;
+    if (!r) r = `<p class="note">No other data entry shares its name, references it, or is named in its text.</p>`;
+    r += `<p class="note" style="margin-top:10px"><a data-pairs style="cursor:pointer">All ${d2d.length} references between data entries</a></p>`;
+    h += sec("Related nouns", same.length + outs.length + ins.length + names.length + namedBy.length, SD.label("computed"), r);
+    return h + "</div>";
+  };
+
+  const show = (key, push = true) => {
+    const el = document.getElementById("content");
+    if (key === "!pairs") { state.current = null; el.innerHTML = pairsPage(); document.title = "P8 · references between data entries"; }
+    else if (!N[key]) { state.current = null; el.innerHTML = `<div class="noun"><h1>Not a data entry</h1><p class="note"><code>${esc(key)}</code> is not a data entry in this sysdef${SD.E[key] ? `; it is a ${esc(SD.kind(key).replace("_", " "))}: ${SD.refChip(key)} opens its text` : ""}. Pick a noun from the index on the left.</p></div>`; document.title = "P8 · The nouns"; }
+    else { state.current = key; el.innerHTML = page(key); document.title = "P8 · " + SD.E[key].name; }
+    document.getElementById("main").scrollTop = 0;
+    if (push) location.hash = encodeURIComponent(key);
+    document.querySelectorAll(".nrow").forEach((x) => x.classList.toggle("cur", x.dataset.n === state.current));
+    document.querySelector(".nrow.cur")?.scrollIntoView({ block: "nearest" });
+  };
+
+  // A chip that names another noun navigates here; every other chip opens the source panel.
+  SD.onRef = (fqn, a) => {
+    if (N[fqn] && !a.dataset.quote && (a.dataset.noun || a.closest(".prose, .fields, .srcref .s, .pair, .quote"))) show(fqn);
+    else SD.panel.open(fqn, { quote: a.dataset.quote, step: a.dataset.step });
+  };
+  SD.wire();
+  document.getElementById("list").addEventListener("click", (ev) => { if (ev.target.closest("a.ref")) return; const t = ev.target.closest("[data-n]"); if (t) { SD.panel.close(); show(t.dataset.n); } });
+  document.addEventListener("click", (ev) => { if (ev.target.closest("[data-pairs]")) { SD.panel.close(); show("!pairs"); } });
+  document.querySelector(".ctl").addEventListener("click", (ev) => {
+    const s = ev.target.closest("[data-sort]"), f = ev.target.closest("[data-f]");
+    if (s) state.sort = s.dataset.sort;
+    else if (f) state.f.has(f.dataset.f) ? state.f.delete(f.dataset.f) : state.f.add(f.dataset.f);
+    else return;
+    drawList();
+  });
+  const q = document.getElementById("q");
+  q.addEventListener("input", () => { state.q = q.value.trim(); drawList(); document.getElementById("list").scrollTop = 0; });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "/" && document.activeElement !== q) { ev.preventDefault(); q.focus(); } });
+  window.addEventListener("hashchange", () => show(decodeURIComponent(location.hash.slice(1)) || "Codex.thread", false));
+  drawList();
+  show(decodeURIComponent(location.hash.slice(1)) || "Codex.thread", false);
+})();
+</script>
+</body>
+</html>

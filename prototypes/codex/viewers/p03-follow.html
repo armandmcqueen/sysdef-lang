@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P3 · Follow the request</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  .layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: calc(100vh - 43px); }
+  .rail { overflow: auto; background: var(--panel); padding: 12px 12px 40px; font-size: 13px; border-right: 1px solid var(--line); }
+  .cap { font-size: 11px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+  main { overflow: auto; position: relative; }
+  main .inner { max-width: 980px; margin: 0 auto; padding: 14px 26px 140px; }
+
+  /* the five kinds of join */
+  .tally { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+  .tally span { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; border: 1.5px solid; white-space: nowrap; }
+  .t-source { border-color: #3a3a3a !important; border-style: solid !important; color: #222; }
+  .t-llm { border-color: var(--llm) !important; border-style: dashed !important; color: var(--llm); }
+  .t-bridge { border-color: var(--computed) !important; border-style: dotted !important; color: var(--computed); }
+  .t-weak { border-color: #8a8a8f !important; border-style: dotted !important; color: #6b6b70; background: #f3f2ee; }
+  .t-break { border-color: var(--no) !important; border-style: solid !important; color: var(--no); background: var(--no-soft); }
+  .pill { display: inline-flex; }
+
+  /* rail */
+  .stage { display: grid; grid-template-columns: 22px 1fr; gap: 6px; padding: 5px 6px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; }
+  .stage:hover { background: var(--line-soft); }
+  .stage.cur { background: var(--accent-soft); border-color: #c9d8ff; }
+  .stage.on { border-left: 3px solid var(--accent); }
+  .stage .num { font-weight: 650; color: var(--muted); font-size: 12px; text-align: right; padding-top: 1px; }
+  .stage .sn { font-weight: 600; line-height: 1.25; }
+  .stage .fq { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .stage .ent { font-size: 11px; margin-top: 2px; padding-left: 6px; border-left: 2px solid #3a3a3a; color: var(--muted); line-height: 1.3; }
+  .stage .ent.llm { border-left: 2px dashed var(--llm); color: var(--llm); }
+  .stage .ent.bridge { border-left: 2px dotted var(--computed); color: var(--computed); }
+  .stage .ent.weak { border-left: 2px dotted #8a8a8f; color: #6b6b70; }
+  .stage .ent.break { border-left: 0; padding: 2px 6px; background: var(--no-soft); color: var(--no); border-radius: 4px; font-weight: 600; }
+  .stage.off { opacity: 0.85; }
+  .finding { font-size: 12.5px; color: var(--no); font-weight: 600; margin: 2px 0 6px; }
+  .navbtns { display: flex; gap: 6px; margin: 8px 0 10px; flex-wrap: wrap; align-items: center; }
+  .btn { border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 4px 10px; font-size: 12.5px; }
+  .btn:hover { background: var(--line-soft); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--bg); color: var(--ink); }
+  .railsec { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+  /* call stack */
+  .stack { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; font-size: 12.5px; padding: 6px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 10px; position: sticky; top: 0; background: var(--bg); z-index: 6; }
+  .frame { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; border-left: 3px solid var(--sub, #999); white-space: nowrap; }
+  .frame.free { border-style: dashed; border-left-style: solid; }
+  .frame.top { background: var(--ink); color: #fff; border-color: var(--ink); border-left-color: var(--sub, #999); cursor: default; }
+  .frame .at { color: var(--faint); }
+  .stack .sep { color: var(--faint); }
+  .stack .grow { flex: 1; }
+  .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 11px; margin: 0 0 10px; color: var(--muted); }
+  .strip .sx { padding: 0 6px; border-radius: 4px; color: #fff; background: var(--sub); font-weight: 600; }
+  .strip .sx.now { box-shadow: 0 0 0 2px #ffd54a; }
+
+  /* stepper */
+  .bh h1 { font-size: 25px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .bh .meta { font-size: 12px; color: var(--faint); margin: 5px 0 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .stageline { font-size: 13px; margin: 0 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .stageline .sname { font-weight: 650; color: var(--llm); }
+  .banner { font-size: 13px; background: var(--computed-soft); border: 1px solid #bfe3ea; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+  .entry { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 8px 11px; margin-bottom: 12px; font-size: 13px; }
+  .entry.weak { border: 2px dotted #8a8a8f; background: #f6f5f1; }
+  .entry.break { border: 2px solid var(--no); background: var(--no-soft); }
+  .entry summary { cursor: pointer; }
+  .entry .breakmsg { font-weight: 650; color: var(--no); font-size: 15px; }
+  .entry .weakmsg { font-weight: 650; color: #55555a; font-size: 14px; }
+  .passnote { font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  .row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 310px; gap: 10px; padding: 9px 8px; border-radius: 8px; border: 1px solid transparent; border-top-color: var(--line-soft); cursor: pointer; }
+  .row.sub { padding-left: 34px; }
+  .row.pass { opacity: 0.42; }
+  .row.stop { opacity: 0.8; }
+  .row:hover { opacity: 0.95; }
+  .row.cur { opacity: 1; background: var(--panel); border-color: var(--accent); box-shadow: 0 2px 10px rgba(30, 60, 140, 0.10); }
+  .row .n { font-weight: 700; font-size: 14px; color: var(--accent); text-align: right; padding-top: 3px; }
+  .row .tx { font-family: var(--serif); font-size: 15.5px; line-height: 1.5; }
+  .row.cur .tx { font-size: 18.5px; line-height: 1.5; }
+  .row .tx ul { margin: 0.2em 0; padding-left: 1.2em; }
+  .row .tx p { margin: 0 0 0.4em; }
+  .nolink { font-size: 11.5px; color: var(--faint); font-style: italic; padding-top: 4px; }
+  .stepbreak { font-size: 11.5px; line-height: 1.35; color: var(--no); border: 1.5px dotted var(--no); border-radius: 6px; padding: 4px 7px; margin-bottom: 6px; background: #fff8f7; cursor: default; }
+  .stepbreak mark { background: #ffe0dc; color: inherit; padding: 0 2px; border-radius: 2px; }
+  .lk { position: relative; margin-bottom: 6px; }
+  .lk .go { display: block; width: 100%; text-align: left; font-family: var(--mono); font-size: 12px; padding: 5px 8px; border-radius: 6px; background: var(--panel); color: var(--ink); border: 2px solid #3a3a3a; border-left: 6px solid var(--sub, #999); overflow-wrap: anywhere; }
+  .lk .go:hover { background: #f3f1ea; }
+  .lk.llm .go { border-style: dashed; border-color: var(--llm); border-left: 6px solid var(--sub, #999); }
+  .lk .ty { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; font-family: var(--sans); font-size: 10.5px; margin-bottom: 2px; color: var(--muted); }
+  .conf { font-size: 10.5px; font-weight: 600; padding: 0 5px; border-radius: 3px; border: 1px solid var(--computed); color: var(--computed); }
+  .conf.inferred { border-style: dashed; }
+  .onroute { font-size: 10.5px; font-weight: 700; color: var(--ok); }
+  .detail { font-size: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; margin-top: 3px; cursor: default; }
+  .lk .detail { display: none; }
+  .row.cur .lk .detail { display: block; }
+  .row:not(.cur) .lk:hover .detail { display: block; position: absolute; z-index: 20; left: 0; right: 0; top: 100%; box-shadow: 0 6px 22px rgba(0,0,0,0.16); }
+  .detail .dl { font-size: 10.5px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin: 6px 0 2px; }
+  .detail .dl:first-child { margin-top: 0; }
+  .detail .quote { margin: 0; font-size: 13.5px; }
+  .why { font-size: 12.5px; color: var(--llm); }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 6px 0; font-size: 12px; }
+  .hop { font-size: 10.5px; padding: 0 6px; border-radius: 9px; border: 1.5px solid #3a3a3a; white-space: nowrap; }
+  .hop.llm { border: 1.5px dashed var(--llm); color: var(--llm); }
+  .toast { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 8px; opacity: 0; transition: opacity 150ms; pointer-events: none; z-index: 60; }
+  .toast.on { opacity: 0.94; }
+  .howto { font-size: 13px; background: var(--accent-soft); border: 1px solid #c9d8ff; border-radius: 8px; padding: 7px 11px; margin-bottom: 12px; line-height: 1.7; }
+  .nextbar { position: fixed; left: 340px; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 8px 26px; display: flex; gap: 12px; align-items: center; font-size: 13px; z-index: 30; }
+  .nextbar .what { flex: 1; min-width: 0; }
+  .nextbar label { font-size: 12px; color: var(--muted); white-space: nowrap; cursor: pointer; }
+  .endcard { border: 2px solid var(--ink); border-radius: 10px; background: var(--panel); padding: 14px 16px; margin-bottom: 16px; }
+  .endcard h2 { font-size: 17px; margin-bottom: 6px; }
+  .endcard li { margin-bottom: 3px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="rail" id="rail"></nav>
+  <main id="main"><div class="inner" id="content"></div></main>
+</div>
+<div class="nextbar" id="nextbar"></div>
+<div class="toast" id="toast"></div>
+<script src="common.js"></script>
+<script>
+(async function () {
+  await SD.load();
+  SD.header("P3 · Follow the request", "You learn a system by following one thing through it: move from a step to the behavior that carries it on.", ["source", "computed", "llm"]);
+  const D = await SD.derived("continuations");
+  const RJ = await SD.derived("route_joins");     // targeted second read for stages nothing linked into
+  const esc = SD.esc, $ = (id) => document.getElementById(id);
+  if (!D) { $("content").innerHTML = '<p class="empty">derived/continuations.json is missing; this page needs it.</p>'; return; }
+  const isB = (f) => SD.E[f] && SD.E[f].kind === "behavior";
+  const wb = (s) => esc(s).replace(/\./g, ".<wbr>");            // let long names wrap at dots, never mid-word
+
+  // ---- behaviors as rows ------------------------------------------------------
+  const rowCache = {};
+  let links = {};            // fqn -> [link]; filled below (rowsOf needs it for the intro row)
+  const linksAt = (fqn, step) => (links[fqn] || []).filter((l) => l.step === step);
+  const rowsOf = (fqn) => {
+    if (rowCache[fqn]) return rowCache[fqn];
+    const rec = SD.rec(fqn), rows = [];
+    if (!rec.steps || !rec.steps.length) rows.push({ id: null, label: "", html: SD.prose(rec.text), text: rec.text, whole: true });
+    else {
+      if (linksAt(fqn, null).length) rows.push({ id: null, label: "intro", html: SD.inline(rec.intro || ""), text: rec.intro || "", intro: true });
+      for (const s of rec.steps) {
+        rows.push({ id: s.n, label: s.n, html: SD.inline(s.text), text: s.text });
+        for (const x of s.sub || []) rows.push({ id: s.n + x.n, label: x.n, html: SD.inline(x.text), text: x.text, sub: true });
+      }
+    }
+    return (rowCache[fqn] = rows);
+  };
+  const rowIx = (fqn, id) => rowsOf(fqn).findIndex((r) => r.id === (id || null));
+  const firstRow = (fqn) => { const i = rowsOf(fqn).findIndex((x) => !x.intro); return i < 0 ? 0 : i; };
+  const stepText = (fqn, id) => { const r = rowsOf(fqn)[rowIx(fqn, id)]; return r ? r.text : (SD.rec(fqn).intro || ""); };
+  const stepOf = (l) => (l.step ? "step " + esc(l.step) : "intro");
+
+  // ---- the combined link graph -------------------------------------------------
+  // SOURCE links: a behavior's prose references another behavior (model.refs).
+  // LLM-READ links: derived/continuations.json (broad read) and derived/route_joins.json
+  // (targeted read). An LLM link that repeats a source link is folded into it.
+  const add = (l) => (links[l.from] ||= []).push(l);
+  for (const r of SD.model.refs) {
+    if (r.via !== "prose" || !isB(r.src) || !isB(r.target) || r.src === r.target) continue;
+    add({ kind: "source", from: r.src, to: r.target, step: r.step || null, sentence: r.sentence });
+  }
+  let skipped = 0;
+  const addLlm = (it, targeted) => {
+    if (!isB(it.from.fqn) || !isB(it.to.fqn)) { skipped++; return; }
+    const step = it.from.step || null;
+    const same = (links[it.from.fqn] || []).find((l) => l.to === it.to.fqn && l.step === step);
+    if (same) { if (same.kind === "source") same.llm = it; return; }
+    add({ kind: "llm", targeted, from: it.from.fqn, to: it.to.fqn, step, item: it });
+  };
+  for (const it of D.items) addLlm(it, false);
+  const rjNone = {};
+  for (const it of (RJ ? RJ.items : [])) { if (it.none) rjNone[it.to_stage] = it; else addLlm(it, true); }
+  const edge = (a, b) => { const c = (links[a] || []).filter((l) => l.to === b); return c.find((l) => l.kind === "source") || c[0] || null; };
+
+  // "stated" is computed, not taken from the LLM: the step's own text must reference
+  // the target behavior or one of the units that contain it.
+  const refsIn = (t) => [...String(t || "").matchAll(/\[([A-Za-z][\w.-]*)\]/g)].map((m) => m[1]);
+  const conf = (l) => (refsIn(stepText(l.from, l.step)).some((x) => l.to === x || l.to.startsWith(x + ".")) ? "stated" : "inferred");
+  // Where in the step's text a link is anchored (orders two hand-offs made by one step).
+  const squash = (t) => String(t).replace(/[\[\]`]/g, "").replace(/\s+/g, " ").toLowerCase();
+  const posOf = (l) => { const t = squash(stepText(l.from, l.step)); const p = l.kind === "source" ? t.indexOf(squash(l.to)) : t.indexOf(squash(l.item.from.quote).slice(0, 24)); return p < 0 ? 1e9 : p; };
+
+  // Shortest path A → B following link direction (breadth-first).
+  const bfs = (a, b, ban) => {
+    const prev = new Map([[a, null]]); const q = [a];
+    while (q.length) {
+      const x = q.shift();
+      if (x === b) { const p = []; for (let y = b; y; y = prev.get(y)) p.unshift(y); return p; }
+      for (const l of links[x] || []) if (!prev.has(l.to) && !(ban && ban.has(l.to))) { prev.set(l.to, x); q.push(l.to); }
+    }
+    return null;
+  };
+  // Unit-level SOURCE evidence for a join A → B: A's owning unit (or A's intro) references B.
+  const unitRef = (a, b) => SD.model.refs.find((r) => r.target === b && (r.src === SD.unitOf(a) || (r.src === a && !r.step))) || null;
+  // Supporting SOURCE evidence the other way: B's own text references the unit A lives in.
+  const backRefs = (a, b) => SD.model.refs.filter((r) => r.src === b && SD.kind(r.target) === "unit" && (a === r.target || a.startsWith(r.target + ".")));
+
+  // ---- the route as a call tree -------------------------------------------------
+  // The LLM chose WHICH behaviors are on the route and in what order the request reaches
+  // them. Nesting and returns are computed here: a stage is entered only from a step of a
+  // stage the walk is inside at that moment (innermost first), at or after the step that
+  // stage has reached. A stage with a link from elsewhere on the route is "weak"; a stage
+  // with no link from the route at all is a break.
+  const route = D.route.filter((r) => isB(r.fqn));
+  const ri = {}; route.forEach((r, i) => (ri[r.fqn] = i));
+  const node = route.map((r, i) => ({ i, fqn: r.fqn, type: i ? null : "root", parent: null, at: null, kids: [] }));
+  {
+    const stack = [0], pos = { 0: 0 };
+    for (let i = 1; i < route.length; i++) {
+      const b = route[i].fqn; let hit = null;
+      for (let d = stack.length - 1; d >= 0 && !hit; d--) {
+        const A = stack[d], a = route[A].fqn, c = [];
+        for (const l of (links[a] || []).filter((x) => x.to === b)) { const r = rowIx(a, l.step); if (r >= pos[A]) c.push({ r, link: l, type: l.kind }); }
+        // A bridge may not pass through a stage the walk has already been in: that stage's own link is the real one.
+        if (!c.length) { const p = bfs(a, b, new Set(route.slice(0, i).map((r) => r.fqn).filter((x) => x !== a))); if (p && p.length <= 4) { const l0 = edge(p[0], p[1]), r = rowIx(a, l0.step); if (r >= pos[A]) c.push({ r, type: "bridge", path: p, link: l0 }); } }
+        if (c.length) { c.sort((x, y) => x.r - y.r || (x.type === "source" ? -1 : 1)); hit = { ...c[0], A, d }; }
+      }
+      const n = node[i];
+      if (hit) {
+        stack.length = hit.d + 1; pos[hit.A] = hit.r; stack.push(i); pos[i] = 0;
+        Object.assign(n, { parent: hit.A, at: rowsOf(route[hit.A].fqn)[hit.r].id, link: hit.link, path: hit.path || null });
+        n.uref = hit.type === "bridge" ? null : unitRef(route[hit.A].fqn, b);
+        n.type = hit.type === "bridge" ? "bridge" : hit.type === "source" || n.uref ? "source" : "llm";
+        node[hit.A].kids.push(i);
+        continue;
+      }
+      // Not enterable here. Is there a link from anywhere else on the route?
+      let w = null;
+      for (let j = route.length - 1; j >= 0 && !w; j--) { if (j === i) continue; const l = edge(route[j].fqn, b); if (l) w = { from: j, link: l }; }
+      if (w) Object.assign(n, { type: "weak", wfrom: w.from, link: w.link });
+      else {
+        const inbound = Object.values(links).flat().filter((l) => l.to === b);
+        const reach = inbound.map((l) => route.find((r) => r.fqn !== b && bfs(r.fqn, l.from)) || null);
+        Object.assign(n, { type: "break", inbound, reach, none: rjNone[b] || null });
+      }
+    }
+    // weak reasons need to know who ended up on the walk
+    for (const n of node) if (n.type === "weak") n.wreached = node[n.wfrom].type !== "weak" && node[n.wfrom].type !== "break";
+    for (const n of node) n.kids.sort((x, y) => rowIx(n.fqn, node[x].at) - rowIx(n.fqn, node[y].at) || posOf(node[x].link) - posOf(node[y].link) || x - y);
+  }
+  const reached = (n) => n.type !== "weak" && n.type !== "break";
+  const order = []; (function dfs(i) { order.push(i); node[i].kids.forEach(dfs); })(0);    // the walk's stage order
+  const offWalk = node.filter((n) => !reached(n)).map((n) => n.i);
+  const kidsAt = (i, rowId) => node[i].kids.filter((k) => node[k].at === rowId);
+  const tally = { source: 0, llm: 0, bridge: 0, weak: 0, break: 0 };
+  node.slice(1).forEach((n) => tally[n.type]++);
+  const nTargeted = node.filter((n) => n.type === "llm" && n.link.targeted).length;
+  const joinName = { source: "source link", llm: "LLM-read link", bridge: "bridge", weak: "weak", break: "BREAK" };
+  const pill = (t, text) => `<span class="tally pill" style="margin:0"><span class="t-${t}">${esc(text || joinName[t])}</span></span>`;
+
+  // Steps that "should" lead to a weak stage but do not. Computed only where the weak
+  // stage's own text names its caller unit ("called by [Unit] ..."): the content words of
+  // that sentence are matched against steps of walked stages in that unit's subsystem.
+  const STOP = new Set(["called", "every", "this", "that", "with", "from", "which", "each"]);
+  const stepBreaks = {};      // fqn -> rowId -> [{w, word, ref}]
+  for (const n of node) {
+    if (n.type !== "weak") continue;
+    const ref = SD.model.refs.find((r) => r.src === n.fqn && !r.step && SD.kind(r.target) === "unit" && /called by/i.test(r.sentence));
+    if (!ref) continue;
+    n.callerRef = ref; n.flagged = [];
+    const words = [...new Set((ref.sentence.replace(/`[^`]*`/g, " ").replace(/\[[^\]]*\]/g, " ").toLowerCase().match(/[a-z]{4,}/g) || []).filter((w) => !STOP.has(w)))];
+    if (!words.length) continue;
+    n.words = words;
+    const re = new RegExp("\\b(" + words.join("|") + ")s?\\b", "i");
+    for (const m of node) {
+      if (!reached(m) || SD.subsystem(m.fqn) !== SD.subsystem(ref.target)) continue;
+      for (const r of rowsOf(m.fqn)) {
+        const hit = r.text.replace(/`[^`]*`/g, " ").match(re);
+        if (!hit || r.intro || linksAt(m.fqn, r.id).some((l) => l.to === n.fqn)) continue;
+        ((stepBreaks[m.fqn] ||= {})[r.id] ||= []).push({ w: n.i, word: hit[0] });
+        n.flagged.push({ fqn: m.fqn, step: r.id });
+      }
+    }
+  }
+  window.P3 = { node, order, links, tally, route, stepBreaks };      // for checking from the console
+
+  // ---- state ----------------------------------------------------------------------
+  // stack: the call stack. A frame with `node` set is a route stage entered by the walk;
+  // other frames are free exploration (Enter on any link). `ci` counts the route stages
+  // already entered from the frame's current step.
+  const S = { stack: [], trail: [], every: false, done: false, banner: "" };
+  const top = () => S.stack[S.stack.length - 1];
+  const toast = (msg) => { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2800); };
+  const frameFor = (i) => ({ fqn: node[i].fqn, row: firstRow(node[i].fqn), ci: 0, node: i });
+  // Rows the default walk stops on: first step, each step that hands off to a route stage, last step.
+  const isStop = (f, r) => { if (f.node == null || S.every) return true; const rows = rowsOf(f.fqn); return r === firstRow(f.fqn) || r === rows.length - 1 || kidsAt(f.node, rows[r].id).length > 0; };
+  const nextStop = (f) => { const rows = rowsOf(f.fqn); for (let r = f.row + 1; r < rows.length; r++) if (isStop(f, r)) return r; return null; };
+  const sname = (i) => `stage ${i + 1} (${SD.short(node[i].fqn)})`;
+
+  // What ↓ will do from here. Returns { kind, ... } without changing anything.
+  const peek = () => {
+    if (S.done) return { kind: "done" };
+    const f = top(), rows = rowsOf(f.fqn);
+    if (f.node == null) return f.row + 1 < rows.length ? { kind: "row", row: f.row + 1 } : { kind: "pop" };
+    const kids = kidsAt(f.node, rows[f.row].id);
+    if (f.ci < kids.length) return { kind: "enter", child: kids[f.ci] };
+    const nr = nextStop(f);
+    if (nr != null) return { kind: "row", row: nr, passed: nr - f.row - 1 };
+    return S.stack.length > 1 ? { kind: "return" } : { kind: "end" };
+  };
+  const describe = (p) => {
+    const f = top();
+    if (p.kind === "done") return "The walk is finished.";
+    if (p.kind === "enter") return `enter stage ${p.child + 1}, <b>${esc(SD.short(node[p.child].fqn))}</b> ${pill(node[p.child].type)}`;
+    if (p.kind === "row") { const r = rowsOf(f.fqn)[p.row]; return `${r.id ? "step " + esc(r.id) : "intro"}${p.row === rowsOf(f.fqn).length - 1 ? " (last step)" : ""}${p.passed ? ` <span class="muted">· passing over ${p.passed} step${p.passed === 1 ? "" : "s"}</span>` : ""}`; }
+    if (p.kind === "pop") return "end of this behavior: return to the caller";
+    if (p.kind === "return") { const c = S.stack[S.stack.length - 2]; const r = rowsOf(c.fqn)[c.row]; return `end of this stage: return to <b>${esc(SD.short(c.fqn))}</b> ${r.id ? "step " + esc(r.id) : ""} and carry on from there`; }
+    return "end of the first stage: finish the walk";
+  };
+  const next = () => {
+    S.banner = "";
+    let p = peek(), f = top();
+    if (p.kind === "done") { toast("The walk is finished. Pick a stage on the left to revisit it."); return; }
+    if (p.kind === "pop") {
+      if (S.stack.length < 2) { toast("End of this behavior."); return; }
+      const done = SD.short(f.fqn); S.stack.pop(); toast("End of " + done + ": returned to the caller."); return draw(false);
+    }
+    if (p.kind === "end") { S.done = true; return draw(true); }
+    if (p.kind === "return") {
+      // A real return: back to the caller at the hand-off step, then straight on.
+      const done = f; S.stack.pop(); f = top();
+      const r = rowsOf(f.fqn)[f.row];
+      S.banner = `↩ Stage ${done.node + 1} (${esc(SD.short(done.fqn))}) ended. Returned to ${esc(SD.short(f.fqn))} ${r.id ? "step " + esc(r.id) : ""}, where it was entered`;
+      p = peek();
+      if (p.kind === "enter") S.banner += "; that same step now continues into the next stage.";
+      else if (p.kind === "row") S.banner += `; the walk carries on at ${rowsOf(f.fqn)[p.row].id ? "step " + esc(rowsOf(f.fqn)[p.row].id) : "the intro"}${p.passed ? ", passing over " + p.passed + " step" + (p.passed === 1 ? "" : "s") : ""}.`;
+      else { S.banner += ", which was its last stop."; return draw(false); }   // caller is itself finished: show it, next press returns again
+    }
+    if (p.kind === "enter") { f.ci++; S.stack.push(frameFor(p.child)); return draw(true); }
+    if (p.kind === "row") { f.row = p.row; f.ci = 0; return draw(false); }
+  };
+  const prev = () => { const f = top(); S.banner = ""; if (f.row > 0) { f.row--; f.ci = 0; draw(false); } };
+  // Jump straight to a walked stage: rebuild the call stack from the tree.
+  const jumpTo = (i) => {
+    const path = []; for (let x = i; x != null; x = node[x].parent) path.unshift(x);
+    S.stack = path.map((x, k) => {
+      const f = frameFor(x); const c = path[k + 1];
+      if (c != null) { f.row = rowIx(node[x].fqn, node[c].at); f.ci = kidsAt(x, node[c].at).indexOf(c) + 1; }
+      return f;
+    });
+    S.done = false; S.banner = ""; draw(true);
+  };
+  const explore = (fqn, link) => { S.banner = ""; S.stack.push({ fqn, row: firstRow(fqn), ci: 0, node: null, via: link || null }); draw(true); };
+  const ret = (depth) => {
+    if (S.stack.length < 2) { toast("This is the first stage: nothing to return to."); return; }
+    S.stack.length = depth || S.stack.length - 1; S.banner = ""; draw(false);
+  };
+  const curStage = () => { for (let k = S.stack.length - 1; k >= 0; k--) if (S.stack[k].node != null) return S.stack[k].node; return 0; };
+  const stageStep = (d) => { const k = order.indexOf(curStage()) + d; if (k >= 0 && k < order.length) jumpTo(order[k]); else toast(d > 0 ? "No later stage on the walk." : "This is the first stage."); };
+  // Follow a link from the current frame: the walk's own hand-off advances the walk, anything else is exploration.
+  const follow = (l) => {
+    const f = top(), p = peek();
+    if (f.node != null && p.kind === "enter" && node[p.child].fqn === (node[p.child].path ? node[p.child].path[node[p.child].path.length - 1] : l.to) && node[p.child].link === l) return next();
+    explore(l.to, l);
+  };
+
+  // ---- hash -------------------------------------------------------------------------
+  let lastHash = "";
+  const writeHash = () => {
+    const h = "#" + S.stack.map((f) => `${f.node != null ? f.node + 1 : f.fqn}@${rowsOf(f.fqn)[f.row].id || "intro"}${f.ci ? "+" + f.ci : ""}`).join("/") + (S.every ? "&every" : "") + (S.done ? "&end" : "");
+    lastHash = h; history.replaceState(null, "", h);
+  };
+  const readHash = () => {
+    const raw = decodeURIComponent(location.hash.slice(1)); if (!raw) return false;
+    const [pathPart, ...flags] = raw.split("&"); const st = [];
+    for (const part of pathPart.split("/")) {
+      const m = part.match(/^(.+?)@([^+]*)(?:\+(\d+))?$/); if (!m) return false;
+      const isN = /^\d+$/.test(m[1]), i = isN ? +m[1] - 1 : null, fqn = isN ? (node[i] || {}).fqn : m[1];
+      if (!isB(fqn) || (isN && !reached(node[i]))) return false;
+      const row = rowIx(fqn, m[2] === "intro" ? null : m[2]);
+      st.push({ fqn, row: row < 0 ? firstRow(fqn) : row, ci: +(m[3] || 0), node: i, via: null });
+    }
+    if (!st.length || st[0].node !== 0) return false;
+    S.stack = st; S.every = flags.includes("every"); S.done = flags.includes("end"); S.started = true;
+    return true;
+  };
+
+  // ---- rendering ----------------------------------------------------------------------
+  const srcQuote = (fqn, step, text) => `<div class="quote src">“${SD.inline(text)}” ${SD.cite({ fqn, step })}</div>`;
+  const opens = (fqn) => { const rec = SD.rec(fqn); return rec.intro ? { cap: "Target's intro", text: rec.intro } : rec.steps && rec.steps.length ? { cap: "Target's first step", text: rec.steps[0].text, step: rec.steps[0].n } : { cap: "Target says", text: SD.firstSentence(rec.text) }; };
+  const confBadge = (l) => `<span class="conf ${conf(l)}" title="Computed: 'stated' only if this step's own text references the target behavior or a unit that contains it.">${conf(l)}</span>`;
+  const linkDetail = (l) => {
+    if (l.kind === "source") { const o = opens(l.to); return `<div class="dl">This step says ${SD.label("source")}</div>${srcQuote(l.from, l.step, l.sentence)}<div class="dl">${o.cap} ${SD.label("source")}</div>${srcQuote(l.to, o.step, o.text)}`; }
+    const it = l.item;
+    return `<div class="dl">Quote from this step ${SD.label("llm", l.targeted ? "read by an LLM · targeted read" : "read by an LLM")}</div>${SD.quote(it.from)}
+      <div class="dl">Quote from the target</div>${SD.quote(it.to)}
+      <div class="dl">The LLM's reason (its own label: ${esc(it.confidence)})</div><div class="why">${esc(it.why)}</div>`;
+  };
+  const linkHtml = (l, idx, f) => {
+    const kid = f.node != null ? node[f.node].kids.find((k) => node[k].link === l) : null;
+    const star = kid != null ? `<span class="onroute">★ the walk enters stage ${kid + 1} here${node[kid].type === "bridge" ? " (first hop of a bridge)" : ""}</span>` : "";
+    const ty = l.kind === "source"
+      ? `${SD.label("source", "source link")}${l.llm ? `<span title="An LLM read the same link.">+ LLM agrees</span>` : ""}`
+      : `${SD.label("llm", l.targeted ? "LLM-read link · targeted read" : "LLM-read link")}${confBadge(l)}`;
+    return `<div class="lk ${l.kind}"><div class="ty">${ty}${star}</div>
+      <button class="go" data-go="${idx}" style="--sub:${SD.color(l.to)}" title="Go into ${esc(l.to)}"><span class="dot" style="--sub:${SD.color(l.to)}"></span>→ ${wb(SD.short(l.to))}</button><div class="detail">${linkDetail(l)}</div></div>`;
+  };
+  const hopTag = (l) => `<span class="hop ${l.kind}">${stepOf(l)} · ${l.kind === "source" ? "source" : "LLM-read" + (l.targeted ? " (targeted)" : "") + ", " + conf(l)}</span>`;
+  const linkEvidence = (l) => l.kind === "source"
+    ? `<div class="dl">${esc(SD.short(l.from))} ${stepOf(l)} says ${SD.label("source")}</div>${srcQuote(l.from, l.step, l.sentence)}`
+    : `<div class="dl">${esc(SD.short(l.from))} ${stepOf(l)} ${SD.label("llm", l.targeted ? "read by an LLM · targeted read" : "read by an LLM")} ${confBadge(l)}</div>${SD.quote(l.item.from)}${SD.quote(l.item.to)}<div class="why">${esc(l.item.why)} <span class="muted">(LLM's own label: ${esc(l.item.confidence)})</span></div>`;
+  const backEvidence = (a, b) => backRefs(a, b).map((r) => `<div class="dl">${esc(SD.short(b))} itself says ${SD.label("source")}</div>${srcQuote(b, r.step || null, r.sentence)}`).join("");
+
+  // How a route stage is entered (or why it is not): the card at the top of the stage.
+  const entryCard = (i) => {
+    const n = node[i], b = n.fqn;
+    if (n.type === "root") return "";
+    if (n.type === "break") {
+      const inb = n.inbound.length
+        ? `<div style="margin-top:6px">${SD.label("computed")} Behaviors that do link into it: ${n.inbound.map((l) => `${SD.refChip(l.from)} ${hopTag(l)}`).join(", ")}. ${n.reach.every((r) => !r) ? "None of them can be reached from any stage of the route by following links." : "Reachable only by a longer chain from: " + n.reach.filter(Boolean).map((r) => SD.refChip(r.fqn)).join(", ") + "."}</div><div class="detail" style="margin-top:6px">${n.inbound.map(linkEvidence).join("")}</div>`
+        : `<div style="margin-top:6px">${SD.label("computed")} No behavior anywhere links into it.</div>`;
+      const none = n.none ? `<div style="margin-top:6px">${SD.label("llm", "read by an LLM · targeted read")} Asked directly which earlier stage hands work to it, the LLM answered none: <span class="why">${esc(n.none.why)}</span></div>` : "";
+      return `<div class="entry break"><div class="breakmsg">On the LLM's route, but not connected to it.</div>
+        <div style="margin-top:4px">The LLM listed this as stage ${i + 1} of the request. No step of any other route stage links to ${SD.refChip(b)}, directly or through a short bridge, in the source references or in either LLM read, so the walk never enters it.</div>${inb}${none}</div>`;
+    }
+    if (n.type === "weak") {
+      const a = node[n.wfrom];
+      const cr = n.callerRef ? `<div class="dl" style="margin-top:8px">Its own text names its caller ${SD.label("source")}</div>${srcQuote(b, null, n.callerRef.sentence)}
+        <div>${SD.label("computed")} ${n.flagged.length ? `Steps of walked stages in ${esc(SD.subsystem(n.callerRef.target))} that mention “${esc(n.words.join("”, “"))}” but do not link here: ${n.flagged.map((x) => SD.cite(x)).join(" ")}. Each is marked at the step.` : "No step of a walked stage matches that sentence's words."}</div>`
+        : `<div class="muted" style="margin-top:6px">${SD.label("computed")} Its own text does not name a caller unit, so no step can be pointed at as the missing hand-off.</div>`;
+      return `<div class="entry weak"><div class="weakmsg">Weak: a link into this stage exists (from stage ${n.wfrom + 1}, ${esc(SD.short(a.fqn))}, ${stepOf(n.link)}), but not at the point this request reaches it.</div>
+        <div style="margin-top:4px">${n.wreached ? `The LLM placed this as stage ${i + 1}; by then the walk has already left stage ${n.wfrom + 1}, so the link is not a hand-off the walk can take.` : `Stage ${n.wfrom + 1} is itself not reached by the walk, so this link is never followed.`} The walk does not enter this stage.</div>
+        <div class="detail" style="margin-top:6px">${linkEvidence(n.link)}${backEvidence(a.fqn, b)}</div>${cr}</div>`;
+    }
+    const a = node[n.parent].fqn;
+    let ev = "";
+    if (n.uref) ev += `<div class="dl">${esc(SD.short(n.uref.src))} (${n.uref.src === a ? "the behavior's intro" : "the owning unit"}) says ${SD.label("source")}</div>${srcQuote(n.uref.src, null, n.uref.sentence)}`;
+    if (n.type === "bridge") {
+      const hops = [];
+      for (let k = 0; k + 1 < n.path.length; k++) { const l = edge(n.path[k], n.path[k + 1]); hops.push(`${SD.refChip(n.path[k])} ${hopTag(l)} →`); ev += linkEvidence(l); }
+      ev = `<div>${SD.label("computed", "computed: shortest path")} No direct link. The shortest chain passes through ${n.path.length - 2} other behavior${n.path.length === 3 ? "" : "s"}:</div><div class="chain">${hops.join(" ")} ${SD.refChip(b)}</div>` + ev;
+    } else ev += (n.uref && n.link.kind !== "source" ? `<div class="dl" style="margin-top:8px">Which step: taken from the LLM read</div>` : "") + linkEvidence(n.link);
+    ev += backEvidence(a, b);
+    return `<details class="entry"><summary title="Click for the evidence">Entered from stage ${n.parent + 1}, ${esc(SD.short(a))}, ${n.at ? "step " + esc(n.at) : "intro"}, by: ${pill(n.type, n.type === "source" && n.uref && n.link.kind !== "source" ? "source link (unit-level)" : n.type === "llm" && n.link.targeted ? "LLM-read link · targeted read" : null)} <span class="muted small">evidence ▸</span></summary><div class="detail" style="margin-top:6px">${ev}</div></details>`;
+  };
+
+  const railEnt = (n) => {
+    if (n.type === "root") return "";
+    if (n.type === "break") return `<div class="ent break">✕ BREAK: nothing on the route links here</div>`;
+    if (n.type === "weak") return `<div class="ent weak">weak: linked from ${n.wfrom + 1} · ${stepOf(n.link)}, not where the request reaches it</div>`;
+    const how = n.type === "bridge" ? "bridge via " + n.path.slice(1, -1).map((f) => esc(SD.E[f].name)).join(" → ")
+      : n.type === "source" ? "source link" + (n.uref && n.link.kind !== "source" ? " (unit-level)" : "")
+      : "LLM-read" + (n.link.targeted ? " (targeted)" : "") + " · " + conf(n.link);
+    return `<div class="ent ${n.type}">called from ${n.parent + 1} · ${n.at ? "step " + esc(n.at) : "intro"} · ${how}</div>`;
+  };
+  const railStage = (i, cur, on) => {
+    const n = node[i];
+    return `<div class="stage ${cur ? "cur" : ""} ${on ? "on" : ""} ${reached(n) ? "" : "off"}" data-stage="${i}"><span class="num">${i + 1}</span><div><div class="sn">${esc(route[i].stage)}</div><div class="fq"><span class="dot" style="--sub:${SD.color(n.fqn)}"></span>${wb(SD.short(n.fqn))}</div>${railEnt(n)}</div></div>`;
+  };
+  const tallyHtml = () => `<div class="tally"><span class="t-source">${tally.source} source</span><span class="t-llm">${tally.llm} LLM-read</span><span class="t-bridge">${tally.bridge} bridge</span><span class="t-weak">${tally.weak} weak</span><span class="t-break">${tally.break} break${tally.break === 1 ? "" : "s"}</span></div>`;
+  const drawRail = () => {
+    const cs = curStage(), onStack = new Set(S.stack.filter((f) => f.node != null).map((f) => f.node));
+    let h = `<div class="cap">The default route</div>
+      <div class="small">${SD.label("llm")} An LLM chose which ${route.length} behaviors are on the route, their order and their stage names, from the HL's description of a request. ${SD.label("computed")} How they nest is computed: the walk enters a stage only where a step of a stage it is inside hands off to it.</div>
+      <div class="small muted" style="margin-top:6px">How the ${route.length - 1} later stages are joined:</div>${tallyHtml()}
+      <div class="finding">${tally.weak + tally.break} of ${route.length} stages are not reached by the walk (${tally.weak} weak, ${tally.break} not connected at all).</div>
+      <div class="small muted">Broad read (continuations):</div>${SD.provenance(D)}
+      <div class="small muted" style="margin-top:4px">Targeted read (route_joins), asked only about stages nothing linked into${nTargeted ? `; ${nTargeted} join${nTargeted === 1 ? "" : "s"} on the walk rest${nTargeted === 1 ? "s" : ""} on it` : ""}:</div>${RJ ? SD.provenance(RJ) : '<div class="small muted">not built</div>'}
+      <div class="railsec"><div class="cap">The walk · ${order.length} stages, in call order</div>`;
+    for (const i of order) h += railStage(i, i === cs && S.stack[S.stack.length - 1].node === i, onStack.has(i));
+    h += `</div><div class="railsec"><div class="cap">On the LLM's route, but not reached</div>`;
+    for (const i of offWalk) h += railStage(i, top().fqn === node[i].fqn && top().node == null, false);
+    $("rail").innerHTML = h + "</div>";
+    $("rail").querySelector(".stage.cur")?.scrollIntoView({ block: "nearest" });
+  };
+
+  const stripHtml = () => {
+    const stops = [];
+    for (const f of S.trail) { const s = SD.subsystem(f); if (stops[stops.length - 1] !== s) stops.push(s); }
+    return `<div class="strip">${SD.label("computed", "subsystems crossed so far")} ${stops.map((s, k) => `<span class="sx ${k === stops.length - 1 ? "now" : ""}" style="--sub:${SD.color("Codex." + s)}">${esc(s)}</span>`).join("→")}</div>`;
+  };
+  const endCard = () => {
+    const subs = [...new Set(order.map((i) => SD.subsystem(node[i].fqn)))];
+    return `<div class="endcard"><h2>End of the walk ${SD.label("computed")}</h2>
+      <div>The walk entered ${order.length} of the ${route.length} route stages across ${subs.length} subsystems (${subs.map((s) => `<span class="dot" style="--sub:${SD.color("Codex." + s)}"></span>${esc(s)}`).join(", ")}) and returned through every one of them to stage 1. The deepest point was ${esc(sname(order.reduce((a, b) => { const d = (x) => { let k = 0; for (let y = x; node[y].parent != null; y = node[y].parent) k++; return k; }; return d(b) > d(a) ? b : a; })))}.</div>
+      <div style="margin-top:6px">Joins by kind:</div>${tallyHtml()}
+      <div>Not reached:</div><ul>${offWalk.map((i) => `<li>${SD.refChip(node[i].fqn)} (stage ${i + 1}, “${esc(route[i].stage)}”): ${node[i].type === "weak" ? `weak, linked only from stage ${node[i].wfrom + 1} ${stepOf(node[i].link)}` : "no link from the route at all"}</li>`).join("")}</ul>
+      <div class="small muted">Click a stage on the left to revisit it.</div></div>`;
+  };
+
+  const drawMain = (scrollTop) => {
+    const f = top(), fqn = f.fqn, rec = SD.rec(fqn), rows = rowsOf(fqn), unit = SD.unitOf(fqn), rI = ri[fqn];
+    let h = `<div class="stack">`;
+    S.stack.forEach((fr, i) => {
+      const last = i === S.stack.length - 1, r = rowsOf(fr.fqn)[fr.row];
+      h += `${i ? '<span class="sep">›</span>' : ""}<span class="frame ${last ? "top" : ""} ${fr.node == null ? "free" : ""}" data-depth="${i + 1}" style="--sub:${SD.color(fr.fqn)}" title="${esc(fr.fqn)}${last ? "" : " (click to return here)"}">${fr.node != null ? fr.node + 1 + " " : ""}${esc(SD.E[fr.fqn].name)}${!last && r ? ` <span class="at">@${r.id ? esc(r.id) : "intro"}</span>` : ""}</span>`;
+    });
+    h += `<span class="grow"></span><button class="btn" id="ret" ${S.stack.length < 2 ? "disabled" : ""}>↩ return to caller <kbd>⌫</kbd></button></div>`;
+    h += stripHtml();
+    if (S.done) h += endCard();
+    if (!S.started) h += `<div class="howto">Press <kbd>↓</kbd> repeatedly to follow the request: it goes into each stage where a step hands off to it, and comes back to that step when the stage ends. It stops on a stage's first step, its hand-off steps and its last step; <kbd>s</kbd> makes it stop on every step. <kbd>Enter</kbd> goes into any other link of the current step, <kbd>⌫</kbd> returns.</div>`;
+    if (S.banner) h += `<div class="banner">${S.banner}</div>`;
+    if (rI != null) h += `<div class="stageline"><span class="muted">Stage ${rI + 1} of ${route.length} on the LLM's route</span><span class="sname">${esc(route[rI].stage)}</span>${SD.label("llm", "stage name read by an LLM")}</div>${f.node == null && reached(node[rI]) ? `<div class="small muted" style="margin-bottom:8px">You opened this stage by exploring, not at its place in the walk.</div>` : ""}${entryCard(rI)}`;
+    else h += `<div class="small muted" style="margin-bottom:8px">Not a route stage. ${f.via ? `Entered from ${esc(SD.short(f.via.from))} ${stepOf(f.via)} by a ${f.via.kind === "source" ? "source link" : "link read by an LLM"}.` : "Opened from an evidence card."}</div>`;
+
+    h += `<div class="bh"><h1><span class="dot" style="--sub:${SD.color(fqn)}"></span>${esc(SD.E[fqn].name)} <span class="kind">behavior</span></h1>
+      <div class="meta">owned by ${SD.refChip(unit)} <span style="font-family:var(--mono)">${esc(rec.file)}:${rec.line}</span> ${SD.label("source", "steps: source")}</div></div>`;
+    if (rec.steps && rec.steps.length && rec.intro && !rows[0].intro) h += SD.prose(rec.intro);
+    const anyPass = rows.some((_, i) => !isStop(f, i));
+    if (anyPass) h += `<div class="passnote">Dimmed steps are side branches or detail that the walk passes over. Click one to read it, or press <kbd>s</kbd> to stop on every step.</div>`;
+    h += `<div id="rows">`;
+    f.shown = [];
+    rows.forEach((r, i) => {
+      const lh = linksAt(fqn, r.id).map((l) => { f.shown.push(l); return linkHtml(l, f.shown.length - 1, f); }).join("");
+      const sb = ((stepBreaks[fqn] || {})[r.id] || []).map((x) => `<div class="stepbreak">✕ ${SD.label("computed", "computed: word match")} This step mentions <mark>${esc(x.word)}</mark>, and ${SD.refChip(node[x.w].fqn)} says it is “${SD.inline(node[x.w].callerRef.sentence)}”, but the sysdef does not link this step to it.</div>`).join("");
+      h += `<div class="row ${i === f.row ? "cur" : isStop(f, i) ? "stop" : "pass"} ${r.sub ? "sub" : ""}" data-row="${i}"><div class="n">${esc(r.label)}</div><div class="tx">${r.html}</div><div class="lks">${lh}${sb}${!lh && !sb && i === f.row ? '<div class="nolink">No link leaves this step: neither the source nor an LLM read connects it to another behavior.</div>' : ""}</div></div>`;
+    });
+    h += `</div>`;
+    $("content").innerHTML = h;
+    $("ret").onclick = () => ret();
+    if (scrollTop && f.row === firstRow(fqn)) $("main").scrollTop = 0;
+    else $("content").querySelector(".row.cur")?.scrollIntoView({ block: "nearest" });
+    document.title = "P3 · " + SD.short(fqn);
+    const p = peek();
+    $("nextbar").innerHTML = `<button class="btn primary" id="nx" ${S.done ? "disabled" : ""}>next <kbd>↓</kbd></button><span class="what">${S.done ? "The walk is finished." : "Next: " + describe(p)}</span>
+      <label><input type="checkbox" id="every" ${S.every ? "checked" : ""}> stop on every step <kbd>s</kbd></label>
+      <span class="small muted"><kbd>↑</kbd> step back · <kbd>Enter</kbd> follow link · <kbd>⌫</kbd> return · <kbd>←</kbd><kbd>→</kbd> stage</span>`;
+    $("nx").onclick = () => { S.started = true; next(); };
+    $("every").onchange = (ev) => { S.every = ev.target.checked; draw(false); };
+  };
+
+  const draw = (scrollTop) => {
+    if (S.trail[S.trail.length - 1] !== top().fqn) S.trail.push(top().fqn);
+    drawRail(); drawMain(scrollTop); writeHash();
+  };
+
+  // ---- interaction ------------------------------------------------------------------------
+  SD.wire();   // chips open the source panel; going into a behavior is done with the link buttons
+  $("rail").addEventListener("click", (ev) => {
+    const s = ev.target.closest("[data-stage]"); if (!s) return;
+    const i = +s.dataset.stage; S.started = true;
+    if (reached(node[i])) jumpTo(i); else explore(node[i].fqn, null);
+  });
+  $("content").addEventListener("click", (ev) => {
+    if (ev.target.closest("a.ref")) return;
+    const go = ev.target.closest("[data-go]");
+    if (go) { S.started = true; const f = top(), r = +go.closest(".row").dataset.row; if (r !== f.row) { f.row = r; f.ci = 0; } follow(f.shown[+go.dataset.go]); return; }
+    const fr = ev.target.closest(".frame[data-depth]");
+    if (fr && +fr.dataset.depth < S.stack.length) { ret(+fr.dataset.depth); return; }
+    const row = ev.target.closest(".row[data-row]");
+    if (row && !ev.target.closest(".detail, .stepbreak") && +row.dataset.row !== top().row) { top().row = +row.dataset.row; top().ci = 0; S.banner = ""; draw(false); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName) && ev.target.type !== "checkbox") return;
+    const panelOpen = SD.panel.el && SD.panel.el.classList.contains("open");
+    if (ev.key === "Escape" && panelOpen) return;            // Esc closes the source panel first
+    const k = ev.key;
+    const act = k === "ArrowDown" || k === "j" ? next
+      : k === "ArrowUp" || k === "k" ? prev
+      : k === "ArrowRight" ? () => stageStep(1)
+      : k === "ArrowLeft" ? () => stageStep(-1)
+      : k === "Backspace" || k === "Escape" ? () => ret()
+      : k === "s" ? () => { S.every = !S.every; draw(false); }
+      : k === "Enter" ? () => {
+          const f = top(), ls = linksAt(f.fqn, rowsOf(f.fqn)[f.row].id), p = peek();
+          if (f.node != null && p.kind === "enter") return next();     // the walk's own hand-off first
+          if (ls[0]) explore(ls[0].to, ls[0]); else toast("No link leaves this step.");
+        } : null;
+    if (!act) return;
+    ev.preventDefault(); S.started = true; act();
+  });
+  window.addEventListener("hashchange", () => { if (location.hash !== lastHash && readHash()) draw(true); });
+
+  if (!readHash()) S.stack = [frameFor(0)];
+  draw(true);
+})();
+</script>
+</body>
+</html>

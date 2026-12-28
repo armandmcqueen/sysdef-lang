@@ -1,0 +1,8 @@
+[
+ {
+  "why": "quote not in entity text",
+  "fqn": "Codex.Exec",
+  "quote": "`CODEX_API_KEY` in the environment is honoured as the API key for exec only.",
+  "step": null
+ }
+]

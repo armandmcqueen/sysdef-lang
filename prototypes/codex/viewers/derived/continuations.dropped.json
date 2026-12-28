@@ -1,0 +1,14 @@
+[
+ {
+  "why": "no such step",
+  "fqn": "Codex.Extensibility.Mcp.elicitation",
+  "quote": "it is forwarded to the client as `mcpServer/elicitation/request`",
+  "step": "1"
+ },
+ {
+  "why": "no such step",
+  "fqn": "Codex.Environments.ExecServer.forward",
+  "quote": "registers like remote mode but opens a fresh WebSocket to a destination exec-server",
+  "step": "1"
+ }
+]

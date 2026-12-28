@@ -1,0 +1,3534 @@
+{
+ "items": [
+  {
+   "id": "p_human_cancelled",
+   "stage": "after_approval",
+   "order": 1,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "call_cancelled": [
+     "yes"
+    ]
+   },
+   "outcome": "The human checkpoint's call was cancelled meanwhile, so the approval turns into `abort`, which ends the turn.",
+   "set": {},
+   "next": null,
+   "result": "turn ended (abort)",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "5",
+     "quote": "turn it into `abort` if a...human checkpoint's call was cancelled meanwhile."
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`abort` ends the"
+    }
+   ]
+  },
+  {
+   "id": "p_human_ok",
+   "stage": "after_approval",
+   "order": 2,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "call_cancelled": [
+     "no"
+    ]
+   },
+   "outcome": "The checkpoint approval proceeds.",
+   "set": {},
+   "next": "first_attempt_override",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "5",
+     "quote": "human checkpoint's call was cancelled meanwhile."
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "approvals proceed"
+    }
+   ]
+  },
+  {
+   "id": "p_persist",
+   "stage": "after_approval",
+   "order": 3,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approved_by": [
+     "person"
+    ],
+    "person_answer": [
+     "approved_execpolicy_amendment",
+     "network_policy_amendment"
+    ]
+   },
+   "outcome": "The amendment is persisted and the approval proceeds.",
+   "set": {},
+   "next": "first_attempt_override",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "7",
+     "quote": "`approved_execpolicy_amendment` and network amendments are persisted by"
+    }
+   ]
+  },
+  {
+   "id": "p_person_ok",
+   "stage": "after_approval",
+   "order": 4,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approved_by": [
+     "person"
+    ],
+    "person_answer": [
+     "approved",
+     "approved_for_session",
+     "approved_mcp_policy_amendment"
+    ]
+   },
+   "outcome": "The approval proceeds.",
+   "set": {},
+   "next": "first_attempt_override",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "approvals proceed"
+    }
+   ]
+  },
+  {
+   "id": "p_other_ok",
+   "stage": "after_approval",
+   "order": 5,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approved_by": [
+     "hook",
+     "guardian",
+     "session cache"
+    ]
+   },
+   "outcome": "The approval proceeds.",
+   "set": {},
+   "next": "first_attempt_override",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "approvals proceed"
+    }
+   ]
+  },
+  {
+   "id": "q_human_noclient",
+   "stage": "ask_person",
+   "order": 1,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "capable_client": [
+     "no"
+    ]
+   },
+   "outcome": "No client able to answer a human checkpoint is connected, so the command is rejected (the session cache is not consulted).",
+   "set": {},
+   "next": null,
+   "result": "command rejected",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "2",
+     "quote": "such client connected the command is rejected."
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Human checkpoints never read or write it."
+    }
+   ]
+  },
+  {
+   "id": "q_human_approved",
+   "stage": "ask_person",
+   "order": 2,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "capable_client": [
+     "yes"
+    ],
+    "person_answer": [
+     "approved"
+    ]
+   },
+   "outcome": "The person accepts the human checkpoint (the session cache is not consulted).",
+   "set": {
+    "approved_by": "person"
+   },
+   "next": "after_approval",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "only `accept`, `decline` and `cancel` are offered"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Human checkpoints never read or write it."
+    }
+   ]
+  },
+  {
+   "id": "q_human_denied",
+   "stage": "ask_person",
+   "order": 3,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "capable_client": [
+     "yes"
+    ],
+    "person_answer": [
+     "denied"
+    ]
+   },
+   "outcome": "The person declines; the model sees a rejection.",
+   "set": {},
+   "next": null,
+   "result": "rejection the model sees",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "become a rejection the model sees"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "only `accept`, `decline` and `cancel` are offered"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Human checkpoints never read or write it."
+    }
+   ]
+  },
+  {
+   "id": "q_human_abort",
+   "stage": "ask_person",
+   "order": 4,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "capable_client": [
+     "yes"
+    ],
+    "person_answer": [
+     "abort"
+    ]
+   },
+   "outcome": "The person cancels; `abort` ends the turn.",
+   "set": {},
+   "next": null,
+   "result": "turn ended (abort)",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`abort` ends the"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "only `accept`, `decline` and `cancel` are offered"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Human checkpoints never read or write it."
+    }
+   ]
+  },
+  {
+   "id": "q_cache",
+   "stage": "ask_person",
+   "order": 5,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "session_cache_hit": [
+     "yes"
+    ]
+   },
+   "outcome": "The cacheable request finds an `approved_for_session` entry in the session cache.",
+   "set": {
+    "approved_by": "session cache"
+   },
+   "next": "after_approval",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "requests consult [Codex.Safety.Approvals.session-approval-cache]"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Per-session map from approval key to `approved_for_session`."
+    }
+   ]
+  },
+  {
+   "id": "q_approved",
+   "stage": "ask_person",
+   "order": 6,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "session_cache_hit": [
+     "no"
+    ],
+    "person_answer": [
+     "approved",
+     "approved_for_session",
+     "approved_execpolicy_amendment",
+     "approved_mcp_policy_amendment",
+     "network_policy_amendment"
+    ]
+   },
+   "outcome": "The person approves.",
+   "set": {
+    "approved_by": "person"
+   },
+   "next": "after_approval",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "approvals proceed"
+    }
+   ]
+  },
+  {
+   "id": "q_denied",
+   "stage": "ask_person",
+   "order": 7,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "session_cache_hit": [
+     "no"
+    ],
+    "person_answer": [
+     "denied"
+    ]
+   },
+   "outcome": "The person denies; the model sees a rejection.",
+   "set": {},
+   "next": null,
+   "result": "rejection the model sees: rejected by user",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "become a rejection the model sees"
+    }
+   ]
+  },
+  {
+   "id": "q_abort",
+   "stage": "ask_person",
+   "order": 8,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "session_cache_hit": [
+     "no"
+    ],
+    "person_answer": [
+     "abort"
+    ]
+   },
+   "outcome": "The person cancels; `abort` ends the turn.",
+   "set": {},
+   "next": null,
+   "result": "turn ended (abort)",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`abort` ends the"
+    }
+   ]
+  },
+  {
+   "id": "dr_block",
+   "stage": "deny_read_gate",
+   "order": 1,
+   "when": {
+    "deny_read": [
+     "yes"
+    ],
+    "denial_cause": [
+     "other"
+    ]
+   },
+   "outcome": "With deny-read entries only network retries are allowed, so this denial is returned to the model.",
+   "set": {},
+   "next": null,
+   "result": "denial returned to the model",
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "2",
+     "quote": "With deny-read entries in force, only network retries are allowed, and"
+    }
+   ]
+  },
+  {
+   "id": "dr_network",
+   "stage": "deny_read_gate",
+   "order": 2,
+   "when": {
+    "deny_read": [
+     "yes"
+    ],
+    "denial_cause": [
+     "network proxy blocking a host"
+    ]
+   },
+   "outcome": "A network retry is allowed and keeps the sandbox.",
+   "set": {
+    "retry_mode": "sandboxed with the approved host"
+   },
+   "next": "retry_question",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "2",
+     "quote": "they keep the sandbox."
+    }
+   ]
+  },
+  {
+   "id": "nd_network",
+   "stage": "deny_read_gate",
+   "order": 3,
+   "when": {
+    "deny_read": [
+     "no"
+    ],
+    "denial_cause": [
+     "network proxy blocking a host"
+    ]
+   },
+   "outcome": "A network retry runs sandboxed with the approved host.",
+   "set": {
+    "retry_mode": "sandboxed with the approved host"
+   },
+   "next": "retry_question",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed (or sandboxed with the approved host for a"
+    }
+   ]
+  },
+  {
+   "id": "nd_other",
+   "stage": "deny_read_gate",
+   "order": 4,
+   "when": {
+    "deny_read": [
+     "no"
+    ],
+    "denial_cause": [
+     "other"
+    ]
+   },
+   "outcome": "Without deny-read entries the retry runs unsandboxed.",
+   "set": {
+    "retry_mode": "unsandboxed"
+   },
+   "next": "retry_question",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed"
+    }
+   ]
+  },
+  {
+   "id": "e_no_escalate",
+   "stage": "escalate_gate",
+   "order": 1,
+   "when": {
+    "tool_escalates": [
+     "no"
+    ]
+   },
+   "outcome": "The tool does not escalate, so the denial is returned to the model.",
+   "set": {},
+   "next": null,
+   "result": "denial returned to the model",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "Return the denial to the model if the tool does not escalate"
+    }
+   ]
+  },
+  {
+   "id": "e_never",
+   "stage": "escalate_gate",
+   "order": 2,
+   "when": {
+    "tool_escalates": [
+     "yes"
+    ],
+    "approval_policy": [
+     "never"
+    ]
+   },
+   "outcome": "`never` disallows unsandboxed retries; the denial is returned to the model.",
+   "set": {},
+   "next": null,
+   "result": "denial returned to the model",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "policy disallows unsandboxed retries (`never`, `on-request`, granular"
+    }
+   ]
+  },
+  {
+   "id": "e_onrequest",
+   "stage": "escalate_gate",
+   "order": 3,
+   "when": {
+    "tool_escalates": [
+     "yes"
+    ],
+    "approval_policy": [
+     "on-request"
+    ],
+    "denial_cause": [
+     "other"
+    ]
+   },
+   "outcome": "`on-request` disallows unsandboxed retries; the denial is returned to the model.",
+   "set": {},
+   "next": null,
+   "result": "denial returned to the model",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "policy disallows unsandboxed retries (`never`, `on-request`, granular"
+    }
+   ]
+  },
+  {
+   "id": "e_granular_off",
+   "stage": "escalate_gate",
+   "order": 4,
+   "when": {
+    "tool_escalates": [
+     "yes"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "sw_sandbox_approval": [
+     "off"
+    ]
+   },
+   "outcome": "Granular with `sandbox_approval` off disallows unsandboxed retries; the denial is returned to the model.",
+   "set": {},
+   "next": null,
+   "result": "denial returned to the model",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "policy disallows unsandboxed retries...with `sandbox_approval` off)"
+    }
+   ]
+  },
+  {
+   "id": "e_onrequest_network",
+   "stage": "escalate_gate",
+   "order": 5,
+   "when": {
+    "tool_escalates": [
+     "yes"
+    ],
+    "approval_policy": [
+     "on-request"
+    ],
+    "denial_cause": [
+     "network proxy blocking a host"
+    ]
+   },
+   "outcome": "Under `on-request` a denial caused by the network proxy blocking a host may still be retried.",
+   "set": {},
+   "next": "deny_read_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "caused by the network proxy blocking a host may still be retried."
+    }
+   ]
+  },
+  {
+   "id": "e_untrusted",
+   "stage": "escalate_gate",
+   "order": 6,
+   "when": {
+    "tool_escalates": [
+     "yes"
+    ],
+    "approval_policy": [
+     "untrusted"
+    ]
+   },
+   "outcome": "`untrusted` is not among the policies that disallow unsandboxed retries; continue.",
+   "set": {},
+   "next": "deny_read_gate",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "policy disallows unsandboxed retries (`never`, `on-request`, granular"
+    }
+   ]
+  },
+  {
+   "id": "e_granular_on",
+   "stage": "escalate_gate",
+   "order": 7,
+   "when": {
+    "tool_escalates": [
+     "yes"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "sw_sandbox_approval": [
+     "on"
+    ]
+   },
+   "outcome": "Granular with `sandbox_approval` on is not listed as disallowing unsandboxed retries; continue.",
+   "set": {},
+   "next": "deny_read_gate",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "with `sandbox_approval` off)"
+    }
+   ]
+  },
+  {
+   "id": "o_widen",
+   "stage": "first_attempt_override",
+   "order": 1,
+   "when": {
+    "deny_read": [
+     "yes"
+    ],
+    "escalation_request": [
+     "require_escalated"
+    ],
+    "approved_by": [
+     "person",
+     "hook",
+     "guardian",
+     "session cache"
+    ],
+    "dangerous_let_through": [
+     "no"
+    ]
+   },
+   "outcome": "An approved `require_escalated` widens the sandbox, but deny-read restrictions stay enforced.",
+   "set": {
+    "first_attempt": "widened (deny-read kept)"
+   },
+   "next": "first_attempt_result",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "entries, only an approved `require_escalated` widens it, and even...then deny-read restrictions stay enforced"
+    }
+   ]
+  },
+  {
+   "id": "o_denyread_plain",
+   "stage": "first_attempt_override",
+   "order": 2,
+   "when": {
+    "deny_read": [
+     "yes"
+    ],
+    "escalation_request": [
+     "none"
+    ]
+   },
+   "outcome": "With deny-read entries and no escalation request, nothing widens it; the attempt runs sandboxed.",
+   "set": {
+    "first_attempt": "sandboxed"
+   },
+   "next": "first_attempt_result",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "entries, only an approved `require_escalated` widens it, and even"
+    }
+   ]
+  },
+  {
+   "id": "o_denyread_unapproved",
+   "stage": "first_attempt_override",
+   "order": 3,
+   "when": {
+    "deny_read": [
+     "yes"
+    ],
+    "escalation_request": [
+     "require_escalated"
+    ],
+    "approved_by": [
+     "none"
+    ]
+   },
+   "outcome": "With deny-read entries, an unapproved `require_escalated` does not widen it; the attempt runs sandboxed.",
+   "set": {
+    "first_attempt": "sandboxed"
+   },
+   "next": "first_attempt_result",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "entries, only an approved `require_escalated` widens it, and even"
+    }
+   ]
+  },
+  {
+   "id": "o_bypass",
+   "stage": "first_attempt_override",
+   "order": 4,
+   "when": {
+    "deny_read": [
+     "no"
+    ],
+    "bypass_sandbox": [
+     "yes"
+    ]
+   },
+   "outcome": "An execpolicy `bypass_sandbox` runs the first attempt unsandboxed.",
+   "set": {
+    "first_attempt": "unsandboxed"
+   },
+   "next": "first_attempt_result",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "`bypass_sandbox` or a `require_escalated` request runs the first...attempt unsandboxed"
+    }
+   ]
+  },
+  {
+   "id": "o_escalated",
+   "stage": "first_attempt_override",
+   "order": 5,
+   "when": {
+    "deny_read": [
+     "no"
+    ],
+    "escalation_request": [
+     "require_escalated"
+    ],
+    "dangerous_let_through": [
+     "no"
+    ]
+   },
+   "outcome": "A `require_escalated` request runs the first attempt unsandboxed.",
+   "set": {
+    "first_attempt": "unsandboxed"
+   },
+   "next": "first_attempt_result",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "`bypass_sandbox` or a `require_escalated` request runs the first...attempt unsandboxed"
+    }
+   ]
+  },
+  {
+   "id": "o_sandboxed",
+   "stage": "first_attempt_override",
+   "order": 6,
+   "when": {
+    "deny_read": [
+     "no"
+    ],
+    "bypass_sandbox": [
+     "no"
+    ],
+    "escalation_request": [
+     "none"
+    ]
+   },
+   "outcome": "Everything else runs sandboxed.",
+   "set": {
+    "first_attempt": "sandboxed"
+   },
+   "next": "first_attempt_result",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "everything else runs sandboxed"
+    }
+   ]
+  },
+  {
+   "id": "a_success",
+   "stage": "first_attempt_result",
+   "order": 1,
+   "when": {
+    "first_attempt_result": [
+     "success"
+    ]
+   },
+   "outcome": "Success ends here.",
+   "set": {},
+   "next": null,
+   "result": "success",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "4",
+     "quote": "Success or a non-sandbox error ends here."
+    }
+   ]
+  },
+  {
+   "id": "a_error",
+   "stage": "first_attempt_result",
+   "order": 2,
+   "when": {
+    "first_attempt_result": [
+     "non-sandbox error"
+    ]
+   },
+   "outcome": "A non-sandbox error ends here.",
+   "set": {},
+   "next": null,
+   "result": "non-sandbox error",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "4",
+     "quote": "Success or a non-sandbox error ends here."
+    }
+   ]
+  },
+  {
+   "id": "a_denial",
+   "stage": "first_attempt_result",
+   "order": 3,
+   "when": {
+    "first_attempt_result": [
+     "sandbox denial"
+    ],
+    "first_attempt": [
+     "sandboxed",
+     "widened (deny-read kept)"
+    ]
+   },
+   "outcome": "A sandbox denial continues to escalate-on-denial.",
+   "set": {},
+   "next": "escalate_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "4",
+     "quote": "A sandbox denial continues"
+    }
+   ]
+  },
+  {
+   "id": "g_approved",
+   "stage": "guardian",
+   "order": 1,
+   "when": {
+    "guardian_answer": [
+     "approved"
+    ]
+   },
+   "outcome": "Guardian approves; approvals proceed.",
+   "set": {
+    "approved_by": "guardian"
+   },
+   "next": "after_approval",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "approvals proceed"
+    }
+   ]
+  },
+  {
+   "id": "g_denied",
+   "stage": "guardian",
+   "order": 2,
+   "when": {
+    "guardian_answer": [
+     "denied"
+    ]
+   },
+   "outcome": "Guardian denies; the model sees a rejection.",
+   "set": {},
+   "next": null,
+   "result": "rejection the model sees: automatic approval review denied the action",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "automatic approval review denied the action"
+    }
+   ]
+  },
+  {
+   "id": "g_timed_out",
+   "stage": "guardian",
+   "order": 3,
+   "when": {
+    "guardian_answer": [
+     "timed_out"
+    ]
+   },
+   "outcome": "`timed_out` returns model-specific retry guidance.",
+   "set": {},
+   "next": null,
+   "result": "model-specific retry guidance",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`timed_out` returns model-specific retry guidance"
+    }
+   ]
+  },
+  {
+   "id": "g_declines",
+   "stage": "guardian",
+   "order": 4,
+   "when": {
+    "guardian_answer": [
+     "declines to decide"
+    ]
+   },
+   "outcome": "Guardian declines to decide; ask the person.",
+   "set": {},
+   "next": "ask_person",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "to decide, ask the person."
+    }
+   ]
+  },
+  {
+   "id": "m_forbidden",
+   "stage": "map_requirement",
+   "order": 1,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "forbidden"
+    ]
+   },
+   "outcome": "`forbidden` gives forbidden.",
+   "set": {
+    "requirement": "forbidden"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "1",
+     "quote": "`forbidden` gives forbidden."
+    }
+   ]
+  },
+  {
+   "id": "m_allow",
+   "stage": "map_requirement",
+   "order": 2,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "allow"
+    ]
+   },
+   "outcome": "`allow` gives skip.",
+   "set": {
+    "requirement": "skip",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "2",
+     "quote": "`allow` gives skip."
+    }
+   ]
+  },
+  {
+   "id": "m_never",
+   "stage": "map_requirement",
+   "order": 3,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt",
+     "prompt-user"
+    ],
+    "approval_policy": [
+     "never"
+    ]
+   },
+   "outcome": "Under `never` the prompt becomes forbidden with an explanatory reason.",
+   "set": {
+    "requirement": "forbidden"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "`prompt` or `prompt-user`: under `never`...the prompt becomes forbidden with an"
+    }
+   ]
+  },
+  {
+   "id": "m_rules_off",
+   "stage": "map_requirement",
+   "order": 4,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt",
+     "prompt-user"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "rule-driven"
+    ],
+    "sw_rules": [
+     "off"
+    ]
+   },
+   "outcome": "Granular with `rules` off: the rule-driven prompt becomes forbidden.",
+   "set": {
+    "requirement": "forbidden"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "matching switch off (`rules` for rule-driven prompts,...the prompt becomes forbidden with an"
+    }
+   ]
+  },
+  {
+   "id": "m_sandbox_off",
+   "stage": "map_requirement",
+   "order": 5,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt",
+     "prompt-user"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "other non-rule-driven"
+    ],
+    "sw_sandbox_approval": [
+     "off"
+    ]
+   },
+   "outcome": "Granular with `sandbox_approval` off: the non-rule-driven prompt becomes forbidden.",
+   "set": {
+    "requirement": "forbidden"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "`sandbox_approval` otherwise), the prompt becomes forbidden with an"
+    }
+   ]
+  },
+  {
+   "id": "m_dangerous_through",
+   "stage": "map_requirement",
+   "order": 6,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "heuristic dangerous-command"
+    ],
+    "sw_sandbox_approval": [
+     "off"
+    ]
+   },
+   "outcome": "The heuristic dangerous-command prompt is still let through (no escalation, no amendment) and gives needs-approval.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "yes"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "Exception: granular with `sandbox_approval` off...still lets a heuristic dangerous-command prompt through"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "and `prompt` gives"
+    }
+   ]
+  },
+  {
+   "id": "m_human_plain",
+   "stage": "map_requirement",
+   "order": 7,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt-user"
+    ],
+    "approval_policy": [
+     "untrusted",
+     "on-request"
+    ]
+   },
+   "outcome": "`prompt-user` gives needs-human-approval.",
+   "set": {
+    "requirement": "needs-human-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "Otherwise `prompt-user` gives needs-human-approval"
+    }
+   ]
+  },
+  {
+   "id": "m_human_gran_rules",
+   "stage": "map_requirement",
+   "order": 8,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt-user"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "rule-driven"
+    ],
+    "sw_rules": [
+     "on"
+    ]
+   },
+   "outcome": "Granular with `rules` on: `prompt-user` gives needs-human-approval.",
+   "set": {
+    "requirement": "needs-human-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "Otherwise `prompt-user` gives needs-human-approval"
+    }
+   ]
+  },
+  {
+   "id": "m_human_gran_other",
+   "stage": "map_requirement",
+   "order": 9,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt-user"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "other non-rule-driven",
+     "heuristic dangerous-command"
+    ],
+    "sw_sandbox_approval": [
+     "on"
+    ]
+   },
+   "outcome": "Granular with `sandbox_approval` on: `prompt-user` gives needs-human-approval.",
+   "set": {
+    "requirement": "needs-human-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "Otherwise `prompt-user` gives needs-human-approval"
+    }
+   ]
+  },
+  {
+   "id": "m_prompt_plain",
+   "stage": "map_requirement",
+   "order": 10,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt"
+    ],
+    "approval_policy": [
+     "untrusted",
+     "on-request"
+    ]
+   },
+   "outcome": "`prompt` gives needs-approval with the proposed amendment.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "and `prompt` gives...needs-approval with the proposal from"
+    }
+   ]
+  },
+  {
+   "id": "m_prompt_gran_rules",
+   "stage": "map_requirement",
+   "order": 11,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "rule-driven"
+    ],
+    "sw_rules": [
+     "on"
+    ]
+   },
+   "outcome": "Granular with `rules` on: `prompt` gives needs-approval.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "and `prompt` gives...needs-approval with the proposal from"
+    }
+   ]
+  },
+  {
+   "id": "m_prompt_gran_other",
+   "stage": "map_requirement",
+   "order": 12,
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "prompt_kind": [
+     "other non-rule-driven",
+     "heuristic dangerous-command"
+    ],
+    "sw_sandbox_approval": [
+     "on"
+    ]
+   },
+   "outcome": "Granular with `sandbox_approval` on: `prompt` gives needs-approval.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "and `prompt` gives...needs-approval with the proposal from"
+    }
+   ]
+  },
+  {
+   "id": "d_never",
+   "stage": "map_requirement",
+   "order": 13,
+   "when": {
+    "own_evaluation": [
+     "no"
+    ],
+    "approval_policy": [
+     "never"
+    ]
+   },
+   "outcome": "The default never asks under `never`.",
+   "set": {
+    "requirement": "skip",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "use a default: never asks under...`never`;"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.approval-requirement",
+     "quote": "Run without asking"
+    }
+   ]
+  },
+  {
+   "id": "d_untrusted",
+   "stage": "map_requirement",
+   "order": 14,
+   "when": {
+    "own_evaluation": [
+     "no"
+    ],
+    "approval_policy": [
+     "untrusted"
+    ]
+   },
+   "outcome": "The default asks under `untrusted`.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "asks under `untrusted`"
+    }
+   ]
+  },
+  {
+   "id": "d_onreq_restricted",
+   "stage": "map_requirement",
+   "order": 15,
+   "when": {
+    "own_evaluation": [
+     "no"
+    ],
+    "approval_policy": [
+     "on-request"
+    ],
+    "fs_profile": [
+     "restricted"
+    ]
+   },
+   "outcome": "Under on-request the default asks for a restricted filesystem profile.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "under on-request/granular asks only for a...restricted filesystem profile"
+    }
+   ]
+  },
+  {
+   "id": "d_gran_restricted_on",
+   "stage": "map_requirement",
+   "order": 16,
+   "when": {
+    "own_evaluation": [
+     "no"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "sw_sandbox_approval": [
+     "on"
+    ],
+    "fs_profile": [
+     "restricted"
+    ]
+   },
+   "outcome": "Under granular the default asks for a restricted filesystem profile.",
+   "set": {
+    "requirement": "needs-approval",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "under on-request/granular asks only for a...restricted filesystem profile"
+    }
+   ]
+  },
+  {
+   "id": "d_gran_restricted_off",
+   "stage": "map_requirement",
+   "order": 17,
+   "when": {
+    "own_evaluation": [
+     "no"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "sw_sandbox_approval": [
+     "off"
+    ],
+    "fs_profile": [
+     "restricted"
+    ]
+   },
+   "outcome": "Granular with `sandbox_approval` off rejects instead of asking.",
+   "set": {
+    "requirement": "forbidden"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "(granular with `sandbox_approval` off...rejects instead)."
+    }
+   ]
+  },
+  {
+   "id": "d_unrestricted",
+   "stage": "map_requirement",
+   "order": 18,
+   "when": {
+    "own_evaluation": [
+     "no"
+    ],
+    "approval_policy": [
+     "on-request",
+     "granular"
+    ],
+    "fs_profile": [
+     "not restricted"
+    ]
+   },
+   "outcome": "The default does not ask for an unrestricted profile.",
+   "set": {
+    "requirement": "skip",
+    "dangerous_let_through": "no"
+   },
+   "next": "requirement_gate",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "under on-request/granular asks only for a"
+    }
+   ]
+  },
+  {
+   "id": "t_forbidden",
+   "stage": "requirement_gate",
+   "order": 1,
+   "when": {
+    "requirement": [
+     "forbidden"
+    ]
+   },
+   "outcome": "Forbidden returns at once with a reason for the model.",
+   "set": {},
+   "next": null,
+   "result": "rejection with a reason returned to the model",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "1",
+     "quote": "forbidden returns at once"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.approval-requirement",
+     "quote": "Reject with a reason returned to the model."
+    }
+   ]
+  },
+  {
+   "id": "t_skip",
+   "stage": "requirement_gate",
+   "order": 2,
+   "when": {
+    "requirement": [
+     "skip"
+    ],
+    "strict_auto_review": [
+     "off"
+    ]
+   },
+   "outcome": "Skip proceeds silently.",
+   "set": {
+    "approved_by": "none"
+   },
+   "next": "first_attempt_override",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "1",
+     "quote": "Skip proceeds...silently unless strict auto-review is on"
+    }
+   ]
+  },
+  {
+   "id": "t_skip_strict",
+   "stage": "requirement_gate",
+   "order": 3,
+   "when": {
+    "requirement": [
+     "skip"
+    ],
+    "strict_auto_review": [
+     "on"
+    ]
+   },
+   "outcome": "With strict auto-review on, skip runs route-request.",
+   "set": {},
+   "next": "route_checkpoint",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "1",
+     "quote": "silently unless strict auto-review is on; anything else runs"
+    }
+   ]
+  },
+  {
+   "id": "t_route",
+   "stage": "requirement_gate",
+   "order": 4,
+   "when": {
+    "requirement": [
+     "needs-approval",
+     "needs-human-approval"
+    ]
+   },
+   "outcome": "Anything else runs route-request.",
+   "set": {},
+   "next": "route_checkpoint",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "1",
+     "quote": "anything else runs"
+    }
+   ]
+  },
+  {
+   "id": "ra_approved",
+   "stage": "retry_answer",
+   "order": 1,
+   "when": {
+    "retry_answer": [
+     "approved",
+     "approved_for_session",
+     "approved_mcp_policy_amendment"
+    ]
+   },
+   "outcome": "The retry is approved; retry once.",
+   "set": {},
+   "next": "retry_run",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "approvals proceed"
+    }
+   ]
+  },
+  {
+   "id": "ra_amend",
+   "stage": "retry_answer",
+   "order": 2,
+   "when": {
+    "retry_answer": [
+     "approved_execpolicy_amendment",
+     "network_policy_amendment"
+    ]
+   },
+   "outcome": "The amendment is persisted and the retry runs once.",
+   "set": {},
+   "next": "retry_run",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "7",
+     "quote": "`approved_execpolicy_amendment` and network amendments are persisted by"
+    }
+   ]
+  },
+  {
+   "id": "ra_denied",
+   "stage": "retry_answer",
+   "order": 3,
+   "when": {
+    "retry_answer": [
+     "denied"
+    ]
+   },
+   "outcome": "The retry is denied; the model sees a rejection.",
+   "set": {},
+   "next": null,
+   "result": "rejection the model sees",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "Ask again with a retry reason"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "become a rejection the model sees"
+    }
+   ]
+  },
+  {
+   "id": "ra_timed_out",
+   "stage": "retry_answer",
+   "order": 4,
+   "when": {
+    "retry_answer": [
+     "timed_out"
+    ]
+   },
+   "outcome": "`timed_out` returns model-specific retry guidance.",
+   "set": {},
+   "next": null,
+   "result": "model-specific retry guidance",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "Ask again with a retry reason"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`timed_out` returns model-specific retry guidance"
+    }
+   ]
+  },
+  {
+   "id": "ra_abort",
+   "stage": "retry_answer",
+   "order": 5,
+   "when": {
+    "retry_answer": [
+     "abort"
+    ]
+   },
+   "outcome": "`abort` ends the turn.",
+   "set": {},
+   "next": null,
+   "result": "turn ended (abort)",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "Ask again with a retry reason"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "`abort` ends the"
+    }
+   ]
+  },
+  {
+   "id": "rq_skip",
+   "stage": "retry_question",
+   "order": 1,
+   "when": {
+    "approved_by": [
+     "person",
+     "hook"
+    ],
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "denial_cause": [
+     "other"
+    ]
+   },
+   "outcome": "A person or hook already approved this call, so the retry question is skipped.",
+   "set": {},
+   "next": "retry_run",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "The question is skipped when a...person or hook already approved this call"
+    }
+   ]
+  },
+  {
+   "id": "rq_human",
+   "stage": "retry_question",
+   "order": 2,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ]
+   },
+   "outcome": "A human checkpoint is never skipped: ask again with a retry reason.",
+   "set": {},
+   "next": "retry_answer",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "(never for a human"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "3",
+     "quote": "including an escalated retry"
+    }
+   ]
+  },
+  {
+   "id": "rq_network",
+   "stage": "retry_question",
+   "order": 3,
+   "when": {
+    "denial_cause": [
+     "network proxy blocking a host"
+    ]
+   },
+   "outcome": "A network retry is never skipped: ask again with the network retry reason.",
+   "set": {},
+   "next": "retry_answer",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "checkpoint or a network retry)"
+    }
+   ]
+  },
+  {
+   "id": "rq_guardian",
+   "stage": "retry_question",
+   "order": 4,
+   "when": {
+    "approved_by": [
+     "guardian"
+    ]
+   },
+   "outcome": "A Guardian approval does not carry over; ask again with a retry reason.",
+   "set": {},
+   "next": "retry_answer",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "a Guardian approval does not carry"
+    }
+   ]
+  },
+  {
+   "id": "rq_none",
+   "stage": "retry_question",
+   "order": 5,
+   "when": {
+    "approved_by": [
+     "none"
+    ]
+   },
+   "outcome": "Nobody approved this call, so ask again with a generic denial reason.",
+   "set": {},
+   "next": "retry_answer",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "Ask again with a retry reason"
+    }
+   ]
+  },
+  {
+   "id": "x_unsandboxed",
+   "stage": "retry_run",
+   "order": 1,
+   "when": {
+    "retry_mode": [
+     "unsandboxed"
+    ]
+   },
+   "outcome": "Retry once, unsandboxed, and record sandbox outcome `escalated`.",
+   "set": {},
+   "next": null,
+   "result": "retried once unsandboxed; sandbox outcome `escalated`",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Record sandbox outcome `escalated`."
+    }
+   ]
+  },
+  {
+   "id": "x_network",
+   "stage": "retry_run",
+   "order": 2,
+   "when": {
+    "retry_mode": [
+     "sandboxed with the approved host"
+    ]
+   },
+   "outcome": "Retry once, sandboxed with the approved host, and record sandbox outcome `escalated`.",
+   "set": {},
+   "next": null,
+   "result": "retried once sandboxed with the approved host; sandbox outcome `escalated`",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Retry once, unsandboxed (or sandboxed with the approved host for a"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "4",
+     "quote": "Record sandbox outcome `escalated`."
+    }
+   ]
+  },
+  {
+   "id": "f_strict",
+   "stage": "route_checkpoint",
+   "order": 1,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "strict_auto_review": [
+     "on"
+    ]
+   },
+   "outcome": "A human checkpoint is required but strict auto-review forces automatic review: reject.",
+   "set": {},
+   "next": null,
+   "result": "rejected",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "1",
+     "quote": "If a human checkpoint is required but the session must use automatic...review (strict auto-review,"
+    }
+   ]
+  },
+  {
+   "id": "f_forced",
+   "stage": "route_checkpoint",
+   "order": 2,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "auto_review_forced": [
+     "yes"
+    ]
+   },
+   "outcome": "A human checkpoint is required but a managed reviewer requirement or the model forces automatic review: reject.",
+   "set": {},
+   "next": null,
+   "result": "rejected",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "1",
+     "quote": "`user`, or a model that requires review), reject."
+    }
+   ]
+  },
+  {
+   "id": "f_pass_human",
+   "stage": "route_checkpoint",
+   "order": 3,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ],
+    "strict_auto_review": [
+     "off"
+    ],
+    "auto_review_forced": [
+     "no"
+    ]
+   },
+   "outcome": "Automatic review is not required, so the checkpoint continues to the hooks.",
+   "set": {},
+   "next": "route_hooks",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "1",
+     "quote": "If a human checkpoint is required but the session must use automatic"
+    }
+   ]
+  },
+  {
+   "id": "f_pass_other",
+   "stage": "route_checkpoint",
+   "order": 4,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ]
+   },
+   "outcome": "Not a human checkpoint, so continue to the hooks.",
+   "set": {},
+   "next": "route_hooks",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "1",
+     "quote": "If a human checkpoint is required but the session must use automatic"
+    }
+   ]
+  },
+  {
+   "id": "h_deny",
+   "stage": "route_hooks",
+   "order": 1,
+   "when": {
+    "hook_outcome": [
+     "deny"
+    ]
+   },
+   "outcome": "A hook deny wins outright and becomes a rejection the model sees.",
+   "set": {},
+   "next": null,
+   "result": "rejection the model sees",
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "2",
+     "quote": "deny wins outright"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "6",
+     "quote": "become a rejection the model sees"
+    }
+   ]
+  },
+  {
+   "id": "h_allow",
+   "stage": "route_hooks",
+   "order": 2,
+   "when": {
+    "hook_outcome": [
+     "allow"
+    ],
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ]
+   },
+   "outcome": "A hook allow approves.",
+   "set": {
+    "approved_by": "hook"
+   },
+   "next": "after_approval",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "2",
+     "quote": "A hook allow approves, except for human"
+    }
+   ]
+  },
+  {
+   "id": "h_allow_human",
+   "stage": "route_hooks",
+   "order": 3,
+   "when": {
+    "hook_outcome": [
+     "allow"
+    ],
+    "requirement": [
+     "needs-human-approval"
+    ]
+   },
+   "outcome": "A hook allow does not satisfy a human checkpoint, which still goes to a person.",
+   "set": {},
+   "next": "ask_person",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "2",
+     "quote": "checkpoints, which still go to a person."
+    }
+   ]
+  },
+  {
+   "id": "h_none",
+   "stage": "route_hooks",
+   "order": 4,
+   "when": {
+    "hook_outcome": [
+     "no decision"
+    ]
+   },
+   "outcome": "Otherwise pick the reviewer.",
+   "set": {},
+   "next": "route_reviewer",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "Otherwise pick the reviewer"
+    }
+   ]
+  },
+  {
+   "id": "r_human",
+   "stage": "route_reviewer",
+   "order": 1,
+   "when": {
+    "requirement": [
+     "needs-human-approval"
+    ]
+   },
+   "outcome": "Human checkpoints go to the person.",
+   "set": {},
+   "next": "ask_person",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "Otherwise pick the reviewer: human checkpoints go to the person; else"
+    }
+   ]
+  },
+  {
+   "id": "r_guardian",
+   "stage": "route_reviewer",
+   "order": 2,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approval_policy": [
+     "on-request",
+     "granular"
+    ],
+    "approvals_reviewer": [
+     "auto_review"
+    ]
+   },
+   "outcome": "Offer to Guardian, since the policy is on-request or granular and the reviewer is `auto_review`.",
+   "set": {},
+   "next": "guardian",
+   "result": null,
+   "basis": "stated",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "or granular and the reviewer is `auto_review`; if Guardian declines"
+    }
+   ]
+  },
+  {
+   "id": "r_person_user",
+   "stage": "route_reviewer",
+   "order": 3,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approvals_reviewer": [
+     "user"
+    ]
+   },
+   "outcome": "With reviewer `user` Guardian is not offered; ask the person.",
+   "set": {},
+   "next": "ask_person",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "or granular and the reviewer is `auto_review`; if Guardian declines"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    }
+   ]
+  },
+  {
+   "id": "r_person_policy",
+   "stage": "route_reviewer",
+   "order": 4,
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approval_policy": [
+     "untrusted",
+     "never"
+    ],
+    "approvals_reviewer": [
+     "auto_review"
+    ]
+   },
+   "outcome": "The policy is not on-request or granular, so Guardian is not offered; ask the person.",
+   "set": {},
+   "next": "ask_person",
+   "result": null,
+   "basis": "by exclusion",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "offer to [Codex.Safety.Guardian.review] when the policy is on-request"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "4",
+     "quote": "Ask the person: emit an exec, patch or permissions approval request on"
+    }
+   ]
+  }
+ ],
+ "inputs": [
+  {
+   "id": "approval_policy",
+   "label": "Approval policy",
+   "values": [
+    "untrusted",
+    "on-request",
+    "granular",
+    "never"
+   ],
+   "default": "on-request",
+   "about": {
+    "fqn": "Codex.Safety.Approvals.approval-policy",
+    "quote": "Key `approval_policy`"
+   }
+  },
+  {
+   "id": "approvals_reviewer",
+   "label": "Approvals reviewer",
+   "values": [
+    "user",
+    "auto_review"
+   ],
+   "default": "user",
+   "about": {
+    "fqn": "Codex.Safety.Approvals.approvals-reviewer",
+    "quote": "Who answers approvals that reach review"
+   }
+  },
+  {
+   "id": "sw_rules",
+   "label": "Granular switch `rules`",
+   "values": [
+    "on",
+    "off"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "3",
+    "quote": "matching switch off (`rules` for rule-driven prompts,"
+   }
+  },
+  {
+   "id": "sw_sandbox_approval",
+   "label": "Granular switch `sandbox_approval`",
+   "values": [
+    "on",
+    "off"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "3",
+    "quote": "`sandbox_approval` otherwise"
+   }
+  },
+  {
+   "id": "own_evaluation",
+   "label": "Tool has its own evaluation",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "4",
+    "quote": "Tools without their own evaluation use a default"
+   }
+  },
+  {
+   "id": "execpolicy_decision",
+   "label": "Execpolicy decision",
+   "values": [
+    "allow",
+    "prompt",
+    "prompt-user",
+    "forbidden"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "3",
+    "quote": "`prompt` or `prompt-user`"
+   }
+  },
+  {
+   "id": "prompt_kind",
+   "label": "Kind of prompt",
+   "values": [
+    "rule-driven",
+    "heuristic dangerous-command",
+    "other non-rule-driven"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "3",
+    "quote": "still lets a heuristic dangerous-command prompt through"
+   }
+  },
+  {
+   "id": "fs_profile",
+   "label": "Filesystem profile",
+   "values": [
+    "restricted",
+    "not restricted"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.requirement-mapping",
+    "step": "4",
+    "quote": "restricted filesystem profile"
+   }
+  },
+  {
+   "id": "bypass_sandbox",
+   "label": "Execpolicy `bypass_sandbox`",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.approval-requirement",
+    "quote": "`bypass_sandbox` set only by explicit execpolicy allow rules"
+   }
+  },
+  {
+   "id": "strict_auto_review",
+   "label": "Strict auto-review",
+   "values": [
+    "on",
+    "off"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "1",
+    "quote": "silently unless strict auto-review is on"
+   }
+  },
+  {
+   "id": "auto_review_forced",
+   "label": "Automatic review forced (managed reviewer requirement forbidding user, or a model that requires review)",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "1",
+    "quote": "`user`, or a model that requires review), reject."
+   }
+  },
+  {
+   "id": "hook_outcome",
+   "label": "PermissionRequest hook outcome",
+   "values": [
+    "deny",
+    "allow",
+    "no decision"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "2",
+    "quote": "deny wins outright"
+   }
+  },
+  {
+   "id": "guardian_answer",
+   "label": "Guardian answer",
+   "values": [
+    "approved",
+    "denied",
+    "timed_out",
+    "declines to decide"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "3",
+    "quote": "if Guardian declines"
+   }
+  },
+  {
+   "id": "capable_client",
+   "label": "Capable client connected (experimentalApi and requiredHumanApproval)",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.human-checkpoint",
+    "step": "2",
+    "quote": "`experimentalApi: true` and `requiredHumanApproval: true`"
+   }
+  },
+  {
+   "id": "session_cache_hit",
+   "label": "Session approval cache hit",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.session-approval-cache",
+    "quote": "Per-session map from approval key to `approved_for_session`."
+   }
+  },
+  {
+   "id": "person_answer",
+   "label": "The person's answer",
+   "values": [
+    "approved",
+    "approved_for_session",
+    "approved_execpolicy_amendment",
+    "approved_mcp_policy_amendment",
+    "network_policy_amendment",
+    "denied",
+    "abort"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.review-decision",
+    "quote": "`denied` carries a rejection message and lets the turn continue"
+   }
+  },
+  {
+   "id": "call_cancelled",
+   "label": "Call cancelled meanwhile",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.route-request",
+    "step": "5",
+    "quote": "human checkpoint's call was cancelled meanwhile."
+   }
+  },
+  {
+   "id": "escalation_request",
+   "label": "Escalation request",
+   "values": [
+    "none",
+    "require_escalated"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "2",
+    "quote": "`bypass_sandbox` or a `require_escalated` request runs the first"
+   }
+  },
+  {
+   "id": "deny_read",
+   "label": "Profile has deny-read entries",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "2",
+    "quote": "If the profile has deny-read"
+   }
+  },
+  {
+   "id": "first_attempt_result",
+   "label": "How the first attempt ends",
+   "values": [
+    "success",
+    "non-sandbox error",
+    "sandbox denial"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+    "step": "4",
+    "quote": "Success or a non-sandbox error ends here. A sandbox denial continues"
+   }
+  },
+  {
+   "id": "denial_cause",
+   "label": "Cause of the sandbox denial",
+   "values": [
+    "network proxy blocking a host",
+    "other"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "step": "1",
+    "quote": "caused by the network proxy blocking a host may still be retried."
+   }
+  },
+  {
+   "id": "tool_escalates",
+   "label": "Tool escalates on denial",
+   "values": [
+    "yes",
+    "no"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "step": "1",
+    "quote": "Return the denial to the model if the tool does not escalate"
+   }
+  },
+  {
+   "id": "retry_answer",
+   "label": "Answer to the retry question",
+   "values": [
+    "approved",
+    "approved_for_session",
+    "approved_execpolicy_amendment",
+    "approved_mcp_policy_amendment",
+    "network_policy_amendment",
+    "denied",
+    "timed_out",
+    "abort"
+   ],
+   "default": null,
+   "about": {
+    "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+    "step": "3",
+    "quote": "Ask again with a retry reason"
+   }
+  }
+ ],
+ "derived": [
+  {
+   "id": "requirement",
+   "label": "Approval requirement",
+   "values": [
+    "unset",
+    "skip",
+    "needs-approval",
+    "needs-human-approval",
+    "forbidden"
+   ]
+  },
+  {
+   "id": "dangerous_let_through",
+   "label": "Heuristic dangerous-command prompt let through (no escalation, no amendment)",
+   "values": [
+    "unset",
+    "yes",
+    "no"
+   ]
+  },
+  {
+   "id": "approved_by",
+   "label": "Who approved the call",
+   "values": [
+    "unset",
+    "none",
+    "hook",
+    "guardian",
+    "person",
+    "session cache"
+   ]
+  },
+  {
+   "id": "first_attempt",
+   "label": "How the first attempt runs",
+   "values": [
+    "unset",
+    "sandboxed",
+    "unsandboxed",
+    "widened (deny-read kept)"
+   ]
+  },
+  {
+   "id": "retry_mode",
+   "label": "How the retry runs",
+   "values": [
+    "unset",
+    "unsandboxed",
+    "sandboxed with the approved host"
+   ]
+  }
+ ],
+ "stages": [
+  {
+   "id": "map_requirement",
+   "behavior": "Codex.Safety.Approvals.requirement-mapping",
+   "title": "Turn the execpolicy decision into an approval requirement"
+  },
+  {
+   "id": "requirement_gate",
+   "behavior": "Codex.Safety.Approvals.attempt-with-escalation",
+   "title": "Compute the requirement; forbidden returns, skip proceeds"
+  },
+  {
+   "id": "route_checkpoint",
+   "behavior": "Codex.Safety.Approvals.route-request",
+   "title": "Human checkpoint but session must use automatic review"
+  },
+  {
+   "id": "route_hooks",
+   "behavior": "Codex.Safety.Approvals.route-request",
+   "title": "Run PermissionRequest hooks"
+  },
+  {
+   "id": "route_reviewer",
+   "behavior": "Codex.Safety.Approvals.route-request",
+   "title": "Pick the reviewer"
+  },
+  {
+   "id": "guardian",
+   "behavior": "Codex.Safety.Approvals.route-request",
+   "title": "Offer to Guardian"
+  },
+  {
+   "id": "ask_person",
+   "behavior": "Codex.Safety.Approvals.route-request",
+   "title": "Ask the person"
+  },
+  {
+   "id": "after_approval",
+   "behavior": "Codex.Safety.Approvals.route-request",
+   "title": "After an approval: abort check and persist amendments"
+  },
+  {
+   "id": "first_attempt_override",
+   "behavior": "Codex.Safety.Approvals.attempt-with-escalation",
+   "title": "Choose the first-attempt override"
+  },
+  {
+   "id": "first_attempt_result",
+   "behavior": "Codex.Safety.Approvals.attempt-with-escalation",
+   "title": "Run the attempt and read its result"
+  },
+  {
+   "id": "escalate_gate",
+   "behavior": "Codex.Safety.Approvals.escalate-on-denial",
+   "title": "Return the denial unless the policy allows unsandboxed retries"
+  },
+  {
+   "id": "deny_read_gate",
+   "behavior": "Codex.Safety.Approvals.escalate-on-denial",
+   "title": "With deny-read entries only network retries"
+  },
+  {
+   "id": "retry_question",
+   "behavior": "Codex.Safety.Approvals.escalate-on-denial",
+   "title": "Ask again with a retry reason, or skip the question"
+  },
+  {
+   "id": "retry_answer",
+   "behavior": "Codex.Safety.Approvals.escalate-on-denial",
+   "title": "Answer to the retry question"
+  },
+  {
+   "id": "retry_run",
+   "behavior": "Codex.Safety.Approvals.escalate-on-denial",
+   "title": "Retry once"
+  }
+ ],
+ "start": "map_requirement",
+ "constraints": [
+  {
+   "input": "bypass_sandbox",
+   "values": [
+    "yes"
+   ],
+   "only_when": {
+    "execpolicy_decision": [
+     "allow"
+    ],
+    "own_evaluation": [
+     "yes"
+    ]
+   },
+   "what": "`bypass_sandbox` is set only by explicit execpolicy allow rules.",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.approval-requirement",
+     "quote": "`bypass_sandbox` set only by explicit execpolicy allow rules"
+    }
+   ]
+  },
+  {
+   "input": "person_answer",
+   "values": [
+    "approved_for_session",
+    "approved_execpolicy_amendment",
+    "approved_mcp_policy_amendment",
+    "network_policy_amendment"
+   ],
+   "only_when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ]
+   },
+   "what": "A human checkpoint offers only accept, decline and cancel, with no amendment or session option.",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "only `accept`, `decline` and `cancel` are offered"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "no amendment or session option."
+    }
+   ]
+  },
+  {
+   "input": "retry_answer",
+   "values": [
+    "approved_for_session",
+    "approved_execpolicy_amendment",
+    "approved_mcp_policy_amendment",
+    "network_policy_amendment",
+    "timed_out"
+   ],
+   "only_when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ]
+   },
+   "what": "The escalated retry of a human checkpoint needs its own decision, again only accept, decline or cancel.",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "1",
+     "quote": "only `accept`, `decline` and `cancel` are offered"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.human-checkpoint",
+     "step": "3",
+     "quote": "including an escalated retry"
+    }
+   ]
+  },
+  {
+   "input": "session_cache_hit",
+   "values": [
+    "yes"
+   ],
+   "only_when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ]
+   },
+   "what": "Human checkpoints never read or write the session approval cache.",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.session-approval-cache",
+     "quote": "Human checkpoints never read or write it."
+    }
+   ]
+  },
+  {
+   "input": "person_answer",
+   "values": [
+    "approved_execpolicy_amendment"
+   ],
+   "only_when": {
+    "dangerous_let_through": [
+     "no"
+    ]
+   },
+   "what": "A heuristic dangerous-command prompt let through under granular carries no amendment.",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "escalation, no amendment)"
+    }
+   ]
+  },
+  {
+   "input": "retry_answer",
+   "values": [
+    "approved_execpolicy_amendment"
+   ],
+   "only_when": {
+    "dangerous_let_through": [
+     "no"
+    ]
+   },
+   "what": "A heuristic dangerous-command prompt let through under granular carries no amendment.",
+   "cites": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "escalation, no amendment)"
+    }
+   ]
+  }
+ ],
+ "undecided": [
+  {
+   "when": {
+    "first_attempt": [
+     "unsandboxed"
+    ],
+    "first_attempt_result": [
+     "sandbox denial"
+    ]
+   },
+   "stage": "first_attempt_result",
+   "blocks": true,
+   "what": "The prose never says that a first attempt run unsandboxed can end in a sandbox denial, nor what would follow.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "attempt unsandboxed; everything else runs sandboxed."
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "4",
+     "quote": "A sandbox denial continues"
+    }
+   ]
+  },
+  {
+   "when": {
+    "dangerous_let_through": [
+     "yes"
+    ],
+    "escalation_request": [
+     "require_escalated"
+    ]
+   },
+   "stage": "first_attempt_override",
+   "blocks": true,
+   "what": "A dangerous-command prompt let through with 'no escalation' meets a `require_escalated` request; it is not said whether the first attempt still runs unsandboxed or widened.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "escalation, no amendment), because reviewing it grants nothing new."
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "`bypass_sandbox` or a `require_escalated` request runs the first"
+    }
+   ]
+  },
+  {
+   "when": {
+    "own_evaluation": [
+     "yes"
+    ],
+    "execpolicy_decision": [
+     "prompt-user"
+    ],
+    "prompt_kind": [
+     "heuristic dangerous-command"
+    ],
+    "approval_policy": [
+     "granular"
+    ],
+    "sw_sandbox_approval": [
+     "off"
+    ]
+   },
+   "stage": "map_requirement",
+   "blocks": true,
+   "what": "Whether the dangerous-command exception (let through as a plain prompt) also applies to a `prompt-user` decision is not said.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "3",
+     "quote": "still lets a heuristic dangerous-command prompt through"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.requirement-mapping",
+     "step": "4",
+     "quote": "Otherwise `prompt-user` gives needs-human-approval"
+    }
+   ]
+  },
+  {
+   "when": {
+    "approved_by": [
+     "session cache"
+    ],
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "denial_cause": [
+     "other"
+    ]
+   },
+   "stage": "retry_question",
+   "blocks": true,
+   "what": "Whether an approval found in the session cache counts as 'a person already approved this call' for skipping the retry question is not said.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "person or hook already approved this call (never for a human"
+    }
+   ]
+  },
+  {
+   "when": {
+    "approval_policy": [
+     "granular"
+    ],
+    "sw_sandbox_approval": [
+     "on"
+    ],
+    "tool_escalates": [
+     "yes"
+    ]
+   },
+   "stage": "escalate_gate",
+   "blocks": false,
+   "what": "Step 1 lists only granular with `sandbox_approval` off as disallowing retries, but the config says granular is 'like on-request', which returns sandbox failures to the model.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "policy disallows unsandboxed retries (`never`, `on-request`, granular"
+    },
+    {
+     "fqn": "Codex.Safety.Approvals.approval-policy",
+     "quote": "Like on-request, with per-category switches"
+    }
+   ]
+  },
+  {
+   "when": {
+    "approval_policy": [
+     "on-request"
+    ],
+    "denial_cause": [
+     "network proxy blocking a host"
+    ],
+    "tool_escalates": [
+     "yes"
+    ]
+   },
+   "stage": "escalate_gate",
+   "blocks": false,
+   "what": "'may still be retried' does not say under which further condition the network retry happens.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "1",
+     "quote": "caused by the network proxy blocking a host may still be retried."
+    }
+   ]
+  },
+  {
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "call_cancelled": [
+     "yes"
+    ]
+   },
+   "stage": "after_approval",
+   "blocks": false,
+   "what": "Only a human checkpoint's cancelled call is turned into `abort`; what cancellation does to other approved calls is not said.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "5",
+     "quote": "human checkpoint's call was cancelled meanwhile."
+    }
+   ]
+  },
+  {
+   "when": {
+    "deny_read": [
+     "yes"
+    ],
+    "escalation_request": [
+     "require_escalated"
+    ],
+    "approved_by": [
+     "none"
+    ]
+   },
+   "stage": "first_attempt_override",
+   "blocks": false,
+   "what": "Whether a skip requirement (no one asked) counts as an 'approved' `require_escalated` for widening is not said.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.attempt-with-escalation",
+     "step": "2",
+     "quote": "entries, only an approved `require_escalated` widens it, and even"
+    }
+   ]
+  },
+  {
+   "when": {},
+   "stage": "retry_answer",
+   "blocks": false,
+   "what": "Who answers the retry question (hooks, Guardian or the person) is not spelled out; it is modelled as a single answer.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.escalate-on-denial",
+     "step": "3",
+     "quote": "Ask again with a retry reason"
+    }
+   ]
+  },
+  {
+   "when": {
+    "requirement": [
+     "skip",
+     "needs-approval"
+    ],
+    "approval_policy": [
+     "untrusted",
+     "never"
+    ],
+    "approvals_reviewer": [
+     "auto_review"
+    ]
+   },
+   "stage": "route_reviewer",
+   "blocks": false,
+   "what": "With reviewer `auto_review` but a policy other than on-request or granular, step 3 does not say who reviews; the person is assumed.",
+   "near": [
+    {
+     "fqn": "Codex.Safety.Approvals.route-request",
+     "step": "3",
+     "quote": "offer to [Codex.Safety.Guardian.review] when the policy is on-request"
+    }
+   ]
+  }
+ ],
+ "examples": [
+  {
+   "name": "on-request + sandbox denial, not the network",
+   "values": {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "policy never + a prompt verdict",
+   "values": {
+    "approval_policy": "never",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "on-request + network proxy blocks a host",
+   "values": {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "network proxy blocking a host",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "granular + sandbox_approval off + rule-driven prompt",
+   "values": {
+    "approval_policy": "granular",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "off",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "untrusted + allow verdict",
+   "values": {
+    "approval_policy": "untrusted",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "allow",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "prompt-user verdict + reviewer auto_review",
+   "values": {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "auto_review",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt-user",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "hook deny",
+   "values": {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "deny",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "granular + auto_review + Guardian declines to decide",
+   "values": {
+    "approval_policy": "granular",
+    "approvals_reviewer": "auto_review",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "declines to decide",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "no",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "other",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  },
+  {
+   "name": "deny-read entries + network denial + on-request",
+   "values": {
+    "approval_policy": "on-request",
+    "approvals_reviewer": "user",
+    "sw_rules": "on",
+    "sw_sandbox_approval": "on",
+    "own_evaluation": "yes",
+    "execpolicy_decision": "prompt",
+    "prompt_kind": "rule-driven",
+    "fs_profile": "restricted",
+    "bypass_sandbox": "no",
+    "strict_auto_review": "off",
+    "auto_review_forced": "no",
+    "hook_outcome": "no decision",
+    "guardian_answer": "approved",
+    "capable_client": "yes",
+    "session_cache_hit": "no",
+    "person_answer": "approved",
+    "call_cancelled": "no",
+    "escalation_request": "none",
+    "deny_read": "yes",
+    "first_attempt_result": "sandbox denial",
+    "denial_cause": "network proxy blocking a host",
+    "tool_escalates": "yes",
+    "retry_answer": "approved"
+   }
+  }
+ ],
+ "rejected_rules": [],
+ "meta": {
+  "task": "policy",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "built_at": "2026-12-12T08:45:02Z",
+  "source_hash": "1f63c74bb5741265",
+  "kept": 83,
+  "dropped": 0,
+  "citations_dropped": 0,
+  "usage": {
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 163020,
+   "input_tokens": 3531,
+   "output_tokens": 63784
+  },
+  "seconds": 1416
+ }
+}

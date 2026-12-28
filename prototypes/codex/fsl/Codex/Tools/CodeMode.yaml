@@ -1,0 +1,112 @@
+component: Codex.Tools.CodeMode
+description: >
+  An alternative tool surface in which the model writes JavaScript that calls
+  tools, instead of calling them one at a time. The model gets a freeform
+  `exec` tool whose input is raw JavaScript, run as an async module in a
+  fresh V8 isolate; every eligible tool is available inside the script as
+  `await tools.NAME(args)` with a TypeScript declaration in the description.
+  A second tool, `wait`, resumes or terminates a script that yielded. The
+  point is to let one model step chain many tool calls, loop, filter large
+  results in code, and return only what matters to the context window.
+
+  Selection: the model catalog's `tool_mode` wins; otherwise features
+  `code_mode_only` (code mode only) and `code_mode` (under development, off)
+  pick CodeModeOnly or CodeMode, else Direct. In CodeMode the model sees the
+  normal direct tools plus exec; in CodeModeOnly most tools are reachable
+  only through exec. If the code-mode host is unavailable, CodeMode falls
+  back to Direct.
+
+  Implemented across `codex-code-mode-protocol` (the session and gRPC
+  contracts, description and declaration rendering), `codex-code-mode-runtime`
+  (V8 isolates, one cell per exec), `codex-code-mode-host` (a separate
+  process serving the runtime over gRPC on stdio), `codex-code-mode` (the
+  gRPC client provider) and `core/src/tools/code_mode/` (the exec and wait
+  handlers and the delegate that dispatches nested calls).
+
+must:
+  nested-calls-are-ordinary-calls: >
+    A tool called from a script goes through the same
+    [Codex.Tools.Router.dispatch] as a direct call (hooks, approval, sandbox,
+    events), tagged with source CodeMode and the cell id. Code mode adds no
+    new authority.
+  script-has-no-ambient-access: >
+    The script itself has no Node, filesystem, network or console; the only
+    way it affects the world is through the nested tools.
+
+data:
+  cell:
+    description: >
+      One exec invocation running in its own isolate, identified by a cell
+      id. Ends when the module finishes (unawaited promises are discarded),
+      calls `exit()`, fails, or is terminated through `wait`.
+    type: running | yielded | completed | failed | terminated
+  exec-input: >
+    Raw JavaScript, optionally starting with a pragma line
+    `// @exec: {"yield_time_ms": N, "max_output_tokens": N}`. JSON, quoted
+    strings and markdown fences are rejected.
+  script-globals: >
+    `tools` (nested tools by normalized identifier, for example
+    `tools.mcp__server__tool`), `ALL_TOOLS` (name, description, signature of
+    each), and helpers: `text()`, `image()`, `audio()`, `generatedImage()`
+    append output items; `notify()` sends an extra output immediately;
+    `yield_control()` returns accumulated output while the script keeps
+    running; `store(key, value)` and `load(key)` keep values across exec calls
+    in the same session; `setTimeout`/`clearTimeout`; `exit()`.
+  exec-output: >
+    The items the script appended, preceded by a status line: "Script
+    completed", "Script failed" (plus "Script error:" text), "Script
+    terminated", or "Script running with cell ID ID" when it yielded.
+    Truncated to `max_output_tokens` (default 10000), by the host when
+    feature `code_mode_host_output_truncation` is on (the default).
+  nested-eligibility: >
+    A tool is callable from scripts if its exposure is Direct, Deferred or
+    CodeModeOnly (see [Codex.Tools.tool-exposure]), it is a function,
+    freeform or non-empty namespace tool, and its namespace is not excluded
+    from code mode by config. Hosted tools such as web_search are never
+    nested. Name clashes after identifier normalization keep the first tool.
+
+config:
+  default-exec-yield-time:
+    description: How long exec waits before yielding a still-running script.
+    type: integer, milliseconds
+    default: 10000
+  heartbeat-interval:
+    description: '`code_mode.heartbeat_interval_s`, idle seconds between gRPC stream heartbeats.'
+    default: 0 (disabled)
+
+behavior:
+  exec: |
+    1. Parse the pragma and source; bad input returns an error to the model.
+    2. Get or create the session's code mode session from the host provider
+       (the host process is started lazily, shared by sessions over one
+       HTTP/2 connection, and kept 5 s after its last stream ends).
+    3. Send the source with the enabled tool definitions; the runtime starts
+       a cell in a fresh isolate.
+    4. Each `await tools.X(args)` in the script calls back into Core, which
+       dispatches it through [Codex.Tools.Router] and returns the result
+       (MCP results as `CallToolResult`) to the script.
+    5. When the script ends or the yield time passes, return the
+       [Codex.Tools.CodeMode.exec-output]. A yielded cell keeps running in
+       the host.
+  wait: |
+    `wait {cell_id, yield_time_ms, max_tokens, terminate}`.
+    1. Wait up to yield_time_ms (default 10000) for more output from the
+       yielded cell, or stop it when `terminate` is true.
+    2. Return only output produced since the last yield, or the final result,
+       which closes the cell.
+  describe-tools: |
+    1. Render each nested tool's JSON schema as a TypeScript signature (MCP
+       tools return `Promise<CallToolResult<...>>`, with shared MCP types in
+       a preamble).
+    2. In CodeMode, embed each declaration in the direct tool's description;
+       in CodeModeOnly, list them in exec's description, omitting some
+       deferred ones, which remain in `ALL_TOOLS` and, with feature
+       `code_mode_tool_search`, are found by `tools.tool_search`.
+
+connects_to:
+  Codex.Core.Session: >
+    Owns one code mode session per thread; stored values live there and are
+    lost when the thread ends.
+  Codex.Core.ThreadManager: >
+    Owns the code-mode host provider for the process (feature
+    `code_mode_host`, stable and on).

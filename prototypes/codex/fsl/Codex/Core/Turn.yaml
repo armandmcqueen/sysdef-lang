@@ -1,0 +1,144 @@
+component: Codex.Core.Turn
+description: |
+  The regular turn: the agent loop that turns one admitted input into a
+  final answer (`run_turn` in session/turn.rs, the sampling side of
+  model_request.rs, stream_events_utils.rs). The model client itself
+  (transport, auth headers, WebSocket vs HTTP, request body) belongs to
+  [Codex.Models]; this unit owns what is asked, when, and what is done with
+  the streamed answer.
+
+  A turn is a sequence of steps. Each step captures an immutable
+  [Codex.Core.Turn.step-context], builds a prompt from the current history,
+  streams one Responses request, executes the tool calls it returns while it
+  is still streaming, and records everything. The loop ends when a step
+  produces no tool calls, no queued input is waiting, and no hook asks to
+  continue.
+
+must:
+  steer-lands-between-steps: >
+    Input steered into a running turn is sent to the model at the next step
+    boundary, never spliced into a request already in flight.
+  no-output-loss-on-retry: >
+    A transient stream failure is retried with backoff; items already
+    recorded from a partial response are not duplicated or lost.
+
+data:
+  turn-context:
+    description: >
+      Immutable per-turn settings (`TurnContext`), built when the turn starts
+      from the session configuration plus the input's overrides. `sub_id` is
+      the turn id.
+    fields:
+      model_info: Slug, context window, truncation policy, modalities, compaction hash.
+      cwd: plus the turn's environment selections.
+      approval_policy: and the permission profile / sandbox policy.
+      collaboration_mode: Default or Plan, with reasoning effort.
+      final_output_json_schema: Optional structured-output schema for the final answer.
+      developer_instructions: The thread's developer instructions.
+      initial_settings: The settings snapshot the turn started with.
+  step-context:
+    description: >
+      Request-scoped state that may change between steps (`StepContext`):
+      the resolved settings version (`TurnSettings` can change a running
+      turn's settings for its later steps), the tool router built for this
+      step, the environments snapshot, the turn's cancellation token, and an
+      optional `preempt` token.
+  sampling-result:
+    fields:
+      needs_follow_up: >
+        True if the response contained any tool call (its output must be sent
+        back), or queued agent mail preempted the stream.
+      last_agent_message: The last assistant text, reported in `TurnComplete`.
+
+behavior:
+  turn-loop: |
+    1. Drain results of async hooks that finished after the previous turn.
+    2. If auto-compaction is allowed, run pre-turn compaction (see
+       [Codex.Core.Compaction.pre-turn]) before recording the new input; on
+       failure the input is still recorded.
+    3. Run user-prompt-submit hooks; a hook can block the input. Record the
+       input items (with any additional context) into history and the
+       rollout, emit the `UserMessage` item.
+    4. Loop:
+       a. Unless this is the first step or the step right after a
+          compaction, drain [Codex.Core.Session.pending-input] into history.
+          This is how [Codex.Core.Turn.steer-lands-between-steps] is met.
+       b. Capture a step context, compute the context diff for this step
+          (see [Codex.Core.Context.prompt-assembly]), and run
+          [Codex.Core.Turn.sample].
+       c. Decide `needs_follow_up` = model needs follow-up OR input is queued.
+       d. Check the token status. If follow-up is needed and the
+          auto-compact limit is reached, run mid-turn compaction and
+          continue (see [Codex.Core.Compaction.mid-turn]).
+       e. If no follow-up is needed, run Stop hooks. A Stop hook may block
+          the stop with a continuation prompt: record it and loop again (only
+          once per stop; a block without a prompt is ignored with a warning).
+          Otherwise optionally run post-turn compaction and finish.
+    5. Return the last agent message to [Codex.Core.Session.TaskRunner].
+  sample: |
+    One step (`run_sampling_request` / `try_run_sampling_request`).
+    1. Build the `Prompt`: input = history projected for the model's
+       modalities; tools = the step's model-visible tool specs;
+       `parallel_tool_calls` = true; instructions = base instructions;
+       output schema from the turn context.
+    2. Stream it through [Codex.Models] on the turn's one client session
+       (reused across steps and retries to keep WebSocket and sticky routing
+       state).
+    3. Per stream event:
+       - `OutputItemAdded`: emit `ItemStarted` for messages/reasoning.
+       - `OutputTextDelta`, reasoning deltas: emit delta events. In Plan mode,
+         `<proposed_plan>` blocks are parsed out of assistant text and emitted
+         as `PlanDelta` / a `Plan` item.
+       - `OutputItemDone`: record the item. If the tool router recognises it
+         as a tool call, start the tool future immediately (so tools run
+         while the model is still streaming) and push it onto an ordered set
+         of in-flight futures; set `needs_follow_up`.
+       - `Completed`: record usage, emit `TokenCount`, apply rate-limit
+         snapshots; if the server signals the response did not end the turn,
+         resample.
+    4. Await all in-flight tool futures in call order and record their
+       outputs. A tool cancelled before dispatch gets a synthetic aborted
+       output, keeping [Codex.Core.tool-calls-are-answered].
+    5. On a retryable stream error, emit `StreamError` ("Reconnecting...
+       n/max") and retry up to the provider's `stream_max_retries` (default
+       5), honouring server retry-after advice. Context-window-exceeded marks
+       the window full and ends the turn with an error, so the next turn's
+       pre-turn check compacts first. Usage-limit errors update the rate-limit
+       snapshot and end the turn. This is how
+       [Codex.Core.Turn.no-output-loss-on-retry] is met.
+  preempt-on-input: |
+    With feature `instant_interrupt` (default on) each step gets a `preempt`
+    token. User input arriving mid-stream cancels it: the stream stops,
+    finished tool calls are kept, and the loop goes straight to the next step
+    so the model sees the new input sooner. With
+    `response_process_mode = "after_complete_response"`, tool calls are only
+    dispatched after the response completes, and not at all if the user
+    steered meanwhile.
+
+components:
+  TurnDiffTracker:
+    description: >
+      Snapshots each file the first time a turn's patches or edits touch it
+      and, at `TurnComplete`, emits one `TurnDiff` event with the unified diff
+      of the turn's net changes (turn_diff_tracker.rs). Pathological inputs
+      fall back to a coarse content-exact diff rather than stalling.
+  EventMapping:
+    description: >
+      Maps recorded response items to [Codex.Core.turn-item] values and
+      `ItemStarted`/`ItemCompleted` events (event_mapping.rs). Messages whose
+      text starts with a known contextual marker (AGENTS.md instructions,
+      `<environment_context>`, `<turn_aborted>`, `<user_shell_command>`,
+      compaction summary) are classified as context, not user messages.
+
+config:
+  response-process-mode:
+    description: When response items, including tool calls, are processed.
+    type: streaming | after_complete_response
+    default: streaming
+
+connects_to:
+  Codex.Models: Streams one Responses request per step; reuses one client session per turn.
+  Codex.Tools.Router: Builds tool calls from output items and runs them.
+  Codex.Core.Context: Records items into history and gets the prompt input for each step.
+  Codex.Core.Compaction: Asks for pre-turn, mid-turn and post-turn compaction at the thresholds.
+  Codex.Extensibility.Hooks: Runs user-prompt-submit hooks before recording input and Stop hooks before finishing.

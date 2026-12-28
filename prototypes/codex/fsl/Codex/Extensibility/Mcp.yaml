@@ -1,0 +1,189 @@
+component: Codex.Extensibility.Mcp
+description: >
+  Codex as a Model Context Protocol client. Each thread owns one MCP runtime
+  that starts the configured servers, lists their tools, publishes the tools
+  to [Codex.Tools.Router] under collision-free names, and forwards the
+  model's calls. The runtime lives in crate `codex-mcp`. Transports and OAuth
+  live in `codex-rmcp-client`, which is built on the `rmcp` SDK.
+
+  Servers come from five sources, and one catalog merges them: config.toml,
+  plugins ([Codex.Extensibility.Plugins]), plugins selected for one thread,
+  runtime extensions, and a compatibility registration, which is the
+  `codex_apps` server behind [Codex.Extensibility.Connectors]. A server's
+  identity is its name plus the environment it runs in, so one name can
+  exist in two environments.
+
+  This HEAD has no MCP server mode. `codex mcp list|get|add|remove|login|logout`
+  ([Codex.Cli]) only edits client config in `~/.codex/config.toml`. Hosts
+  use the `mcpServer*` and `config/mcpServer/reload` methods of
+  [Codex.AppServer].
+
+must:
+  unique-model-names: >
+    Every tool name the model sees is unique, matches the characters allowed
+    in Responses API names, and is at most 128 bytes. The raw server and tool
+    names are kept separately and are what go back on the wire. Met by
+    [Codex.Extensibility.Mcp.tool-naming].
+  call-uses-advertising-connection: >
+    A call goes to the connection whose catalog advertised the tool. After a
+    refresh that dropped the tool, the call fails with an "unavailable" error
+    to the model and is not routed to a newer connection.
+  required-servers-fail-loudly: >
+    A `required` server that fails to initialize makes `codex exec` exit with
+    an error ([Codex.Exec]). Other failures are reported as
+    `mcpServer/startupStatus/updated` events and skipped.
+
+must_not:
+  model-arguments-as-authority: >
+    Sandbox and approval authority sent to a server comes from the turn, never
+    from arguments the model supplied. See
+    [Codex.Extensibility.Mcp.sandbox-state].
+  leak-host-environment: >
+    A stdio server does not inherit the full Codex environment. It gets a
+    short allowlist (HOME, LOGNAME, PATH, SHELL, USER, LANG and a few
+    platform variables), custom CA bundle variables, the variables named in
+    `env_vars`, and its own `env` table.
+
+config:
+  mcp-servers:
+    description: >
+      The `mcp_servers.<name>` tables in any config layer. The transport is
+      inferred from the keys: `command` means stdio, `url` means streamable
+      HTTP. Setting both is an error.
+    fields:
+      command / args / env / env_vars / cwd: Stdio launch. `env_vars` names host variables to pass through.
+      url: Streamable HTTP endpoint.
+      bearer_token_env_var: A variable holding a static bearer token. An inline `bearer_token` is rejected.
+      http_headers / env_http_headers / http_headers_helper: Static headers, headers read from variables, or a local command that prints a JSON object of headers.
+      auth: oauth (the default, using stored credentials) | chatgpt (the ChatGPT session; first-party origin only) | ema_auth (enterprise token exchange)
+      enabled / required: bool. Default true and false.
+      startup_timeout_sec: Default 30. Covers initialize plus the first tools/list.
+      tool_timeout_sec: Default 300.
+      startup_readiness: connection (the default; wait for a live connection) | catalog (a valid cached tool list is enough to start)
+      enabled_tools / disabled_tools: An allowlist, then a denylist, applied to raw tool names.
+      default_tools_approval_mode: auto (the default) | prompt | writes | approve
+      tools.<tool>: Per tool, `approval_mode` and `output_token_limit`.
+      supports_parallel_tool_calls: Default false.
+      tool_input_schema_max_bytes: Default 5,000. Larger input schemas are compacted before the model sees them.
+      omit_tools_from: A list of direct | deferred | code_mode. Surfaces from which this server's tools are hidden.
+      environment_id: >
+        Default `local`. Which entry in [Codex.Environments] starts the
+        server.
+      scopes / oauth / oauth_resource: OAuth client settings (client_id, client_secret, callback_port, callback_url) and the RFC 8707 resource.
+  mcp-oauth-credentials-store:
+    description: >
+      Where OAuth tokens are kept. `auto` prefers the OS keyring and falls back
+      to `$CODEX_HOME/.credentials.json`. Once a client has loaded credentials
+      from one store, it keeps using that store, so a refresh cannot switch
+      to a stale copy. `disabled` means the host supplies credentials.
+    type: auto | file | keyring | disabled
+    default: auto
+  mcp-oauth-callback: >
+    `mcp_oauth_callback_port` and `mcp_oauth_callback_url`. Without them,
+    the login redirect goes to an ephemeral port on 127.0.0.1.
+
+data:
+  tool-info:
+    description: One discovered tool, as held by the runtime.
+    fields:
+      server_key: The server's name plus its environment scope.
+      tool: The raw MCP tool, with its input schema and annotations (read_only_hint, destructive_hint, open_world_hint).
+      callable_namespace / callable_name: The sanitized names the model sees.
+      connector_id: Set only for `codex_apps` tools.
+
+behavior:
+  startup: |
+    Runs when a thread's runtime is first published, and on every refresh.
+    1. Build the catalog from config, plugins and extension overlays. Add
+       `codex_apps` when apps are enabled and the thread is not isolated.
+    2. Apply [Codex.Config.Requirements]. When requirements list
+       `mcp_servers`, every server whose identity does not match is disabled,
+       with a recorded reason. A server matches on its exact command or URL,
+       or on prefix or regex matchers over the executable and arguments.
+    3. Start each enabled server in its environment, all at once by default.
+       (Deferred policies let a stdio server with a valid cached catalog wait
+       until first use.)
+    4. Run initialize, advertising elicitation support, then paginated
+       tools/list, all within the startup timeout.
+    5. Publish the tool set atomically. Calls already in flight keep the
+       connections they started on.
+  tool-naming: |
+    1. Drop tools filtered out by `enabled_tools` and `disabled_tools`.
+    2. Form the namespace as `mcp__<server>` and the name as `<tool>`, so the
+       flat form is `mcp__<server>__<tool>`. Some host-owned servers have no
+       prefix.
+    3. Replace characters that are not allowed. If the result is too long or
+       collides with another name, truncate it and append a 12-hex-character
+       SHA-1 of the raw identity.
+  exposure: |
+    Runs for each turn, when the tool list is built.
+    1. Register MCP tools as deferred (found through tool search, absent from
+       the initial list) if the model supports tool search, else as direct.
+    2. Register `codex_apps` tools only if the connector policy enables them
+       ([Codex.Extensibility.Connectors]).
+    3. Hide tools from agent plugins once they exceed a budget: 8,000 bytes per
+       tool spec, 64,000 bytes in total.
+  tool-call: |
+    Runs when the model calls an MCP tool through [Codex.Tools.Router].
+    1. Parse the JSON arguments. An empty string means no arguments.
+    2. Decide whether approval is needed. It is not when the mode is
+       `approve`, or when the policy is `never` and nothing is sandboxed
+       (full disk write). Otherwise the mode decides: `prompt` always asks,
+       `writes` asks unless the tool has read_only_hint, and `auto` asks
+       unless the tool is read-only, or is neither destructive nor
+       open-world. A missing hint counts as true.
+    3. If approval is needed, look for a grant remembered for this session
+       under the exact server, tool and connector. Otherwise send the request
+       through [Codex.Safety.Approvals], which may route it to
+       [Codex.Safety.Guardian]. The user sees Allow, Allow for this session,
+       Allow and don't ask me again, and Cancel. The third option writes
+       `approval_mode = "approve"` for that tool into the user's config.toml,
+       under `mcp_servers.<server>.tools` or `apps.<connector>.tools`.
+    4. Add the `_meta` entries described in
+       [Codex.Extensibility.Mcp.sandbox-state], then call tools/call with
+       `tool_timeout_sec`.
+    5. Image and audio blocks are replaced with a text placeholder when the
+       model cannot take that input. The result goes back as the tool output,
+       truncated to `output_token_limit` or the turn's default output budget.
+  sandbox-state: |
+    A server opts in by advertising the experimental capability
+    `codex/sandbox-state` (the older name `codex/sandbox-state-meta` is an
+    alias).
+    1. On every tool call, Codex puts the issuing turn's sandbox policy in
+       `_meta["codex/sandbox-state"]`, as an opaque value meant for
+       `codex sandbox --sandbox-state-json` ([Codex.Safety.Sandbox]).
+    2. For a local stdio server, Codex also sends
+       `_meta["codex/sandbox-launcher"].codexExecutable`, the absolute path of
+       a verified Codex binary. It leaves this out for HTTP servers and remote
+       executors, which share no filesystem with Codex.
+    3. A server that needs the launcher and does not get it must fail closed.
+       It must not search PATH or run the command unsandboxed.
+  oauth-login: |
+    Started by `codex mcp login <name>` or `mcpServer/oauth/login`.
+    1. Discover the authorization server from WWW-Authenticate and its
+       metadata. Register dynamically unless `oauth.client_id` is set.
+    2. Open the browser with a loopback callback (`--no-browser` prints the
+       URL and accepts a pasted callback URL instead).
+    3. Exchange the code and store the tokens per
+       [Codex.Extensibility.Mcp.mcp-oauth-credentials-store]. The client
+       refreshes them itself.
+  refresh: |
+    Triggered by `config/mcpServer/reload`, by a change in effective plugins,
+    or by a server's `tools/list_changed` notification. Notifications are
+    rate-limited with a 5-second cooldown.
+    1. Rebuild the catalog and start a new publication.
+    2. Reuse connections whose configuration has not changed. Shut down
+       servers that were removed.
+    3. Later turns see the new tool set. The current turn keeps its snapshot.
+  elicitation: |
+    Runs when a server sends elicitation/create in the middle of a call.
+    Under approval policy `never` it is declined automatically. Otherwise it
+    is forwarded to the client as `mcpServer/elicitation/request`, and the
+    tool call waits for the answer.
+
+connects_to:
+  Codex.McpServer: Speaks MCP over stdio or streamable HTTP. Sends initialize, tools/list, tools/call and resources/read, and receives notifications and elicitations.
+  Codex.Environments: Starts stdio servers in the server's `environment_id`, which can be the local host or an exec-server.
+  Codex.Tools.Router: Registers one handler per tool, as a direct, deferred or hidden tool.
+  Codex.Safety.Approvals: Asks for approval of calls that need it.
+  Codex.Auth: Uses the ChatGPT session for servers with `auth = "chatgpt"`.
